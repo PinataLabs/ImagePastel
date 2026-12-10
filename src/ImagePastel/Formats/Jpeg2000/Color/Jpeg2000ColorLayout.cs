@@ -71,15 +71,8 @@ internal sealed class Jpeg2000ColorLayout
         Source[] channels = GetChannels(metadata, componentCount);
         (Jpeg2000ColorKind kind, IccProfile profile) = SelectColor(metadata);
 
-        int[] color = null;
-        int opacity = -1;
-        bool premultiplied = false;
-        if (metadata.ChannelDefinitions.Count > 0)
-        {
-            color = FromDefinitions(metadata.ChannelDefinitions, channels.Length, ref kind, out opacity, out premultiplied);
-        }
-
-        if (color is null)
+        if (metadata.ChannelDefinitions.Count == 0
+            || !TryFromDefinitions(metadata.ChannelDefinitions, channels.Length, ref kind, out int[] color, out int opacity, out bool premultiplied))
         {
             kind = ResolveKind(kind, channels.Length);
             int count = kind == Jpeg2000ColorKind.Gray ? 1 : kind == Jpeg2000ColorKind.Cmyk ? 4 : 3;
@@ -208,7 +201,8 @@ internal sealed class Jpeg2000ColorLayout
         }
     }
 
-    private static int[] FromDefinitions(IReadOnlyList<Jpeg2000ChannelDefinition> definitions, int channelCount, ref Jpeg2000ColorKind kind, out int opacity, out bool premultiplied)
+    /// <summary>Reads the channel definitions, or reports that they are to be ignored because they define too few colour channels for the colour space.</summary>
+    private static bool TryFromDefinitions(IReadOnlyList<Jpeg2000ChannelDefinition> definitions, int channelCount, ref Jpeg2000ColorKind kind, out int[] color, out int opacity, out bool premultiplied)
     {
         int[] byAssociation = [-1, -1, -1, -1];
         opacity = -1;
@@ -262,7 +256,8 @@ internal sealed class Jpeg2000ColorLayout
         {
             opacity = -1;
             premultiplied = false;
-            return null;
+            color = null;
+            return false;
         }
 
         if (kind == Jpeg2000ColorKind.Unknown)
@@ -270,9 +265,9 @@ internal sealed class Jpeg2000ColorLayout
             kind = needed == 3 ? Jpeg2000ColorKind.Rgb : Jpeg2000ColorKind.Gray;
         }
 
-        int[] color = new int[needed];
+        color = new int[needed];
         System.Array.Copy(byAssociation, color, needed);
-        return color;
+        return true;
     }
 
     /// <summary>Where a channel's values come from.</summary>
