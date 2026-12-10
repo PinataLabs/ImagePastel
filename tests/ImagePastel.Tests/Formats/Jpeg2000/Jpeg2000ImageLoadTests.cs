@@ -35,7 +35,7 @@ public class Jpeg2000ImageLoadTests
         using Image<Rgba64> expected = MagickReferenceDecoder.HighBitDepthInstance.Decode<Rgba64>(Configuration.Default, stream, TestContext.Current.CancellationToken);
 
         Assert.Same(Jpeg2000Format.Instance, format);
-        Assert.Equal(expected.Size, actual.Size);
+        Assert.Equal(expected.Size(), actual.Size());
         for (int y = 0; y < expected.Height; y++)
         {
             for (int x = 0; x < expected.Width; x++)
@@ -79,7 +79,7 @@ public class Jpeg2000ImageLoadTests
         IImageInfo info = Image.Identify(path, out IImageFormat format);
 
         Assert.Same(Jpeg2000Format.Instance, format);
-        Assert.Equal(loaded.Size, info.Size);
+        Assert.Equal(loaded.Size(), info.Size());
         Assert.Equal(channels * 8, info.PixelType.BitsPerPixel);
         Assert.NotNull(info.Metadata.GetFormatMetadata(Jpeg2000Format.Instance));
     }
@@ -148,7 +148,7 @@ public class Jpeg2000ImageLoadTests
 
         using Image<Rgb24> image = Image.Load<Rgb24>(file);
 
-        Assert.Equal(grey.Size, image.Size);
+        Assert.Equal(grey.Size(), image.Size());
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
