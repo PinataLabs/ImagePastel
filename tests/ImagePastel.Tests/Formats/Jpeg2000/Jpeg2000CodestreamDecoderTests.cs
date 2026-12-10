@@ -184,6 +184,50 @@ public class Jpeg2000CodestreamDecoderTests
     }
 
     [Fact]
+    public void Decode_TilePartLengthOfZero_RunsToTheEndOfTheCodestream()
+    {
+        byte[] original = Jpeg2000Fixtures.ReadBytes("rgb_default.j2k");
+        byte[] codestream = (byte[])original.Clone();
+        codestream.AsSpan(Jpeg2000CodestreamBuilder.OffsetOf(codestream, Jpeg2000CodestreamBuilder.Sot) + 6, 4).Clear();
+
+        Jpeg2000RawImage expected = Jpeg2000RawDecoder.DecodeCodestream(original, cancellationToken: TestContext.Current.CancellationToken);
+        Jpeg2000RawImage actual = Jpeg2000RawDecoder.DecodeCodestream(codestream, cancellationToken: TestContext.Current.CancellationToken);
+
+        for (int c = 0; c < expected.Components.Count; c++)
+        {
+            Assert.True(expected.Components[c].Samples.Span.SequenceEqual(actual.Components[c].Samples.Span), $"component {c} differs");
+        }
+    }
+
+    [Theory]
+    [InlineData(0.75, 8)]
+    [InlineData(0.5, 8)]
+    [InlineData(0.25, 12)]
+    public void Decode_TruncatedPacketData_DecodesWhatIsThere(double fraction, double maxMeanError)
+    {
+        // The fixture has four quality layers in L-R-C-P order, so every prefix of its data refines the whole image.
+        byte[] original = Jpeg2000Fixtures.ReadBytes("rgb_layers.j2k");
+        byte[] truncated = original.AsSpan(0, (int)(original.Length * fraction)).ToArray();
+
+        Jpeg2000RawImage expected = Jpeg2000RawDecoder.DecodeCodestream(original, cancellationToken: TestContext.Current.CancellationToken);
+        Jpeg2000RawImage actual = Jpeg2000RawDecoder.DecodeCodestream(truncated, cancellationToken: TestContext.Current.CancellationToken);
+
+        for (int c = 0; c < expected.Components.Count; c++)
+        {
+            ReadOnlySpan<int> full = expected.Components[c].Samples.Span;
+            ReadOnlySpan<int> partial = actual.Components[c].Samples.Span;
+            long error = 0;
+            for (int i = 0; i < full.Length; i++)
+            {
+                error += Math.Abs(full[i] - partial[i]);
+            }
+
+            double meanError = (double)error / full.Length;
+            Assert.True(meanError > 0 && meanError < maxMeanError, $"component {c}: the mean error is {meanError}");
+        }
+    }
+
+    [Fact]
     public void Decode_CancelledToken_Throws()
     {
         byte[] codestream = Jpeg2000Fixtures.ReadBytes("rgb_default.j2k");
