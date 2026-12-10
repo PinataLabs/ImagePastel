@@ -1,0 +1,1062 @@
+[
+  {
+    "name": "rgb_default.j2k",
+    "options": [],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_default_0.pgx",
+        "rgb_default_1.pgx",
+        "rgb_default_2.pgx"
+      ],
+      "1": [
+        "rgb_default.r1_0.pgx",
+        "rgb_default.r1_1.pgx",
+        "rgb_default.r1_2.pgx"
+      ],
+      "2": [
+        "rgb_default.r2_0.pgx",
+        "rgb_default.r2_1.pgx",
+        "rgb_default.r2_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "gray_default.j2k",
+    "options": [],
+    "components": 1,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "gray_default_0.pgx"
+      ],
+      "1": [
+        "gray_default.r1_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_n1.j2k",
+    "options": [
+      "-n",
+      "1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_n1_0.pgx",
+        "rgb_n1_1.pgx",
+        "rgb_n1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_n2.j2k",
+    "options": [
+      "-n",
+      "2"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_n2_0.pgx",
+        "rgb_n2_1.pgx",
+        "rgb_n2_2.pgx"
+      ],
+      "1": [
+        "rgb_n2.r1_0.pgx",
+        "rgb_n2.r1_1.pgx",
+        "rgb_n2.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_tiles.j2k",
+    "options": [
+      "-t",
+      "16,16",
+      "-n",
+      "3"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_tiles_0.pgx",
+        "rgb_tiles_1.pgx",
+        "rgb_tiles_2.pgx"
+      ],
+      "1": [
+        "rgb_tiles.r1_0.pgx",
+        "rgb_tiles.r1_1.pgx",
+        "rgb_tiles.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_tiles_offset.j2k",
+    "options": [
+      "-t",
+      "20,24",
+      "-T",
+      "3,5",
+      "-d",
+      "7,9",
+      "-n",
+      "4"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_tiles_offset_0.pgx",
+        "rgb_tiles_offset_1.pgx",
+        "rgb_tiles_offset_2.pgx"
+      ],
+      "1": [
+        "rgb_tiles_offset.r1_0.pgx",
+        "rgb_tiles_offset.r1_1.pgx",
+        "rgb_tiles_offset.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_image_offset.j2k",
+    "options": [
+      "-d",
+      "5,3"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_image_offset_0.pgx",
+        "rgb_image_offset_1.pgx",
+        "rgb_image_offset_2.pgx"
+      ],
+      "1": [
+        "rgb_image_offset.r1_0.pgx",
+        "rgb_image_offset.r1_1.pgx",
+        "rgb_image_offset.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_cblk_16x8.j2k",
+    "options": [
+      "-b",
+      "16,8"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_cblk_16x8_0.pgx",
+        "rgb_cblk_16x8_1.pgx",
+        "rgb_cblk_16x8_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_cblk_4x4.j2k",
+    "options": [
+      "-b",
+      "4,4"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_cblk_4x4_0.pgx",
+        "rgb_cblk_4x4_1.pgx",
+        "rgb_cblk_4x4_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_layers.j2k",
+    "options": [
+      "-r",
+      "40,20,10,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_layers_0.pgx",
+        "rgb_layers_1.pgx",
+        "rgb_layers_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_lrcp_prec.j2k",
+    "options": [
+      "-p",
+      "LRCP",
+      "-c",
+      "[16,16],[8,8]",
+      "-n",
+      "4",
+      "-r",
+      "20,5,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_lrcp_prec_0.pgx",
+        "rgb_lrcp_prec_1.pgx",
+        "rgb_lrcp_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_lrcp_prec.r1_0.pgx",
+        "rgb_lrcp_prec.r1_1.pgx",
+        "rgb_lrcp_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_rlcp_prec.j2k",
+    "options": [
+      "-p",
+      "RLCP",
+      "-c",
+      "[16,16],[8,8]",
+      "-n",
+      "4",
+      "-r",
+      "20,5,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_rlcp_prec_0.pgx",
+        "rgb_rlcp_prec_1.pgx",
+        "rgb_rlcp_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_rlcp_prec.r1_0.pgx",
+        "rgb_rlcp_prec.r1_1.pgx",
+        "rgb_rlcp_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_rpcl_prec.j2k",
+    "options": [
+      "-p",
+      "RPCL",
+      "-c",
+      "[16,16],[8,8]",
+      "-n",
+      "4",
+      "-r",
+      "20,5,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_rpcl_prec_0.pgx",
+        "rgb_rpcl_prec_1.pgx",
+        "rgb_rpcl_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_rpcl_prec.r1_0.pgx",
+        "rgb_rpcl_prec.r1_1.pgx",
+        "rgb_rpcl_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_pcrl_prec.j2k",
+    "options": [
+      "-p",
+      "PCRL",
+      "-c",
+      "[16,16],[8,8]",
+      "-n",
+      "4",
+      "-r",
+      "20,5,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_pcrl_prec_0.pgx",
+        "rgb_pcrl_prec_1.pgx",
+        "rgb_pcrl_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_pcrl_prec.r1_0.pgx",
+        "rgb_pcrl_prec.r1_1.pgx",
+        "rgb_pcrl_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_cprl_prec.j2k",
+    "options": [
+      "-p",
+      "CPRL",
+      "-c",
+      "[16,16],[8,8]",
+      "-n",
+      "4",
+      "-r",
+      "20,5,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_cprl_prec_0.pgx",
+        "rgb_cprl_prec_1.pgx",
+        "rgb_cprl_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_cprl_prec.r1_0.pgx",
+        "rgb_cprl_prec.r1_1.pgx",
+        "rgb_cprl_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_pcrl_tiles_prec.j2k",
+    "options": [
+      "-p",
+      "PCRL",
+      "-t",
+      "32,24",
+      "-T",
+      "2,1",
+      "-d",
+      "3,4",
+      "-c",
+      "[8,8]",
+      "-n",
+      "3"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_pcrl_tiles_prec_0.pgx",
+        "rgb_pcrl_tiles_prec_1.pgx",
+        "rgb_pcrl_tiles_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_pcrl_tiles_prec.r1_0.pgx",
+        "rgb_pcrl_tiles_prec.r1_1.pgx",
+        "rgb_pcrl_tiles_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_poc.j2k",
+    "options": [
+      "-n",
+      "4",
+      "-r",
+      "20,1",
+      "-POC",
+      "T1=0,0,1,4,3,CPRL/T1=1,0,2,4,3,LRCP"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_poc_0.pgx",
+        "rgb_poc_1.pgx",
+        "rgb_poc_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_tileparts_r.j2k",
+    "options": [
+      "-t",
+      "32,32",
+      "-tp",
+      "R"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_tileparts_r_0.pgx",
+        "rgb_tileparts_r_1.pgx",
+        "rgb_tileparts_r_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_tileparts_c.j2k",
+    "options": [
+      "-t",
+      "32,32",
+      "-tp",
+      "C"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_tileparts_c_0.pgx",
+        "rgb_tileparts_c_1.pgx",
+        "rgb_tileparts_c_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_sop_eph.j2k",
+    "options": [
+      "-SOP",
+      "-EPH",
+      "-r",
+      "20,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_sop_eph_0.pgx",
+        "rgb_sop_eph_1.pgx",
+        "rgb_sop_eph_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_plt_tlm.j2k",
+    "options": [
+      "-PLT",
+      "-TLM",
+      "-t",
+      "32,32"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_plt_tlm_0.pgx",
+        "rgb_plt_tlm_1.pgx",
+        "rgb_plt_tlm_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_mode_bypass.j2k",
+    "options": [
+      "-M",
+      "1",
+      "-r",
+      "30,8,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_mode_bypass_0.pgx",
+        "rgb_mode_bypass_1.pgx",
+        "rgb_mode_bypass_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_mode_reset.j2k",
+    "options": [
+      "-M",
+      "2"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_mode_reset_0.pgx",
+        "rgb_mode_reset_1.pgx",
+        "rgb_mode_reset_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_mode_termall.j2k",
+    "options": [
+      "-M",
+      "4",
+      "-r",
+      "30,8,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_mode_termall_0.pgx",
+        "rgb_mode_termall_1.pgx",
+        "rgb_mode_termall_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_mode_vsc.j2k",
+    "options": [
+      "-M",
+      "8"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_mode_vsc_0.pgx",
+        "rgb_mode_vsc_1.pgx",
+        "rgb_mode_vsc_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_mode_pterm.j2k",
+    "options": [
+      "-M",
+      "16",
+      "-r",
+      "30,8,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_mode_pterm_0.pgx",
+        "rgb_mode_pterm_1.pgx",
+        "rgb_mode_pterm_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_mode_segsym.j2k",
+    "options": [
+      "-M",
+      "32"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_mode_segsym_0.pgx",
+        "rgb_mode_segsym_1.pgx",
+        "rgb_mode_segsym_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_mode_all.j2k",
+    "options": [
+      "-M",
+      "63",
+      "-r",
+      "30,8,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_mode_all_0.pgx",
+        "rgb_mode_all_1.pgx",
+        "rgb_mode_all_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_bypass_termall_layers.j2k",
+    "options": [
+      "-M",
+      "5",
+      "-r",
+      "50,20,8,3,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_bypass_termall_layers_0.pgx",
+        "rgb_bypass_termall_layers_1.pgx",
+        "rgb_bypass_termall_layers_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_no_mct.j2k",
+    "options": [
+      "-mct",
+      "0"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_no_mct_0.pgx",
+        "rgb_no_mct_1.pgx",
+        "rgb_no_mct_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_roi.j2k",
+    "options": [
+      "-ROI",
+      "c=0,U=4"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_roi_0.pgx",
+        "rgb_roi_1.pgx",
+        "rgb_roi_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_roi_lossy.j2k",
+    "options": [
+      "-ROI",
+      "c=1,U=3",
+      "-r",
+      "15"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_roi_lossy_0.pgx",
+        "rgb_roi_lossy_1.pgx",
+        "rgb_roi_lossy_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_guard_bits.j2k",
+    "options": [
+      "-GuardBits",
+      "1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_guard_bits_0.pgx",
+        "rgb_guard_bits_1.pgx",
+        "rgb_guard_bits_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_comment.j2k",
+    "options": [
+      "-C",
+      "fixture"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_comment_0.pgx",
+        "rgb_comment_1.pgx",
+        "rgb_comment_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_97.j2k",
+    "options": [
+      "-I"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "rgb_97_0.pgx",
+        "rgb_97_1.pgx",
+        "rgb_97_2.pgx"
+      ],
+      "1": [
+        "rgb_97.r1_0.pgx",
+        "rgb_97.r1_1.pgx",
+        "rgb_97.r1_2.pgx"
+      ],
+      "2": [
+        "rgb_97.r2_0.pgx",
+        "rgb_97.r2_1.pgx",
+        "rgb_97.r2_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_97_lossy.j2k",
+    "options": [
+      "-I",
+      "-r",
+      "20"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "rgb_97_lossy_0.pgx",
+        "rgb_97_lossy_1.pgx",
+        "rgb_97_lossy_2.pgx"
+      ],
+      "1": [
+        "rgb_97_lossy.r1_0.pgx",
+        "rgb_97_lossy.r1_1.pgx",
+        "rgb_97_lossy.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_97_layers.j2k",
+    "options": [
+      "-I",
+      "-r",
+      "60,20,5"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "rgb_97_layers_0.pgx",
+        "rgb_97_layers_1.pgx",
+        "rgb_97_layers_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_97_tiles_prec.j2k",
+    "options": [
+      "-I",
+      "-n",
+      "4",
+      "-t",
+      "24,24",
+      "-c",
+      "[16,16],[8,8]",
+      "-p",
+      "RPCL",
+      "-r",
+      "10"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "rgb_97_tiles_prec_0.pgx",
+        "rgb_97_tiles_prec_1.pgx",
+        "rgb_97_tiles_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_97_tiles_prec.r1_0.pgx",
+        "rgb_97_tiles_prec.r1_1.pgx",
+        "rgb_97_tiles_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "gray_97.j2k",
+    "options": [
+      "-I",
+      "-r",
+      "8"
+    ],
+    "components": 1,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "gray_97_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "gray12.j2k",
+    "options": [],
+    "components": 1,
+    "bitDepth": 12,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "gray12_0.pgx"
+      ],
+      "1": [
+        "gray12.r1_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "gray12_97.j2k",
+    "options": [
+      "-I",
+      "-r",
+      "6"
+    ],
+    "components": 1,
+    "bitDepth": 12,
+    "signed": false,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "gray12_97_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "gray16.j2k",
+    "options": [],
+    "components": 1,
+    "bitDepth": 16,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "gray16_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "gray4.j2k",
+    "options": [
+      "-n",
+      "3"
+    ],
+    "components": 1,
+    "bitDepth": 4,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "gray4_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "signed8.j2k",
+    "options": [],
+    "components": 1,
+    "bitDepth": 8,
+    "signed": true,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "signed8_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "signed12_97.j2k",
+    "options": [
+      "-I",
+      "-r",
+      "5"
+    ],
+    "components": 1,
+    "bitDepth": 12,
+    "signed": true,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "signed12_97_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_subsampled.j2k",
+    "options": [
+      "-mct",
+      "0"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_subsampled_0.pgx",
+        "rgb_subsampled_1.pgx",
+        "rgb_subsampled_2.pgx"
+      ],
+      "1": [
+        "rgb_subsampled.r1_0.pgx",
+        "rgb_subsampled.r1_1.pgx",
+        "rgb_subsampled.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_subsampled_odd.j2k",
+    "options": [
+      "-mct",
+      "0",
+      "-d",
+      "1,2"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_subsampled_odd_0.pgx",
+        "rgb_subsampled_odd_1.pgx",
+        "rgb_subsampled_odd_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgba_four_components.j2k",
+    "options": [],
+    "components": 4,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgba_four_components_0.pgx",
+        "rgba_four_components_1.pgx",
+        "rgba_four_components_2.pgx",
+        "rgba_four_components_3.pgx"
+      ]
+    }
+  },
+  {
+    "name": "five_components.j2k",
+    "options": [
+      "-mct",
+      "0"
+    ],
+    "components": 5,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "five_components_0.pgx",
+        "five_components_1.pgx",
+        "five_components_2.pgx",
+        "five_components_3.pgx",
+        "five_components_4.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_jp2.jp2",
+    "options": [
+      "-n",
+      "3"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_jp2_0.pgx",
+        "rgb_jp2_1.pgx",
+        "rgb_jp2_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "gray_jp2.jp2",
+    "options": [],
+    "components": 1,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "gray_jp2_0.pgx"
+      ]
+    }
+  }
+]
