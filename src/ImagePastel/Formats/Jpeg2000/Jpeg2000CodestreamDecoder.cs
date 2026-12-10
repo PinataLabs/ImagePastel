@@ -64,7 +64,7 @@ internal static class Jpeg2000CodestreamDecoder
             samples[c] = budget.Allocate<int>(bounds[c].Area, sizeof(int));
             if (!everyTileIsPresent && !size.Components[c].IsSigned)
             {
-                samples[c].AsSpan().Fill(1 << (size.Components[c].BitDepth - 1));
+                samples[c].AsSpan().Fill(size.Components[c].DcLevel);
             }
         }
 

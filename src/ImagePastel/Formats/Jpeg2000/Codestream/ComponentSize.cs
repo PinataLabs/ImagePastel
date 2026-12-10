@@ -21,4 +21,7 @@ internal readonly struct ComponentSize
     public int HorizontalSeparation { get; }
 
     public int VerticalSeparation { get; }
+
+    /// <summary>Gets the DC level shift (T.800 G.1.2): what the decoder adds to the transform output, which is half the range for an unsigned component and 0 for a signed one.</summary>
+    public int DcLevel => this.IsSigned ? 0 : 1 << (this.BitDepth - 1);
 }

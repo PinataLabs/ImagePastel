@@ -73,7 +73,7 @@ internal sealed class TileComponentSamples
     {
         GridRectangle bounds = component.DecodedBounds;
         int depth = component.Size.BitDepth;
-        int shift = component.Size.IsSigned ? 0 : 1 << (depth - 1);
+        int shift = component.Size.DcLevel;
         int min = component.Size.IsSigned ? -(1 << (depth - 1)) : 0;
         int max = min + (1 << depth) - 1;
         for (int y = 0; y < bounds.Height; y++)
@@ -89,9 +89,12 @@ internal sealed class TileComponentSamples
                 else
                 {
                     float real = MathF.Round(this.Reals[source + x]) + shift;
-                    row[x] = !(real > min) ? min : real >= max ? max : (int)real;
+                    row[x] = NanSafeClamp(real, min, max);
                 }
             }
         }
     }
+
+    /// <summary>Clamps a real to an integer range. NaN, which no comparison with it holds for, maps to <paramref name="min"/>.</summary>
+    private static int NanSafeClamp(float value, int min, int max) => !(value > min) ? min : value >= max ? max : (int)value;
 }
