@@ -154,6 +154,15 @@ public class JxlEncoderCancellationTests
         }
     }
 
+    // The cost estimate of the whole image, which the palette search at Thorough runs before the groups.
+    [Fact]
+    public void ModularCostEstimate_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlModularCostEstimate.EstimateCost(image, Cancelled()));
+    }
+
     // The per-group transforms of a lossless frame: Default tries the palettes and RCTs of each group.
     [Fact]
     public void ModularGroupTransforms_CancelledToken_Throws()

@@ -5,6 +5,7 @@
 // Copyright (c) the JPEG XL Project Authors. BSD 3-Clause License; see THIRD-PARTY-NOTICES.TXT.
 
 using System;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Entropy;
 
@@ -30,6 +31,7 @@ internal static class JxlModularCostEstimate
 
     /// <summary>Estimates the cost of <paramref name="image"/> in bits.</summary>
     /// <param name="image">The image; every channel counts, meta channels included.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
     /// <returns>The estimate.</returns>
     /// <remarks>
     /// libjxl runs a scalar loop on scalar targets and a Highway loop otherwise. They number the contexts
@@ -38,7 +40,7 @@ internal static class JxlModularCostEstimate
     /// adds the extra bits in 32-bit lanes; this adds them in a 64-bit sum, which differs only when a
     /// lane would overflow, past about 2^27 samples.
     /// </remarks>
-    public static float EstimateCost(JxlModularImage image)
+    public static float EstimateCost(JxlModularImage image, CancellationToken cancellationToken)
     {
         ulong histoCost = 0;
         float histoCostFrac = 0.0f;
@@ -70,6 +72,7 @@ internal static class JxlModularCostEstimate
 
             for (int y = 1; y < ch.H; y++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 r = ch.Row(y);
                 Span<int> t = ch.Row(y - 1);
 
