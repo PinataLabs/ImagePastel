@@ -23,6 +23,7 @@ internal ref struct PacketReader
     private readonly TileCodingStyle style;
     private readonly MemoryBudget budget;
     private readonly List<(CodeBlock Block, int PassCount, int Length)> contributions;
+    private readonly TagTree.RasterScan inclusionScan;
     private int bodyPosition;
     private int headerPosition;
 
@@ -40,6 +41,7 @@ internal ref struct PacketReader
         this.style = style;
         this.budget = budget;
         this.contributions = [];
+        this.inclusionScan = new TagTree.RasterScan();
         this.bodyPosition = 0;
         this.headerPosition = 0;
     }
@@ -143,21 +145,29 @@ internal ref struct PacketReader
 
     private readonly bool TryReadBand(ref PacketBitReader bits, PrecinctBand band, int layer, CodeBlockStyle blockStyle)
     {
-        for (int i = 0; i < band.Blocks.Length; i++)
+        if (band.Blocks.Length == 0)
+        {
+            return true;
+        }
+
+        // T.800 B.10.4: a block no packet has included yet codes its first layer in the inclusion tag tree. The
+        // scan yields the blocks whose first layer is this one or an earlier one, and passes over the others
+        // without a visit to each, so that a packet costs time for its bits and not for the precinct's size.
+        this.inclusionScan.Begin(band.Inclusion, layer + 1);
+        while (this.inclusionScan.TryNext(ref bits, out int i))
         {
             CodeBlock block = band.Blocks[i];
-            int x = i % band.BlocksWide;
-            int y = i / band.BlocksWide;
-
-            // T.800 B.10.4: a block no packet has included yet codes its first layer in the inclusion tag tree.
-            bool included = block.IsIncluded ? bits.ReadBit() == 1 : band.Inclusion.IsBelow(ref bits, x, y, layer + 1);
-            if (!included)
+            if (block.IsIncluded)
             {
-                continue;
+                if (bits.ReadBit() == 0)
+                {
+                    continue;
+                }
             }
-
-            if (!block.IsIncluded)
+            else
             {
+                int x = i % band.BlocksWide;
+                int y = i / band.BlocksWide;
                 int threshold = 1;
                 while (!band.ZeroBitPlanes.IsBelow(ref bits, x, y, threshold))
                 {
