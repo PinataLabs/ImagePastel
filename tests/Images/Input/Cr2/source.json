@@ -1,0 +1,545 @@
+{
+  "source": "https://raw.pixls.us/",
+  "samples": [
+    {
+      "id": "eos-20d",
+      "fileName": "eos-20d.cr2",
+      "camera": "Canon EOS 20D",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/1018/nice/Canon%20-%20EOS%2020D%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 1018,
+      "sha256": "db78660d48589130d99e0bc621424851eb0f84df052634fb5bc89c7a02fe7033",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": null,
+        "components": 2,
+        "bits": 12,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 1798,
+        "lines": 2360,
+        "losslessImages": 1
+      },
+      "notes": "Single slice: the raw IFD has no 0xC640 tag. 12-bit, 2 components."
+    },
+    {
+      "id": "eos-350d",
+      "fileName": "eos-350d.cr2",
+      "camera": "Canon EOS Digital Rebel XT (EOS 350D)",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/1230/nice/Canon%20-%20EOS%20Digital%20Rebel%20XT%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 1230,
+      "sha256": "4b47ba27c0090efa091aaf99babc76d9a3e6f6f121b443d6c58c3ce7275cd770",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          1,
+          1758,
+          1758
+        ],
+        "components": 2,
+        "bits": 12,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 1758,
+        "lines": 2328,
+        "losslessImages": 1
+      },
+      "notes": "Two slices of 1758. 12-bit, 2 components."
+    },
+    {
+      "id": "eos-1000d",
+      "fileName": "eos-1000d.cr2",
+      "camera": "Canon EOS 1000D",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/1616/nice/Canon%20-%20EOS%201000D%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 1616,
+      "sha256": "08b0843a7968315b68bd3c71a96c952ebf275d5b5eba4b6094ae8b103522584c",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          1,
+          1964,
+          1984
+        ],
+        "components": 2,
+        "bits": 12,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 1974,
+        "lines": 2622,
+        "losslessImages": 1
+      },
+      "notes": "Two slices (1964, 1984). 12-bit, 2 components."
+    },
+    {
+      "id": "eos-40d",
+      "fileName": "eos-40d.cr2",
+      "camera": "Canon EOS 40D",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/2101/nice/Canon%20-%20EOS%2040D%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 2101,
+      "sha256": "775c806358fedddec7622113a5e399a3330bd5a65e35e37ae1108d8bf58067be",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          1,
+          1952,
+          1992
+        ],
+        "components": 2,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 1972,
+        "lines": 2622,
+        "losslessImages": 1
+      },
+      "notes": "Two slices (1952, 1992). 14-bit, 2 components. The research catalogue gave the last slice as 1972, which is the half-width in the frame header; the slice widths add up to the 3944-wide frame."
+    },
+    {
+      "id": "eos-40d-sraw2",
+      "fileName": "eos-40d-sraw2.cr2",
+      "camera": "Canon EOS 40D",
+      "variant": {
+        "kind": "SRaw",
+        "dpr": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/2102/nice/Canon%20-%20EOS%2040D%20-%20sRAW2%20%28sRAW%29%20%283%3A2%29.CR2",
+      "catalogueId": 2102,
+      "sha256": "ba644e7dd2abe74eca260e67f0206ff113bf0f62e710f8130611e964d6be5bf1",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          3,
+          976,
+          960
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          1
+        ],
+        "samplesPerLine": 1944,
+        "lines": 1296,
+        "losslessImages": 1
+      },
+      "notes": "sRAW (4:2:2, sampling 2x1), 3 components at 15 bits, four slices (three of 976, one of 960)."
+    },
+    {
+      "id": "eos-50d-mraw",
+      "fileName": "eos-50d-mraw.cr2",
+      "camera": "Canon EOS 50D",
+      "variant": {
+        "kind": "MRaw",
+        "dpr": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/1793/nice/Canon%20-%20EOS%2050D%20-%20sRAW1%20%28mRAW%29%20%283%3A2%29.CR2",
+      "catalogueId": 1793,
+      "sha256": "278f80205ffadb850d2538bd3544f70365b59eed59e8233f9f9667c33b03a729",
+      "licence": "CC0-1.0",
+      "author": "Krzysztof Karczewski",
+      "header": {
+        "slices": [
+          7,
+          1254,
+          1254
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          2
+        ],
+        "samplesPerLine": 3344,
+        "lines": 2178,
+        "losslessImages": 1
+      },
+      "notes": "mRAW (4:2:0, sampling 2x2), 3 components at 15 bits, eight slices of 1254."
+    },
+    {
+      "id": "eos-450d",
+      "fileName": "eos-450d.cr2",
+      "camera": "Canon EOS 450D",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/1353/nice/Canon%20-%20EOS%20450D%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 1353,
+      "sha256": "e975f71429b939701dd618a7bac4709c1409f4bb6aa1c3607ceeaa86031c1c4a",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          2,
+          1440,
+          1432
+        ],
+        "components": 2,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 2156,
+        "lines": 2876,
+        "losslessImages": 1
+      },
+      "notes": "Three slices (1440, 1440, 1432). 14-bit, 2 components."
+    },
+    {
+      "id": "eos-50d",
+      "fileName": "eos-50d.cr2",
+      "camera": "Canon EOS 50D",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/1792/nice/Canon%20-%20EOS%2050D%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 1792,
+      "sha256": "ce460cf2b6762c8c22ebeb00e9e1edccd728edcb7c4e82c78f3bce61d21fa88d",
+      "licence": "CC0-1.0",
+      "author": "Krzysztof Karczewski",
+      "header": {
+        "slices": [
+          2,
+          1616,
+          1600
+        ],
+        "components": 4,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 1208,
+        "lines": 3228,
+        "losslessImages": 1
+      },
+      "notes": "Three slices (1616, 1616, 1600). 14-bit with 4 components, not 2 as on the earlier bodies."
+    },
+    {
+      "id": "eos-50d-sraw2",
+      "fileName": "eos-50d-sraw2.cr2",
+      "camera": "Canon EOS 50D",
+      "variant": {
+        "kind": "SRaw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/1794/nice/Canon%20-%20EOS%2050D%20-%20sRAW2%20%28sRAW%29%20%283%3A2%29.CR2",
+      "catalogueId": 1794,
+      "sha256": "1f8521e21d53e8df6c5f6b390aa4e0e9928e87412e94d0d0a6f34f4848c18304",
+      "licence": "CC0-1.0",
+      "author": "Krzysztof Karczewski",
+      "header": {
+        "slices": [
+          3,
+          1440,
+          432
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          1
+        ],
+        "samplesPerLine": 2376,
+        "lines": 1584,
+        "losslessImages": 1
+      },
+      "notes": "sRAW (4:2:2), 3 components at 15 bits, four slices (three of 1440, one of 432)."
+    },
+    {
+      "id": "eos-1d-mark-iii",
+      "fileName": "eos-1d-mark-iii.cr2",
+      "camera": "Canon EOS-1D Mark III",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/2037/nice/Canon%20-%20EOS-1D%20Mark%20III%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 2037,
+      "sha256": "860b5c9791548db8081823e3852c436a439e648ea863b0def05e99aac6e9e726",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          1,
+          1992,
+          1992
+        ],
+        "components": 2,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 1992,
+        "lines": 2622,
+        "losslessImages": 1
+      },
+      "notes": "Two slices of 1992. 14-bit, 2 components."
+    },
+    {
+      "id": "eos-5d-mark-iii",
+      "fileName": "eos-5d-mark-iii.cr2",
+      "camera": "Canon EOS 5D Mark III",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/771/nice/Canon%20-%20EOS%205D%20Mark%20III.CR2",
+      "catalogueId": 771,
+      "sha256": "ec069b178b9383d80c72f8cdc1b79bd54ca451e7c20793b109d8ad73bef6bdf6",
+      "licence": "CC0-1.0",
+      "author": "Simon Harhues",
+      "header": {
+        "slices": [
+          1,
+          2960,
+          2960
+        ],
+        "components": 2,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 2960,
+        "lines": 3950,
+        "losslessImages": 1
+      },
+      "notes": "Two slices of 2960. 14-bit, 2 components."
+    },
+    {
+      "id": "eos-5d-mark-iii-sraw2",
+      "fileName": "eos-5d-mark-iii-sraw2.cr2",
+      "camera": "Canon EOS 5D Mark III",
+      "variant": {
+        "kind": "SRaw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/773/nice/Canon%20-%20EOS%205D%20Mark%20III%20-%20sRAW2%20%28sRAW%29.CR2",
+      "catalogueId": 773,
+      "sha256": "a79065e78a6c5bdbc8726e786ade02d54a7d496cc3cb4504d804c924a3d999da",
+      "licence": "CC0-1.0",
+      "author": "Simon Harhues",
+      "header": {
+        "slices": [
+          3,
+          1440,
+          1440
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          1
+        ],
+        "samplesPerLine": 2880,
+        "lines": 1920,
+        "losslessImages": 1
+      },
+      "notes": "sRAW (4:2:2), 3 components at 15 bits, four slices of 1440."
+    },
+    {
+      "id": "eos-7d-mark-ii",
+      "fileName": "eos-7d-mark-ii.cr2",
+      "camera": "Canon EOS 7D Mark II",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/1064/nice/Canon%20-%20EOS%207D%20Mark%20II%20-%20RAW%20%283%3A2%29.cr2",
+      "catalogueId": 1064,
+      "sha256": "b9f71c56adb6e2861e6653efb312fb5cc88ba4aa17fa809c6a18b8db044360c3",
+      "licence": "CC0-1.0",
+      "author": "goued120",
+      "header": {
+        "slices": [
+          1,
+          2784,
+          2784
+        ],
+        "components": 2,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 2784,
+        "lines": 3708,
+        "losslessImages": 1
+      },
+      "notes": "Two slices of 2784. 14-bit, 2 components."
+    },
+    {
+      "id": "eos-800d",
+      "fileName": "eos-800d.cr2",
+      "camera": "Canon EOS 800D",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/1599/nice/Canon%20-%20EOS%20800D%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 1599,
+      "sha256": "b87a0d727fa61b7da012e3ea738be6c05a24561656cba9265f5e1e6463f6478e",
+      "licence": "CC0-1.0",
+      "author": "Morten Broens-Pedersen",
+      "header": {
+        "slices": [
+          0,
+          6288,
+          6288
+        ],
+        "components": 2,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 3144,
+        "lines": 4056,
+        "losslessImages": 1
+      },
+      "notes": "One slice: 0xC640 is present but names a single slice of 6288. 14-bit, 2 components."
+    },
+    {
+      "id": "eos-5d-mark-iv",
+      "fileName": "eos-5d-mark-iv.cr2",
+      "camera": "Canon EOS 5D Mark IV",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/983/nice/Canon%20-%20EOS%205D%20Mark%20IV%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 983,
+      "sha256": "02b23f9cc6dc4c99fb39aa4d1f65ac227804d06461ac1bd0f842aa2f3beb8fe4",
+      "licence": "CC0-1.0",
+      "author": "Lothar Kimmeringer",
+      "header": {
+        "slices": [
+          1,
+          3440,
+          3440
+        ],
+        "components": 4,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 3440,
+        "lines": 2272,
+        "losslessImages": 1
+      },
+      "notes": "Two slices of 3440. 14-bit with 4 components."
+    },
+    {
+      "id": "eos-5d-mark-iv-dpr",
+      "fileName": "eos-5d-mark-iv-dpr.cr2",
+      "camera": "Canon EOS 5D Mark IV",
+      "variant": {
+        "kind": "Raw",
+        "dpr": true
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/980/nice/Canon%20-%20EOS%205D%20Mark%20IV%20-%20RAW%20%283%3A2%29.CR2",
+      "catalogueId": 980,
+      "sha256": "85bfec149261ffbae90797e45caae5e204e1e61ac62b92783925b5ee0f267d76",
+      "licence": "CC0-1.0",
+      "author": "Lothar Kimmeringer",
+      "header": {
+        "slices": [
+          1,
+          3440,
+          3440
+        ],
+        "components": 4,
+        "bits": 14,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 3440,
+        "lines": 2272,
+        "losslessImages": 2
+      },
+      "notes": "Dual Pixel RAW: a second lossless JPEG image (IFD 4) with the same geometry. 14-bit with 4 components, two slices of 3440."
+    },
+    {
+      "id": "powershot-g12",
+      "fileName": "powershot-g12.cr2",
+      "camera": "Canon PowerShot G12",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/1767/nice/Canon%20-%20PowerShot%20G12%20-%20RAW%20%284%3A3%29.cr2",
+      "catalogueId": 1767,
+      "sha256": "6f2750c7cb144eee80a91431e2ce8df66dd229c3e1f1453bf80409ca669a8614",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          1,
+          1848,
+          1896
+        ],
+        "components": 2,
+        "bits": 12,
+        "sampling": [
+          1,
+          1
+        ],
+        "samplesPerLine": 1872,
+        "lines": 2784,
+        "losslessImages": 1
+      },
+      "notes": "Two slices (1848, 1896). 12-bit, 2 components."
+    }
+  ]
+}
