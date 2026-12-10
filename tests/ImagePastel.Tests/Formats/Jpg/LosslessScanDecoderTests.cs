@@ -68,7 +68,6 @@ public partial class LosslessScanDecoderTests
         Assert.Equal(source.Channels, frame.Components.Length);
         Assert.All(frame.Components, c => Assert.Equal((1, 1), (c.HorizontalSamplingFactor, c.VerticalSamplingFactor)));
 
-        // With 1x1 sampling, a row of the buffer is one image line with the components interleaved.
         Assert.Equal(source.Width * source.Channels, frame.Samples.Width);
         Assert.Equal(source.Height, frame.Samples.Height);
         for (int y = 0; y < source.Height; y++)

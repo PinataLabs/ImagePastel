@@ -16,7 +16,6 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Jpg;
 
 public partial class LosslessScanDecoderTests
 {
-    // 37x29, one component, 8 bits, predictor 4, a restart interval of one row.
     private const string RestartImage = "gray8-psv4-restart1";
 
     public static readonly TheoryData<string, byte[]> BrokenHuffmanTables = new()
@@ -80,7 +79,7 @@ public partial class LosslessScanDecoderTests
     [Theory]
     [InlineData(65535, 65535)]
     [InlineData(16385, 16384)]
-    public void OversizeFrame_ThrowsInvalidImageContent_BeforeAllocatingSamples(int width, int height)
+    public void OversizeFrame_ThrowsInvalidMemoryOperation_BeforeAllocatingSamples(int width, int height)
     {
         byte[] jpeg = ReadImage(RestartImage);
         jpeg = Patch(jpeg, FindSegment(jpeg, JpegConstants.Markers.SOF3) + 5, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width);
@@ -89,7 +88,7 @@ public partial class LosslessScanDecoderTests
         allocator.EnableNonThreadSafeLogging();
         var configuration = new Configuration { MemoryAllocator = allocator };
 
-        Assert.Throws<InvalidImageContentException>(() => DecodeAndDispose(jpeg, configuration));
+        Assert.Throws<InvalidMemoryOperationException>(() => DecodeAndDispose(jpeg, configuration));
         Assert.DoesNotContain(allocator.AllocationLog, request => request.ElementType == typeof(ushort));
     }
 
@@ -192,7 +191,6 @@ public partial class LosslessScanDecoderTests
                 byte[] corrupted = Patch(jpeg, i, (byte)(jpeg[i] ^ mask));
                 Exception exception = Record.Exception(() => DecodeAndDispose(corrupted));
 
-                // NotSupportedException: the byte turned SOF3 into a frame type the decoder does not support.
                 Assert.True(
                     exception is null or InvalidImageContentException or InvalidMemoryOperationException or NotSupportedException,
                     $"Byte {i} xor {mask:X2}: {exception}");

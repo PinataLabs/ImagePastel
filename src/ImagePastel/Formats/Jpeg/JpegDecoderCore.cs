@@ -1224,7 +1224,6 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         }
         else if (Array.IndexOf(this.supportedPrecisions, precision) == -1)
         {
-            // Validate: only 8-bit and 12-bit precisions are supported
             JpegThrowHelper.ThrowInvalidImageContentException("Only 8-Bit and 12-Bit precision supported.");
         }
 

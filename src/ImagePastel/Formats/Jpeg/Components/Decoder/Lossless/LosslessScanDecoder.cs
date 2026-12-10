@@ -76,9 +76,8 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     /// <param name="stream">The stream, positioned at the SOI marker.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
     /// <returns>The decoded frame. The caller disposes it.</returns>
-    /// <exception cref="InvalidImageContentException">
-    /// The stream is not a valid lossless JPEG, or its frame exceeds <see cref="LosslessJpegFrame.MaxSamples"/>.
-    /// </exception>
+    /// <exception cref="InvalidImageContentException">The stream is not a valid lossless JPEG.</exception>
+    /// <exception cref="InvalidMemoryOperationException">The frame exceeds <see cref="LosslessJpegFrame.MaxSamples"/>.</exception>
     /// <exception cref="NotSupportedException">The frame uses differential or arithmetic coding.</exception>
     public static LosslessJpegFrame DecodeFrame(Configuration configuration, BufferedReadStream stream, CancellationToken cancellationToken)
     {
@@ -128,7 +127,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     {
         this.cancellationToken.ThrowIfCancellationRequested();
 
-        // ITU T.81 B.2.3: in a lossless scan Ss selects the predictor and Al is the point transform Pt.
+        // ITU T.81 B.2.3.
         int predictor = this.SpectralStart;
         int pointTransform = this.SuccessiveLow;
         if (predictor is < 1 or > 7)
@@ -141,8 +140,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
             JpegThrowHelper.ThrowInvalidImageContentException($"Invalid lossless JPEG point transform: {pointTransform}.");
         }
 
-        // ITU T.81 A.2.2 and A.2.3: a scan of one component codes that component's samples line by line.
-        // A scan of several components codes whole MCUs.
+        // ITU T.81 A.2.2 and A.2.3: a single-component scan codes samples line by line, not by MCU.
         bool interleaved = scanComponentCount > 1;
         ReadOnlySpan<ScanComponent> scan = this.BindScanComponents(scanComponentCount, interleaved);
 
@@ -178,7 +176,6 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
                 }
             }
 
-            // A truncated scan leaves the rest of the samples zero.
             if (this.scanBuffer.NoData)
             {
                 break;
@@ -375,8 +372,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     }
 
     /// <summary>
-    /// Multiplies the samples of a scan by 2^Pt (ITU T.81 A.4 and H.2.2). This runs after the scan because
-    /// prediction uses the samples before the multiplication.
+    /// Multiplies the samples of a scan by 2^Pt (ITU T.81 A.4 and H.2.2).
     /// </summary>
     private void ApplyPointTransform(ReadOnlySpan<ScanComponent> scan, bool interleaved, int pointTransform)
     {

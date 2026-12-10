@@ -22,7 +22,7 @@ internal sealed class LosslessJpegFrame : IDisposable
     /// </summary>
     /// <param name="allocator">The allocator of the sample buffer.</param>
     /// <param name="frame">The parsed frame header.</param>
-    /// <exception cref="InvalidImageContentException">The frame needs more than <see cref="MaxSamples"/> samples.</exception>
+    /// <exception cref="InvalidMemoryOperationException">The frame needs more than <see cref="MaxSamples"/> samples.</exception>
     public LosslessJpegFrame(MemoryAllocator allocator, JpegFrame frame)
     {
         this.Width = frame.PixelWidth;
@@ -47,7 +47,7 @@ internal sealed class LosslessJpegFrame : IDisposable
 
         if ((long)this.McusPerLine * samplesPerMcu * this.McusPerColumn > MaxSamples)
         {
-            JpegThrowHelper.ThrowInvalidImageContentException(
+            throw new InvalidMemoryOperationException(
                 $"Lossless JPEG frame of {this.Width}x{this.Height} with {frame.ComponentCount} components exceeds {MaxSamples} samples.");
         }
 

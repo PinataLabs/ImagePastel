@@ -46,7 +46,6 @@ def synthesise(width, height, channels, maxval, seed):
                 elif band == 2:
                     v = ((x + y + c) * maxval // (width + height)) ^ (next(noise) & 3)
                 else:
-                    # Full-range jumps: at 16 bits these give the difference 32768 (category 16).
                     v = (maxval + 1) // 2 if (x + c) % 3 == 0 else (0 if x % 2 else maxval)
                 samples.append(min(v, maxval))
     return samples
@@ -109,8 +108,7 @@ SUBSAMPLED = [
 ]
 SUBSAMPLED_SIZE = (37, 29)
 
-# Two tables of difference categories 0..16 (ITU T.81 Table H.2): seventeen 5-bit codes,
-# and the categories in reverse order as fourteen 4-bit and three 6-bit codes.
+# Two tables of difference categories 0..16 (ITU T.81 Table H.2).
 SUBSAMPLED_TABLES = [
     ([0, 0, 0, 0, 17] + [0] * 11, list(range(17))),
     ([0, 0, 0, 14, 0, 3] + [0] * 10, list(range(16, -1, -1))),
@@ -278,7 +276,7 @@ def cases():
         yield f"{source}-psv{psv}", source, 0, ["-lossless", f"{psv}"]
     for source, psv, pt in (("gray2", 7, 1), ("gray8", 1, 2), ("gray8", 4, 3), ("gray12", 6, 5), ("gray16", 5, 4), ("gray16", 7, 15), ("rgb8", 3, 1), ("rgb16", 2, 7)):
         yield f"{source}-psv{psv}-pt{pt}", source, pt, ["-lossless", f"{psv},{pt}"]
-    # One row per interval: more than eight intervals, so RSTn wraps from RST7 to RST0.
+    # ITU T.81 B.2.1: more than eight intervals, so RSTn wraps from RST7 to RST0.
     yield "gray8-psv4-restart1", "gray8", 0, ["-lossless", "4", "-restart", "1"]
     yield "gray16-psv6-pt2-restart3", "gray16", 2, ["-lossless", "6,2", "-restart", "3"]
     yield "rgb8-psv5-restart2", "rgb8", 0, ["-lossless", "5", "-restart", "2"]
