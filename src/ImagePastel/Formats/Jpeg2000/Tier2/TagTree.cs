@@ -110,6 +110,25 @@ internal sealed class TagTree
     }
 
     /// <summary>
+    /// A node waiting in the raster scan's queue. Nodes order by raster position, and at one position the
+    /// coarser level comes first, so a parent is read before the children it bounds.
+    /// </summary>
+    private readonly struct PendingNode : IComparable<PendingNode>
+    {
+        private const int LevelBits = 5;
+
+        private readonly long key;
+
+        public PendingNode(long position, int level) => this.key = (position << LevelBits) | (uint)(MaxLevels - 1 - level);
+
+        public long Position => this.key >> LevelBits;
+
+        public int Level => MaxLevels - 1 - (int)(this.key & ((1 << LevelBits) - 1));
+
+        public int CompareTo(PendingNode other) => this.key.CompareTo(other.key);
+    }
+
+    /// <summary>
     /// Finds every leaf of a tree whose value is below a threshold, in raster order. It reads the same bits in
     /// the same order as a call of <see cref="IsBelow"/> for each leaf in raster order.
     /// </summary>
@@ -121,12 +140,10 @@ internal sealed class TagTree
     /// </remarks>
     public sealed class RasterScan
     {
-        private const int LevelBits = 5;
-
         private readonly int[] levelStarts = new int[MaxLevels];
         private readonly int[] levelWidths = new int[MaxLevels];
 
-        private long[] pending = new long[64];
+        private PendingNode[] pending = new PendingNode[64];
         private int pendingCount;
         private TagTree tree;
         private int threshold;
@@ -165,9 +182,9 @@ internal sealed class TagTree
             TagTree tree = this.tree;
             while (this.pendingCount > 0 && !bits.IsExhausted)
             {
-                long key = this.Pop();
-                int level = MaxLevels - 1 - (int)(key & ((1 << LevelBits) - 1));
-                int position = (int)(key >> LevelBits);
+                PendingNode next = this.Pop();
+                int level = next.Level;
+                int position = (int)next.Position;
                 int x = position % tree.width;
                 int y = position / tree.width;
                 int node = this.levelStarts[level] + ((y >> level) * this.levelWidths[level]) + (x >> level);
@@ -206,12 +223,12 @@ internal sealed class TagTree
                 Array.Resize(ref this.pending, this.pending.Length * 2);
             }
 
-            long key = (position << LevelBits) | (uint)(MaxLevels - 1 - level);
+            PendingNode key = new(position, level);
             int i = this.pendingCount++;
             while (i > 0)
             {
                 int above = (i - 1) >> 1;
-                if (this.pending[above] <= key)
+                if (this.pending[above].CompareTo(key) <= 0)
                 {
                     break;
                 }
@@ -223,10 +240,10 @@ internal sealed class TagTree
             this.pending[i] = key;
         }
 
-        private long Pop()
+        private PendingNode Pop()
         {
-            long first = this.pending[0];
-            long last = this.pending[--this.pendingCount];
+            PendingNode first = this.pending[0];
+            PendingNode last = this.pending[--this.pendingCount];
             int i = 0;
             while (true)
             {
@@ -236,12 +253,12 @@ internal sealed class TagTree
                     break;
                 }
 
-                if (below + 1 < this.pendingCount && this.pending[below + 1] < this.pending[below])
+                if (below + 1 < this.pendingCount && this.pending[below + 1].CompareTo(this.pending[below]) < 0)
                 {
                     below++;
                 }
 
-                if (last <= this.pending[below])
+                if (last.CompareTo(this.pending[below]) <= 0)
                 {
                     break;
                 }
