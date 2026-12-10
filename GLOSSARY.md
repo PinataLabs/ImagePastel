@@ -81,3 +81,9 @@ _Avoid_: rendered image, processed image
 **Embedded preview**:
 A finished image that the camera stores inside the raw file, usually a full-size JPEG. It shows the camera's own development, not ours.
 _Avoid_: thumbnail (unless it is the small one), JPEG preview
+
+### JPEG
+
+**Lossless JPEG**:
+The lossless process of the original JPEG standard (ITU T.81, process 14, frame marker SOF3). Each sample is predicted from its decoded neighbours and only the difference is coded. Camera raw files such as CR2 and DNG store their raw mosaic this way.
+_Avoid_: JPEG-LS (a different standard), lossless mode
