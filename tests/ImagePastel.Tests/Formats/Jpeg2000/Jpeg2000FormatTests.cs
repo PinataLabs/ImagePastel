@@ -39,6 +39,10 @@ public class Jpeg2000FormatTests
         => Assert.Same(Jpeg2000Format.Instance, Detector.DetectFormat([0xFF, 0x4F, 0xFF, 0x51, 0x00, 0x2F]));
 
     [Fact]
+    public void DetectFormat_PicksJpeg2000NotTga_ForAJp2Header()
+        => Assert.Same(Jpeg2000Format.Instance, Image.DetectFormat(new byte[] { 0, 0, 0, 12, 106, 80, 32, 32, 13, 10, 135, 10, 0, 0, 0, 20, 102, 116 }));
+
+    [Fact]
     public void Detector_HeaderSizeHoldsTheSignatureBox()
         => Assert.Equal(12, Detector.HeaderSize);
 
