@@ -23,12 +23,15 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # BaseArtifactsPath moves the output of every project in the build, the library and the
 # source generator it references, while each keeps its own obj and bin folders.
-# Version only needs to match between the two builds.
+# Version only needs to match between the two builds. MinVer is skipped because in CI it
+# sets the assembly version from the tags and MinVerMinimumMajorMinor, which differ between
+# the two commits, and strict mode reports any assembly version change (CP0003).
 foreach ($build in @(
     @{ Source = $baselineSource; Artifacts = $baselineOutput },
     @{ Source = $PSScriptRoot; Artifacts = $currentOutput })) {
     dotnet build "$($build.Source)/src/ImagePastel/ImagePastel.csproj" -c Release `
         -p:Version=0.0.1 `
+        -p:MinVerSkip=true `
         -p:BaseArtifactsPath="$($build.Artifacts)/"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
