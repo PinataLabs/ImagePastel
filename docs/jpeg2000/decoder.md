@@ -26,8 +26,9 @@ The raw API and the layers under it must not use `Configuration`, `Image<TPixel>
 
 ## Limits on hostile input
 
-- `MaxSamples` is checked against the decoded-resolution component sizes from SIZ, COD and `DiscardLevels`, before any sample array is allocated.
-- `MaxMemoryBytes` is a budget that each large allocation charges before it is made: sample arrays, tile coefficient buffers, code-block data, and precinct and code-block structures.
+- `MaxSamples` is checked against the decoded-resolution component sizes from SIZ and `DiscardLevels`, as soon as SIZ is read and before anything is allocated.
+- `MaxMemoryBytes` is a budget that each large allocation charges before it is made: sample arrays, tile coefficient buffers, code-block data, and precinct and code-block structures. A tile's buffers are released when the tile is done. Its structure stays charged for the rest of the decode. A codestream of one megabyte can declare 65535 tiles of 16384 components, and the time to build each tile's structure grows with what it charges, so the budget bounds that time too.
+- A tile may have at most 32 progression order changes (POC entries), as in OpenJPEG. Each one costs a pass over the tile's resolution levels.
 - The number of tiles must be at most 65535, and tile indices must be in range. Lengths in markers and boxes are checked against the remaining bytes.
 - Bit depths above 16 and magnitude bit-plane counts above 30 throw `NotSupportedException` and `InvalidImageContentException` respectively.
 - Truncated packet data decodes what is there, as OpenJPEG does. Every other malformation throws `InvalidImageContentException`. No other exception type may escape. `IndexOutOfRangeException` from a hostile input is a bug.
@@ -36,4 +37,8 @@ The raw API and the layers under it must not use `Configuration`, `Image<TPixel>
 ## Tests
 
 - `tests/Images/Input/Jpeg2000/generate.py` writes the fixtures with `opj_compress` and the per-component references with `opj_decompress`. `manifest.json` lists them.
-- `Jpeg2000RawDecoderFixtureTests` decodes every fixture at every listed reduction and compares each component with the reference. Reversible fixtures must match exactly. Irreversible ones must match within the manifest's tolerance.
+- `Jpeg2000RawDecoderFixtureTests` decodes every fixture at every listed reduction and compares each component with the reference. Reversible fixtures must match exactly. Irreversible ones must match within the manifest's tolerance. OpenJPEG's 9-7 synthesis scales the high-pass samples by 13318/8192 where T.800 has 2/K. With OpenJPEG's constant the decoder matches it exactly, so that constant is the whole difference: 1 at 8 and 12 bits, 2 at 16 bits.
+- `Jpeg2000CodestreamDecoderTests` covers the limits, the unsupported features, cancellation and `Identify`, with hand-built marker segments where OpenJPEG cannot write the input.
+- `Jpeg2000HostileInputTests` decodes damaged copies of every codestream fixture: truncations, byte and bit damage, and corrupt marker and tile-part lengths, from a fixed seed. Only the documented exceptions may escape, each decode has a time limit, and decoded samples must lie in their component's range.
+- `Jpeg2000PackedHeaderTests` covers PPM and PPT, which OpenJPEG cannot write. It moves the packet headers of a fixture that has SOP and EPH markers into those marker segments.
+- `Jpeg2000ParameterPrecedenceTests` covers which marker segment wins (T.800 A.6.2): tile-part header over main header, COC and QCC over COD and QCD. It puts wrong values where they must lose.

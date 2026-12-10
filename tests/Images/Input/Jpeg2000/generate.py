@@ -112,6 +112,20 @@ CASES = {
     "five_components": ((5, 8, False, None), ["-mct", "0"], 0, []),
     "rgb_jp2": (RGB8, ["-n", "3"], 0, []),
     "gray_jp2": (GRAY8, [], 0, []),
+    # Tiles one sample wide or high, at odd coordinates. opj_compress is not lossless for the one that is one
+    # sample wide (its last column decodes to other values than the source), so the reversible
+    # case pins how a lone high-pass sample with an odd value is halved. opj_decompress fails on the irreversible
+    # case at a reduction.
+    "rgb_one_sample_tiles": (RGB8, ["-d", "1,1", "-t", "61,47", "-n", "3"], 0, [1]),
+    "rgb_97_one_sample_tiles": (RGB8, ["-I", "-d", "1,1", "-t", "61,47", "-n", "3"], 1, []),
+    # OpenJPEG's 9/7 synthesis scales high-pass samples by 13318/8192 where T.800 has 2/K. The decoder matches
+    # OpenJPEG exactly with that constant. With the standard's, the gap grows with the depth: 2 at 16 bits.
+    "gray16_97": ((1, 16, False, None), ["-I"], 2, []),
+    "signed16": ((1, 16, True, None), [], 0, []),
+    "rgb_97_mode_all": (RGB8, ["-I", "-M", "63", "-r", "30,8,1"], 1, []),
+    "rgb_subsampled_rpcl_prec": ((3, 8, False, [(1, 1), (2, 1), (3, 2)]), ["-mct", "0", "-d", "1,2", "-p", "RPCL", "-c", "[16,16],[8,8]", "-n", "3", "-t", "32,24"], 0, [1]),
+    "rgb_subsampled_pcrl_prec": ((3, 8, False, [(1, 1), (2, 1), (3, 2)]), ["-mct", "0", "-d", "1,2", "-p", "PCRL", "-c", "[16,16],[8,8]", "-n", "3", "-t", "32,24"], 0, [1]),
+    "rgb_subsampled_cprl_prec": ((3, 8, False, [(1, 1), (2, 1), (3, 2)]), ["-mct", "0", "-d", "1,2", "-p", "CPRL", "-c", "[16,16],[8,8]", "-n", "3", "-t", "32,24"], 0, [1]),
 }
 JP2_CASES = {"rgb_jp2", "gray_jp2"}
 
