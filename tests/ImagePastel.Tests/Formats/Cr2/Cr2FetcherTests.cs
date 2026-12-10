@@ -13,10 +13,6 @@ using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
-/// <summary>
-/// The fetch of a sample into the cache, against a loopback server so that no test reaches the network.
-/// Each test names its own environment variable, so tests that set it cannot race.
-/// </summary>
 [Trait("Format", "Cr2")]
 public class Cr2FetcherTests
 {
@@ -70,7 +66,6 @@ public class Cr2FetcherTests
         Assert.StartsWith("$XunitDynamicSkip$", skip.Message, StringComparison.Ordinal);
     }
 
-    // With CR2_CORPUS=1 a file that cannot be had is a failure, never a skip.
     [Fact]
     public async Task GetFileAsync_NotCachedAndVariableSet_FailsWhenTheDownloadFails()
     {
@@ -118,7 +113,6 @@ public class Cr2FetcherTests
         return port;
     }
 
-    // Nothing listens here, so a request is refused at once.
     private static string UnusedUrl() => $"http://127.0.0.1:{FreePort()}/sample.cr2";
 
     private sealed class LoopbackServer : IDisposable
@@ -152,7 +146,6 @@ public class Cr2FetcherTests
             }
             catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
             {
-                // The test ended and closed the listener.
             }
         }
     }

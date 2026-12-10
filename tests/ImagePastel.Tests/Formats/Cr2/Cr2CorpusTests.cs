@@ -12,9 +12,6 @@ using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
-/// <summary>
-/// The corpus checks itself: the manifest, the committed files, the expected values and the fetched files.
-/// </summary>
 [Trait("Format", "Cr2")]
 public class Cr2CorpusTests
 {
@@ -95,8 +92,8 @@ public class Cr2CorpusTests
         Assert.NotNull(mosaic);
         Assert.Null(expected.MosaicSkippedReason);
 
-        // The mosaic is the whole coded frame, uncropped.
-        Assert.Equal((long)sample.Header.SamplesPerLine * sample.Header.Lines * sample.Header.Components, (long)mosaic.Width * mosaic.Height);
+        long codedFrameSamples = (long)sample.Header.SamplesPerLine * sample.Header.Lines * sample.Header.Components;
+        Assert.Equal(codedFrameSamples, (long)mosaic.Width * mosaic.Height);
         Assert.True(mosaic.Maximum < 1 << sample.Header.Bits);
         Assert.Equal(64, mosaic.Sha256.Length);
         Assert.NotEmpty(mosaic.Spots);
@@ -110,7 +107,6 @@ public class Cr2CorpusTests
         Assert.InRange(mosaic.ActiveArea.Top + mosaic.ActiveArea.Height, 1, mosaic.Height);
     }
 
-    // The manifest's header facts come from the files themselves. These pin what the catalogue got wrong.
     [Theory]
     [InlineData("eos-20d", null, 2, 12)]
     [InlineData("eos-40d", new[] { 1, 1952, 1992 }, 2, 14)]
@@ -144,7 +140,6 @@ public class Cr2CorpusTests
         }
     }
 
-    // Skips without CR2_CORPUS=1; with it, downloads into the cache and checks the sha256 on the way in.
     [Theory]
     [MemberData(nameof(FetchedIds))]
     public async Task FetchedSample_DownloadsAndMatchesManifestHash(string id)
