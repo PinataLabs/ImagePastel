@@ -28,21 +28,18 @@ internal sealed class MqDecoder
         0x0221, 0x0141, 0x0111, 0x0085, 0x0049, 0x0025, 0x0015, 0x0009, 0x0005, 0x0001, 0x5601,
     ];
 
-    // The next state after the more probable symbol.
     private static readonly byte[] NextAfterMoreProbable =
     [
         1, 2, 3, 4, 5, 38, 7, 8, 9, 10, 11, 12, 13, 29, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
         25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 45, 46,
     ];
 
-    // The next state after the less probable symbol.
     private static readonly byte[] NextAfterLessProbable =
     [
         1, 6, 9, 12, 29, 33, 6, 14, 14, 14, 17, 18, 20, 21, 14, 14, 15, 16, 17, 18, 19, 19, 20, 21,
         22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 46,
     ];
 
-    // The states in which a less probable symbol swaps the sense of the more probable symbol.
     private static readonly bool[] SwitchesSense = CreateSwitches();
 
     private readonly byte[] states = new byte[ContextCount];

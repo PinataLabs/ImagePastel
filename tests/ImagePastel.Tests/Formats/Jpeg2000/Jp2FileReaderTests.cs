@@ -116,7 +116,6 @@ public class Jp2FileReaderTests
         Assert.Equal(new[] { 8, 12, 38 }, palette.BitDepths);
         Assert.Equal(new[] { false, true, false }, palette.IsSigned);
 
-        // 5 bytes hold the 38-bit column; its top 31 bits are kept.
         Assert.Equal(new[] { 10, -5, 0x7FFF_FFFF, 255, 2047, 0x4000_0000 }, palette.Entries.ToArray());
 
         Assert.Equal(3, metadata.ComponentMappings.Count);
@@ -247,7 +246,6 @@ public class Jp2FileReaderTests
             int flips = 1 + random.Next(4);
             for (int f = 0; f < flips; f++)
             {
-                // Most of the file is the codestream, which this reader never looks into, so bias to the first bytes.
                 int index = random.Next(3) == 0 ? random.Next(copy.Length) : random.Next(Math.Min(copy.Length, 300));
                 copy[index] = (byte)random.Next(256);
             }

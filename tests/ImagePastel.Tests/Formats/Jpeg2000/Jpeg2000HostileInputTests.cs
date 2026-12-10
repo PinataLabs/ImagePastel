@@ -54,7 +54,6 @@ public class Jpeg2000HostileInputTests
     [Fact]
     public void Decode_TruncatedAtManyLengths_ThrowsOnlyDocumentedExceptions()
     {
-        // The headers end before byte 200. Past them, every seventh length still cuts each packet somewhere.
         byte[] original = Jpeg2000Fixtures.ReadBytes("gray_default.j2k");
         for (int length = 0; length < original.Length; length += length < 200 ? 1 : 7)
         {
@@ -66,7 +65,6 @@ public class Jpeg2000HostileInputTests
     {
         for (int i = 0; i < 6; i++)
         {
-            // Half of the cuts fall in the headers, where every marker segment is a chance to read past the end.
             int length = random.Next(i % 2 == 0 ? Math.Min(HeaderRegion, original.Length) : original.Length);
             yield return ($"truncated to {length}", original.AsSpan(0, length).ToArray());
         }
@@ -115,7 +113,6 @@ public class Jpeg2000HostileInputTests
 
     private static void DecodeOrFail(string name, string damage, byte[] codestream)
     {
-        // The limits keep a damaged size header from costing more than a few megabytes.
         Jpeg2000RawDecoderOptions options = new() { MaxSamples = 1 << 20, MaxMemoryBytes = 64 * 1024 * 1024 };
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(DecodeTimeLimit);

@@ -81,10 +81,8 @@ internal static class Program
         return 0;
     }
 
-    // The message carries input-derived text, so it would split one defect into many groups.
     private static string Signature(Exception exception) => $"{exception.GetType().FullName} {FirstLibraryFrame(exception)}";
 
-    // The outermost frame in the library, as a precondition raised through a BCL helper puts the helper on top.
     private static string FirstLibraryFrame(Exception exception)
     {
         string[] frames = (exception.StackTrace ?? string.Empty).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();

@@ -89,8 +89,6 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         Guard.NotNull(configuration, nameof(configuration));
         Guard.NotNull(stream, nameof(stream));
 
-        // The limits stay InvalidMemoryOperationException because this bypasses ImageDecoderUtilities, which
-        // would turn it into an InvalidImageContentException.
         (Jpeg2000ColorConverter converter, ImageMetadata metadata) = this.Prepare(configuration, stream, cancellationToken);
         return DecoderColorProfileConversion.Apply(CreateImage<TPixel>(configuration, converter, metadata, cancellationToken), this, cancellationToken);
     }
@@ -191,8 +189,6 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         return (converter, metadata);
     }
 
-    // Subsampled components are upsampled to the reference grid, so the image can hold up to 255 x 255 times
-    // more samples than the components that MaxSamples checked.
     private void CheckPixelLimits(Jpeg2000ColorConverter converter)
     {
         long samples = (long)converter.Width * converter.Height * converter.ChannelCount;
@@ -203,9 +199,6 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         }
     }
 
-    // The pixel profile is the embedded profile where the pixels are the coded samples (an RGB profile on RGB
-    // pixels, a grey profile on grey ones). CMYK samples are converted, so the pixels then have the converted
-    // profile when a CMYK profile does it, and none otherwise.
     private ImageMetadata CreateMetadata(Jpeg2000ColorLayout layout, Jpeg2000ColorMetadata colorMetadata, out IccColorTransform cmykTransform)
     {
         cmykTransform = null;
@@ -292,7 +285,6 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         }
     }
 
-    // The decoder works from memory, so it reads the whole stream first; the stream's size bounds the buffer.
     private static byte[] ReadAll(Configuration configuration, Stream stream)
     {
         BufferedReadStream buffered = stream as BufferedReadStream ?? new BufferedReadStream(configuration, stream);

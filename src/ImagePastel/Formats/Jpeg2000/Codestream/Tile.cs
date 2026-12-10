@@ -12,7 +12,6 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 /// </summary>
 internal sealed class Tile
 {
-    // Estimates of what the objects of one precinct and one code-block cost, tag tree nodes included.
     private const int PrecinctBytes = 320;
     private const int CodeBlockBytes = 160;
     private const int ResolutionBytes = 512;

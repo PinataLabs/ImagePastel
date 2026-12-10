@@ -55,7 +55,6 @@ internal sealed class TileComponentSamples
                 int signed = row[x] < 0 ? -magnitude : magnitude;
                 if (this.Integers is not null)
                 {
-                    // The division drops the half unit that stands for undecoded bit-planes, towards zero.
                     this.Integers[destination + x] = signed / 2;
                 }
                 else
@@ -89,7 +88,6 @@ internal sealed class TileComponentSamples
                 }
                 else
                 {
-                    // The comparisons are written so that a NaN from corrupt data lands on the minimum.
                     float real = MathF.Round(this.Reals[source + x]) + shift;
                     row[x] = !(real > min) ? min : real >= max ? max : (int)real;
                 }

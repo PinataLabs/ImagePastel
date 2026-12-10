@@ -22,7 +22,6 @@ internal sealed class CodeBlockDecoder
     private const byte Negative = 2;
     private const byte Refined = 4;
 
-    // Set on a coefficient that the significance propagation pass of the current bit-plane coded.
     private const byte Visited = 8;
 
     private const int FirstSignContext = 9;
@@ -39,7 +38,6 @@ internal sealed class CodeBlockDecoder
 
     private readonly MqDecoder arithmetic = new();
 
-    // One flag byte per coefficient, with a border of one on every side so that a neighbour always exists.
     private byte[] flags = [];
     private int[] coefficients = [];
     private byte[] zeroContexts;
@@ -227,7 +225,6 @@ internal sealed class CodeBlockDecoder
     {
         this.flags[flag] |= (byte)(Significant | extraFlags | (negative ? Negative : 0));
 
-        // The bit of this bit-plane, and half of it for the bit-planes below that are not decoded yet.
         this.coefficients[(y * this.width) + x] = 3 << bitPlane;
     }
 
@@ -346,7 +343,7 @@ internal sealed class CodeBlockDecoder
 
         if (hasSegmentationSymbol)
         {
-            // T.800 D.5: the symbol 1010 ends the pass. A wrong value means corrupt data, which is decoded as it is.
+            // T.800 D.5: the symbol 1010 ends the pass.
             for (int i = 0; i < 4; i++)
             {
                 this.arithmetic.Decode(MqDecoder.UniformContext);

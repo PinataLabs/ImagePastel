@@ -20,7 +20,6 @@ internal static class FuzzTargets
 
     public static readonly string[] All = [Codestream, Jp2, Load];
 
-    // Big enough for the conformance seeds to decode, small enough that a hostile header costs milliseconds.
     private const long MaxSamples = 1L << 22;
     private const long MaxMemoryBytes = 256L * 1024 * 1024;
 
@@ -68,7 +67,6 @@ internal static class FuzzTargets
             return "rejected: " + exception.GetType().Name;
         }
 
-        // The decoder claimed the input, so converting the pixels may not throw.
         using (image)
         using (Image<Rgba64> pixels = image.CloneAs<Rgba64>())
         {
@@ -81,12 +79,9 @@ internal static class FuzzTargets
         }
     }
 
-    // The raw decoder's documented exceptions: malformed input, a valid feature it does not support, and a
-    // limit in the options. Anything else escaping, ArgumentException included, is a finding.
     private static bool IsRawRejection(Exception exception)
         => exception is InvalidImageContentException or NotSupportedException or InvalidMemoryOperationException;
 
-    // Image.Load adds ImageFormatException, the base of InvalidImageContentException and UnknownImageFormatException.
     private static bool IsLoadRejection(Exception exception)
         => exception is ImageFormatException or NotSupportedException or InvalidMemoryOperationException;
 

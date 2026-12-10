@@ -18,7 +18,6 @@ internal sealed class TagTree
     private readonly int width;
     private readonly int height;
 
-    // For each node: its parent, its value once known, and the bound that the bits read so far prove its value reaches.
     private readonly int[] parents;
     private readonly int[] values;
     private readonly int[] lowerBounds;
@@ -127,8 +126,6 @@ internal sealed class TagTree
         private readonly int[] levelStarts = new int[MaxLevels];
         private readonly int[] levelWidths = new int[MaxLevels];
 
-        // A heap of the nodes to visit, which are the children of nodes with a known value. A node's key is the
-        // raster position of its first leaf, then its level from the root down: the order that reads its bits.
         private long[] pending = new long[64];
         private int pendingCount;
         private TagTree tree;

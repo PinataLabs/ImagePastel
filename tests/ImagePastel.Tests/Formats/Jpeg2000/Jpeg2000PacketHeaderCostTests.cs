@@ -35,7 +35,6 @@ public class Jpeg2000PacketHeaderCostTests
         Jpeg2000RawImage image = Jpeg2000RawDecoder.DecodeCodestream(codestream, cancellationToken: TestContext.Current.CancellationToken);
         TimeSpan elapsed = stopwatch.Elapsed;
 
-        // No code-block has data, so every sample is the DC level.
         Assert.Equal(4096 * 4096, image.Components[0].Samples.Length);
         foreach (int sample in image.Components[0].Samples.Span)
         {
@@ -45,16 +44,12 @@ public class Jpeg2000PacketHeaderCostTests
             }
         }
 
-        // Reading each packet across all the precinct's code-blocks took a debug build about 0.2 s per packet.
         Assert.True(elapsed < TimeSpan.FromSeconds(5), $"The decode took {elapsed}.");
     }
 
     [Fact]
     public void Decode_TokenCancelledWhilePacketsAreRead_ThrowsBeforeTheLastPacket()
     {
-        // 64 components of one sample and 65535 layers give 4 million packets. Each is the empty packet 0x00,
-        // and the last one signals more coding passes than a code-block has. A decode that reads every packet
-        // therefore throws InvalidImageContentException, and one that sees the cancellation first does not.
         const int Components = 64;
         const int Packets = (Components * MaxLayers) - 1;
         byte[] packets = new byte[Packets + 4];

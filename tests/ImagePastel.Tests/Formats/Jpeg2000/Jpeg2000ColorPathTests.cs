@@ -144,7 +144,6 @@ public class Jpeg2000ColorPathTests
     {
         Jpeg2000ColorMetadata metadata = Metadata([Enumerated(18)]);
 
-        // R = 128 + 1.402 * 72 = 228.9, G = 128 + 0.344136 * 28 - 0.714136 * 72 = 86.2, B = 128 - 1.772 * 28 = 78.4.
         (_, ushort[] s) = Convert(Row(metadata, Plane(8, 128, 100), Plane(8, 100, 128), Plane(8, 200, 128)));
 
         Assert.Equal(U(229, 86, 78, 100, 100, 100), s);
@@ -232,7 +231,6 @@ public class Jpeg2000ColorPathTests
 
         (Jpeg2000ColorConverter c, ushort[] s) = Convert(Row(metadata, Plane(8, 0, 1)));
 
-        // The grey column is 4 bits and the opacity column 12, so the output is 16 bits.
         Assert.Equal(16, c.Bits);
         Assert.Equal(U(65535, 65535, 0, ScaleTo16(2048, 4095)), s);
     }
@@ -240,7 +238,6 @@ public class Jpeg2000ColorPathTests
     [Fact]
     public void Palette_SignedColumnGetsTheOffset_AndDeepColumnsCountAs31Bits()
     {
-        // A 38-bit column was reduced to its top 31 bits when read.
         Jpeg2000Palette palette = new(2, [8, 38], [true, false], [-128, 0, 127, 0x7FFF_FFFF]);
         Jpeg2000ColorMetadata metadata = Metadata([Enumerated(17)], palette, [new(0, true, 0), new(0, true, 1)]);
 
@@ -342,7 +339,6 @@ public class Jpeg2000ColorPathTests
 
         Assert.True(c.HasAlpha);
 
-        // 100 * 255 / 200 = 127.5 rounds up, 50 * 255 / 200 = 63.75 rounds to 64, and nothing is left of a colour with no opacity.
         Assert.Equal(U(128, 64, 0, 200, 0, 0, 0, 0, 5, 5, 5, 255), s);
     }
 
@@ -421,7 +417,6 @@ public class Jpeg2000ColorPathTests
     [Fact]
     public void Subsampling_ReplicatesAcrossTheReferenceGrid()
     {
-        // 4 by 2 image; the chroma components hold one sample per 2 by 2 block.
         Jpeg2000Component y = Component(4, 2, 8, false, [1, 2, 3, 4, 5, 6, 7, 8]);
         Jpeg2000Component cb = Component(2, 1, 8, false, [10, 20], 2, 2);
         Jpeg2000Component cr = Component(2, 1, 8, false, [30, 40], 2, 2);
@@ -436,7 +431,6 @@ public class Jpeg2000ColorPathTests
     [Theory]
     [InlineData(0, new[] { 0, 0, 1, 1, 2 })]
 
-    // The reference columns 1 to 5: column 1 is left of the first sample (column 2), and takes it.
     [InlineData(1, new[] { 0, 0, 0, 1, 1 })]
     [InlineData(2, new[] { 0, 0, 1, 1, 2 })]
     [InlineData(3, new[] { 0, 0, 0, 1, 1 })]
@@ -455,7 +449,6 @@ public class Jpeg2000ColorPathTests
     [Fact]
     public void Subsampling_RespectsTheVerticalImageOffset()
     {
-        // Rows 1 to 4 of the grid; the chroma holds rows 2 and 4 (ceil(1 / 2) = 1, ceil(5 / 2) = 3).
         Jpeg2000Component full = Component(1, 4, 8, false, [0, 0, 0, 0]);
         Jpeg2000Component chroma = Component(1, 2, 8, false, [10, 20], 1, 2);
 

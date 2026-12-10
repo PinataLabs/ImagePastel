@@ -64,7 +64,6 @@ internal static class Jpeg2000CodestreamDecoder
             samples[c] = budget.Allocate<int>(bounds[c].Area, sizeof(int));
             if (!everyTileIsPresent && !size.Components[c].IsSigned)
             {
-                // A tile with no tile-part has no coefficients, which decodes to the DC level.
                 samples[c].AsSpan().Fill(1 << (size.Components[c].BitDepth - 1));
             }
         }

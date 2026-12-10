@@ -165,7 +165,6 @@ internal sealed class Jpeg2000ColorConverter
         }
     }
 
-    // The formula the JPEG and TIFF decoders use for CMYK: R = (1 - C) * (1 - K), and likewise for G and B.
     private void WriteCmyk(Span<ushort> destination, int stride)
     {
         int width = this.Width;
@@ -203,8 +202,6 @@ internal sealed class Jpeg2000ColorConverter
 
     private ushort Round(double value) => (ushort)Math.Clamp((int)Math.Floor(value + 0.5), 0, this.max);
 
-    // One channel: a component, through a palette column when the file has one. A sample is looked up in a
-    // table that holds the value at the output depth, so the per-sample work is an index and a load.
     private sealed class Channel
     {
         private readonly ReadOnlyMemory<int> samples;
@@ -237,7 +234,6 @@ internal sealed class Jpeg2000ColorConverter
             this.Depth = component.BitDepth;
             if (palette is not null)
             {
-                // A column deeper than 31 bits keeps its top 31 bits.
                 this.Depth = Math.Min(palette.BitDepths[paletteColumn], 31);
             }
         }

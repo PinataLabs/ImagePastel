@@ -57,7 +57,6 @@ public class Jpeg2000CodestreamDecoderTests
         byte[] codestream = Jpeg2000CodestreamBuilder.StartAndSize(60000, 60000, 3, 60000, 60000);
         Jpeg2000RawDecoderOptions options = new() { MaxSamples = 60000L * 60000 * 3, MaxMemoryBytes = 1024 };
 
-        // The header ends after SIZ, so the decoder gets past the sample limit and fails on the missing COD.
         Assert.Throws<InvalidImageContentException>(() => Jpeg2000RawDecoder.DecodeCodestream(codestream, options, TestContext.Current.CancellationToken));
     }
 
@@ -83,15 +82,12 @@ public class Jpeg2000CodestreamDecoderTests
         Assert.Throws<InvalidMemoryOperationException>(() => Jpeg2000RawDecoder.DecodeCodestream(codestream, options, TestContext.Current.CancellationToken));
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        // The sample array takes 16 MB of the budget. The four million precincts would take over a gigabyte.
         Assert.True(allocated < 64L * 1024 * 1024, $"The decoder allocated {allocated} bytes before it rejected the precincts.");
     }
 
     [Fact]
     public void Decode_ManyTilesOfManyComponents_ThrowsQuickly()
     {
-        // 65535 tiles of 16384 components fit in a megabyte of codestream and hold 32768 samples. Building every
-        // tile's structure would take hours, so the budget must stop the decode after the first few tiles.
         const int Components = 16384;
         byte[] size = Jpeg2000CodestreamBuilder.StartAndSize(255, 257, Components, 1, 1);
         for (int c = 0; c < Components; c++)
@@ -137,7 +133,6 @@ public class Jpeg2000CodestreamDecoderTests
         byte[] original = Jpeg2000Fixtures.ReadBytes("rgb_default.j2k");
         int startOfTile = Jpeg2000CodestreamBuilder.OffsetOf(original, Jpeg2000CodestreamBuilder.Sot);
 
-        // The second and third volumes name packets that the first one already sent, so they add none.
         byte[] entries = [0, 0, 0, 1, 6, 3, 0, 0, 0, 0, 1, 6, 3, 2, 0, 0, 0, 1, 3, 2, 4];
         byte[] codestream = [.. original.AsSpan(0, startOfTile), .. Jpeg2000CodestreamBuilder.Segment(0xFF5F, entries), .. original.AsSpan(startOfTile)];
 
@@ -205,7 +200,6 @@ public class Jpeg2000CodestreamDecoderTests
     [InlineData(0.25, 12)]
     public void Decode_TruncatedPacketData_DecodesWhatIsThere(double fraction, double maxMeanError)
     {
-        // The fixture has four quality layers in L-R-C-P order, so every prefix of its data refines the whole image.
         byte[] original = Jpeg2000Fixtures.ReadBytes("rgb_layers.j2k");
         byte[] truncated = original.AsSpan(0, (int)(original.Length * fraction)).ToArray();
 

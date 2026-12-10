@@ -163,7 +163,6 @@ public class Jpeg2000ImageLoadTests
     [Fact]
     public void Load_SubsampledPastMaxSamples_ThrowsBeforeAllocatingTheImage()
     {
-        // XRsiz 255 makes the 47 rows of 61 samples a 15555 x 47 image once upsampled: 731085 samples.
         byte[] codestream = Jpeg2000Fixtures.ReadBytes("gray_default.j2k");
         Assert.Equal(1, codestream[43]);
         codestream[43] = 0xFF;

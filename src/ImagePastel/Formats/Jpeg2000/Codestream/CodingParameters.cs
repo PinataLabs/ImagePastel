@@ -12,8 +12,6 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 /// </summary>
 internal sealed class CodingParameters
 {
-    // Each progression order change costs a pass over the tile's resolution levels, so a codestream may not
-    // declare them without bound. OpenJPEG has the same limit.
     private const int MaxProgressionChanges = 32;
 
     private Dictionary<int, ComponentCodingStyle> componentCoding;

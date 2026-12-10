@@ -260,7 +260,6 @@ internal static class Jp2FileReader
                     value = (value << 8) | data[offset++];
                 }
 
-                // The value sits in the low bits, whatever the padding above it holds.
                 value &= (1L << depth) - 1;
                 if (signed[c] && (value & (1L << (depth - 1))) != 0)
                 {

@@ -19,7 +19,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPOSITORY = "uclouvain/openjpeg-data"
 FILE_URL = "https://raw.githubusercontent.com/" + REPOSITORY + "/{commit}/{path}"
 
-# Every input, for the fuzzing corpus; the PGX references of classes 0 and 1; the TIFF references of the JP2 files.
 WANTED = re.compile(r"^(input/conformance/[^/]+|baseline/conformance/(c[01]p[01]_\w+\.pgx|jp2_\d\.tif|COPYRIGHT))$")
 
 

@@ -26,7 +26,6 @@ public class TagTreeRasterScanTests
         byte[] buffer = new byte[4096];
         for (int trial = 0; trial < 200; trial++)
         {
-            // Mostly zero bits leave whole subtrees above the threshold, and mostly one bits include every leaf.
             int oneBitsIn8 = 1 + random.Next(7);
             Span<byte> data = buffer.AsSpan(0, 1 + random.Next(trial % 2 == 0 ? 40 : buffer.Length));
             for (int i = 0; i < data.Length; i++)
@@ -48,7 +47,6 @@ public class TagTreeRasterScanTests
             TagTree.RasterScan scan = new();
             for (int threshold = 1; threshold <= 12 && !queryBits.IsExhausted; threshold++)
             {
-                // As in a packet header, a leaf found by an earlier threshold costs one bit, and no query.
                 List<int> expected = [];
                 for (int leaf = 0; leaf < found.Length && !queryBits.IsExhausted; leaf++)
                 {

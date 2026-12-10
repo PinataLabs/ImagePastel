@@ -193,8 +193,6 @@ internal sealed class Jpeg2000ColorLayout
         _ => Jpeg2000ColorKind.Unknown,
     };
 
-    // The colour space the channel count supports: a space with more colour channels than the image has falls
-    // back to RGB, then grey, and an unknown space is read as its channel count implies.
     private static Jpeg2000ColorKind ResolveKind(Jpeg2000ColorKind kind, int channelCount)
     {
         switch (kind)
@@ -210,8 +208,6 @@ internal sealed class Jpeg2000ColorLayout
         }
     }
 
-    // Returns null when the definitions do not name every colour channel of the colour space, and the
-    // layout then ignores them.
     private static int[] FromDefinitions(IReadOnlyList<Jpeg2000ChannelDefinition> definitions, int channelCount, ref Jpeg2000ColorKind kind, out int opacity, out bool premultiplied)
     {
         int[] byAssociation = [-1, -1, -1, -1];

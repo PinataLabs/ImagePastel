@@ -19,7 +19,6 @@ public sealed class Jpeg2000Metadata : IDeepCloneable
 
     private Jpeg2000Metadata(Jpeg2000Metadata other)
     {
-        // The colour boxes are immutable, so they are shared.
         this.ColorMetadata = other.ColorMetadata;
         this.EmbeddedIccProfile = other.EmbeddedIccProfile?.DeepClone();
     }
@@ -28,7 +27,6 @@ public sealed class Jpeg2000Metadata : IDeepCloneable
     /// Gets the colour boxes of the JP2 or JPX header as found, or null for a bare codestream and when the
     /// decoder was told to ignore metadata.
     /// </summary>
-    // The setter is internal because only the decoder reads a file's boxes.
     public Jpeg2000ColorMetadata ColorMetadata { get; internal set; }
 
     /// <summary>

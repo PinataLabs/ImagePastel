@@ -121,7 +121,6 @@ if ($Reseed -or @(Get-ChildItem -LiteralPath $corpus -File).Count -eq 0) {
             Move-Item -LiteralPath "$cached.tmp" -Destination $cached
         }
 
-        # A seed of several megabytes decodes for seconds; libFuzzer reads its first -max_len bytes in any case.
         if ((Get-Item -LiteralPath $cached).Length -le $MaxSeedBytes) {
             Copy-Item -LiteralPath $cached -Destination (Join-Path $corpus "conformance_$name")
         }

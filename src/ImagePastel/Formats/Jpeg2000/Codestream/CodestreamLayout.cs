@@ -185,7 +185,6 @@ internal sealed class CodestreamLayout
             throw new InvalidImageContentException("A JPEG 2000 tile-part is shorter than its own header.");
         }
 
-        // A tile-part that runs past the end is a truncated codestream, which decodes as far as it goes.
         int bodyEnd = (int)Math.Min(end, reader.Length);
         if (tilePartLength == 0 && bodyEnd - 2 >= reader.Position && reader.IsMarkerAt(bodyEnd - 2, Markers.Eoc))
         {

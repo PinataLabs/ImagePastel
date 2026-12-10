@@ -41,7 +41,6 @@ internal sealed class TileDecoder
         TileParts parts = this.layout.Tiles[tileIndex];
         Tile tile = Tile.Build(this.layout, tileIndex, this.discardLevels, this.budget);
 
-        // Everything from here on is freed when the tile is done, so its charges are released then.
         long mark = this.budget.Mark();
         ReadOnlySpan<byte> body = this.Join(codestream, parts.Bodies);
         ReadOnlySpan<byte> packedHeaders = this.Join(parts.PackedHeaders);
@@ -154,7 +153,6 @@ internal sealed class TileDecoder
             Precinct precinct = component.Resolutions[packet.Resolution].Precincts[packet.Precinct];
             bool keepData = packet.Resolution < component.DecodedResolutions;
 
-            // Data that ends early is a truncated codestream. What was read so far is decoded.
             if (!reader.TryRead(precinct, packet.Layer, component.Coding.CodeBlockStyle, keepData))
             {
                 break;
@@ -223,7 +221,6 @@ internal sealed class TileDecoder
             this.blockData = new byte[length];
         }
 
-        // Consecutive pieces belong to one codeword segment until a piece ends on the segment's last pass.
         this.segments.Clear();
         int position = 0;
         int segmentStart = 0;

@@ -62,7 +62,6 @@ public class Jpeg2000ParameterPrecedenceTests
             wrongPerComponent.AddRange(headers.ComponentQuantization(c, headers.WrongQuantization));
         }
 
-        // The tile's COD and QCD win over the main header's COC and QCC too.
         byte[] rewritten = headers.Assemble(headers.WrongCodingStyle, headers.WrongQuantization, wrongPerComponent.ToArray(), [.. headers.CodingStyle, .. headers.Quantization]);
 
         Assert.True(DecodesTheSame(original, rewritten));

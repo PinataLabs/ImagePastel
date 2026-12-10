@@ -183,7 +183,6 @@ internal sealed class PacketSequence
             count += runs[i].PrecinctCount;
         }
 
-        // The tile releases the charge with the rest of its buffers.
         this.budget.ChargeArray(count, PositionBytes);
         List<PrecinctPosition> positions = new((int)count);
         for (int i = start; i < end; i++)

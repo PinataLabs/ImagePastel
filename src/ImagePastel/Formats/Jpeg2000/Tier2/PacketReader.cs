@@ -150,9 +150,7 @@ internal ref struct PacketReader
             return true;
         }
 
-        // T.800 B.10.4: a block no packet has included yet codes its first layer in the inclusion tag tree. The
-        // scan yields the blocks whose first layer is this one or an earlier one, and passes over the others
-        // without a visit to each, so that a packet costs time for its bits and not for the precinct's size.
+        // T.800 B.10.4: a block no packet has included yet codes its first layer in the inclusion tag tree.
         this.inclusionScan.Begin(band.Inclusion, layer + 1);
         while (this.inclusionScan.TryNext(ref bits, out int i))
         {
