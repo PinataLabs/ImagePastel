@@ -13,6 +13,8 @@ The decoder in `src/ImagePastel/Formats/Jpeg2000` reads raw JPEG 2000 codestream
 
 The raw API and the layers under it must not use `Configuration`, `Image<TPixel>` or `MemoryAllocator`. A PDF renderer calls `Jpeg2000RawDecoder` alone.
 
+The raw API returns premultiplied opacity as stored and reports it through the channel definitions. Dividing it out loses precision where opacity is low, and a PDF renderer applies its own transparency rules. `Image.Load` divides it out, because `Image<TPixel>` holds unpremultiplied colour.
+
 ## Codestream pipeline
 
 1. **Main header** (T.800 Annex A): SIZ, COD, COC, QCD, QCC, RGN, POC, PPM, and TLM, PLM, CRG and COM, which are skipped. Then tile-part headers (SOT, and COD, COC, QCD, QCC, RGN, POC, PPT) and their packet data, gathered per tile. A Part 2 or Part 15 (HTJ2K) capability in `Rsiz`, `CAP`, or code-block style bit 6 throws `NotSupportedException`.

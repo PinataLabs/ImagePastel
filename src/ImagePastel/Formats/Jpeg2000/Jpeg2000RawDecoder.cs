@@ -11,8 +11,10 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000;
 /// <summary>
 /// Decodes JPEG 2000 to its components, stopping after the inverse wavelet and component transforms. It
 /// applies no colour conversion and no palette, and reports the JP2 colour boxes without applying them. A PDF
-/// renderer uses it for <c>/JPXDecode</c>, where the image dictionary's colour space overrides the file's. It
-/// needs no <see cref="Configuration"/>.
+/// renderer uses it for <c>/JPXDecode</c>, where the image dictionary's colour space overrides the file's.
+/// Opacity channels are returned as stored: when a channel definition marks one as premultiplied, the colour
+/// channels stay premultiplied and the caller divides them out if it needs to. It needs no
+/// <see cref="Configuration"/>.
 /// </summary>
 /// <remarks>
 /// Every method throws <see cref="InvalidImageContentException"/> for malformed input,
