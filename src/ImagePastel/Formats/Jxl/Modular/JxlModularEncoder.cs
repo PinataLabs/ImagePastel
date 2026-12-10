@@ -140,7 +140,7 @@ internal static class JxlModularEncoder
     /// <param name="start">The first stream.</param>
     /// <param name="stop">The stream after the last.</param>
     /// <param name="multiplierInfo">The multiplier boxes of quantised channels; empty for lossless.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per stream.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per stream and once per row of each channel gathered.</param>
     /// <returns>The tree, before <see cref="TokenizeTree"/>.</returns>
     public static List<JxlPropertyDecisionNode> LearnTree(JxlModularImage[] images, JxlModularOptions[] options, int start, int stop, List<JxlModularMultiplierInfo> multiplierInfo, CancellationToken cancellationToken)
     {
@@ -218,7 +218,7 @@ internal static class JxlModularEncoder
                     continue; // skip empty channels
                 }
 
-                GatherTreeData(image, c, i, wpHeader, options[i], treeSamples, ref totalPixels);
+                GatherTreeData(image, c, i, wpHeader, options[i], treeSamples, ref totalPixels, cancellationToken);
             }
         }
 
@@ -361,9 +361,19 @@ internal static class JxlModularEncoder
         return imageWidth;
     }
 
-    // Adds the tree samples of one channel: about NbRepeats of its pixels, each with its properties
-    // and the prediction of every predictor tried.
-    private static void GatherTreeData(JxlModularImage image, int chan, int groupId, JxlWeightedHeader wpHeader, JxlModularOptions options, JxlTreeSamples treeSamples, ref long totalPixels)
+    /// <summary>
+    /// Adds the tree samples of one channel: about NbRepeats of its pixels, each with its properties
+    /// and the prediction of every predictor tried.
+    /// </summary>
+    /// <param name="image">The stream's image.</param>
+    /// <param name="chan">The channel.</param>
+    /// <param name="groupId">The stream id.</param>
+    /// <param name="wpHeader">The weighted predictor's parameters.</param>
+    /// <param name="options">The stream's options.</param>
+    /// <param name="treeSamples">The samples to add to.</param>
+    /// <param name="totalPixels">The pixel count, to add the channel's pixels to.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row, and once per 4,096 samples as the sample table is rebuilt.</param>
+    internal static void GatherTreeData(JxlModularImage image, int chan, int groupId, JxlWeightedHeader wpHeader, JxlModularOptions options, JxlTreeSamples treeSamples, ref long totalPixels, CancellationToken cancellationToken)
     {
         JxlModularChannel channel = image.Channel[chan];
         int numExtraProps = JxlModularPredict.ExtraPropsPerChannel * options.MaxProperties;
@@ -399,13 +409,14 @@ internal static class JxlModularEncoder
         int w = channel.W;
         int[] references = new int[numExtraProps * w];
         JxlWeightedState wpState = new(wpHeader, w);
-        treeSamples.PrepareForSamples((ulong)((pixelFraction * channel.H * channel.W) + 64));
+        treeSamples.PrepareForSamples((ulong)((pixelFraction * channel.H * channel.W) + 64), cancellationToken);
 
         // libjxl predicts with only the one predictor when one is tried, and takes a path without the
         // edge checks for inner pixels; both give the same predictions and properties as this one.
         Span<long> pred = stackalloc long[JxlModularPredict.NumModularPredictors];
         for (int y = 0; y < channel.H; y++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ReadOnlySpan<int> p = channel.Row(y);
             ReadOnlySpan<int> top = y > 0 ? channel.Row(y - 1) : Span<int>.Empty;
             ReadOnlySpan<int> topTop = y > 1 ? channel.Row(y - 2) : Span<int>.Empty;

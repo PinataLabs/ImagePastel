@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -177,6 +178,30 @@ public class JxlEncoderCancellationTests
         Assert.ThrowsAny<OperationCanceledException>(encoder.ComputeTree);
     }
 
+    // The sample gathering of one channel checks per row, which the per-stream check of LearnTree does not
+    // reach: the stream's check is one before the first row.
+    [Fact]
+    public void TreeSampleGathering_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+        JxlModularOptions options = new() { NbRepeats = 1f, Predictor = JxlPredictor.Gradient };
+        JxlTreeSamples samples = new();
+        samples.SetPredictor(options.Predictor, options.WpTreeMode);
+        samples.SetProperties(options.SplittingHeuristicsProperties, options.WpTreeMode);
+        long totalPixels = 0;
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlModularEncoder.GatherTreeData(image, 0, 0, new JxlWeightedHeader(), options, samples, ref totalPixels, Cancelled()));
+    }
+
+    // Each channel's gathering rebuilds the table that merges equal samples, which holds every sample so far.
+    [Fact]
+    public void TreeSampleTable_CancelledToken_Throws()
+    {
+        JxlTreeSamples samples = CreateSplittableSamples(1000, propertyCount: 7);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => samples.PrepareForSamples(1_000_000, Cancelled()));
+    }
+
     [Fact]
     public void ModularTokens_CancelledToken_Throws()
     {
@@ -325,6 +350,48 @@ public class JxlEncoderCancellationTests
 
         Assert.ThrowsAny<OperationCanceledException>(() => new JxlEncoderCore(encoder, Allocator).Encode(image, stream, source.Token));
         Assert.IsAssignableFrom<OperationCanceledException>(siteException);
+    }
+
+    // Samples of the first few of seven properties and two predictors, where the first property decides the
+    // residual: the samples above zero are predicted exactly and the rest are noise, so the root of the tree
+    // splits there.
+    private static JxlTreeSamples CreateSplittableSamples(int count, int propertyCount)
+    {
+        JxlModularOptions options = new()
+        {
+            MaxPropertyValues = 96,
+            SplittingHeuristicsProperties = new List<uint> { 2, 3, 4, 5, 6, 7, 8 }.GetRange(0, propertyCount),
+        };
+        JxlTreeSamples samples = new();
+        samples.SetPredictor(JxlPredictor.Best, options.WpTreeMode);
+        samples.SetProperties(options.SplittingHeuristicsProperties, options.WpTreeMode);
+        Random random = new(1);
+        List<int> pixelSamples = new();
+        List<int> diffSamples = new();
+        for (int i = 0; i < 1000; i++)
+        {
+            pixelSamples.Add(random.Next(-255, 256));
+            diffSamples.Add(random.Next(-255, 256));
+        }
+
+        samples.PreQuantizeProperties(default, new List<JxlModularMultiplierInfo>(), new List<uint> { 1 }, new List<uint> { 1 }, pixelSamples, diffSamples, options.MaxPropertyValues);
+        samples.PrepareForSamples((ulong)count, CancellationToken.None);
+        int[] properties = new int[JxlModularPredict.NumNonrefProperties];
+        long[] predictions = new long[JxlModularPredict.NumModularPredictors];
+        for (int i = 0; i < count; i++)
+        {
+            for (int p = 0; p < properties.Length; p++)
+            {
+                properties[p] = random.Next(-255, 256);
+            }
+
+            long prediction = random.Next(0, 256);
+            Array.Fill(predictions, prediction);
+            samples.AddSample(properties[2] > 0 ? prediction : prediction + random.Next(0, 256), properties, predictions);
+        }
+
+        samples.AllSamplesDone();
+        return samples;
     }
 
     private static JxlFrameHeader ReadLosslessFrameHeader(Image<Rgb24> image)
