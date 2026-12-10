@@ -95,7 +95,7 @@ internal static class JxlEncAdaptiveQuantization
     /// <param name="opsin">The X, Y and B planes before the inverse Gaborish filter, padded to whole blocks.</param>
     /// <param name="rescale">The factor of the AC quant.</param>
     /// <param name="allocator">The allocator.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per 64x64 tile.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per 64x64 tile, and once per row of the masking blur.</param>
     /// <param name="mask1x1">The masking image at full resolution, which the AC strategy search reads.</param>
     /// <returns>The quant field, one value per block.</returns>
     public static Buffer2D<float> InitialQuantField(float butteraugliTarget, Buffer2D<float>[] opsin, float rescale, MemoryAllocator allocator, CancellationToken cancellationToken, out Buffer2D<float> mask1x1)
@@ -209,7 +209,7 @@ internal static class JxlEncAdaptiveQuantization
                 ComputeTile(butteraugliTarget, scale, xyb, rectOut, diffBuffer, preErosion, aqMap, mask);
             }
 
-            mask1x1 = Blur1x1Masking(mask, allocator);
+            mask1x1 = Blur1x1Masking(mask, allocator, cancellationToken);
             return aqMap;
         }
         catch
@@ -695,9 +695,15 @@ internal static class JxlEncAdaptiveQuantization
 
     private static float MaskingSqrt(float v) => 0.25f * MathF.Sqrt((v * MaskingSqrtMul) + MaskingLogOffset);
 
-    // Blur the mask1x1 to obtain the masking image. Before blurring it contains an image of absolute
-    // value of the Laplacian of the intensity channel.
-    private static Buffer2D<float> Blur1x1Masking(Buffer2D<float> mask1x1, MemoryAllocator allocator)
+    /// <summary>
+    /// Blurs <paramref name="mask1x1"/> to obtain the masking image. Before blurring it contains an image of
+    /// absolute value of the Laplacian of the intensity channel.
+    /// </summary>
+    /// <param name="mask1x1">The mask.</param>
+    /// <param name="allocator">The allocator.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
+    /// <returns>The blurred mask.</returns>
+    internal static Buffer2D<float> Blur1x1Masking(Buffer2D<float> mask1x1, MemoryAllocator allocator, CancellationToken cancellationToken)
     {
         float[] k = FilterMask1x1;
 
@@ -712,7 +718,16 @@ internal static class JxlEncAdaptiveQuantization
         JxlWeightsSymmetric5 weights = new(normalize, normalize * k[0], normalize * k[2], normalize * k[1], normalize * k[4], normalize * k[3]);
         Buffer2D<float> temp = allocator.Allocate2D<float>(mask1x1.Width, mask1x1.Height);
         JxlRect rect = new(0, 0, mask1x1.Width, mask1x1.Height);
-        JxlConvolve.Symmetric5(mask1x1, rect, weights, temp, rect);
+        try
+        {
+            JxlConvolve.Symmetric5(mask1x1, rect, weights, temp, rect, cancellationToken);
+        }
+        catch
+        {
+            temp.Dispose();
+            throw;
+        }
+
         return temp;
     }
 }

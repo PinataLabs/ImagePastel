@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -153,6 +154,15 @@ public class JxlEncoderCancellationTests
         }
     }
 
+    // The cost estimate of the whole image, which the palette search at Thorough runs before the groups.
+    [Fact]
+    public void ModularCostEstimate_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlModularCostEstimate.EstimateCost(image, Cancelled()));
+    }
+
     // The per-group transforms of a lossless frame: Default tries the palettes and RCTs of each group.
     [Fact]
     public void ModularGroupTransforms_CancelledToken_Throws()
@@ -175,6 +185,56 @@ public class JxlEncoderCancellationTests
 
         source.Cancel();
         Assert.ThrowsAny<OperationCanceledException>(encoder.ComputeTree);
+    }
+
+    // The sample gathering of one channel checks per row, which the per-stream check of LearnTree does not
+    // reach: the stream's check is one before the first row.
+    [Fact]
+    public void TreeSampleGathering_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+        JxlModularOptions options = new() { NbRepeats = 1f, Predictor = JxlPredictor.Gradient };
+        JxlTreeSamples samples = new();
+        samples.SetPredictor(options.Predictor, options.WpTreeMode);
+        samples.SetProperties(options.SplittingHeuristicsProperties, options.WpTreeMode);
+        long totalPixels = 0;
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlModularEncoder.GatherTreeData(image, 0, 0, new JxlWeightedHeader(), options, samples, ref totalPixels, Cancelled()));
+    }
+
+    // Each channel's gathering rebuilds the table that merges equal samples, which holds every sample so far.
+    [Fact]
+    public void TreeSampleTable_CancelledToken_Throws()
+    {
+        JxlTreeSamples samples = CreateSplittableSamples(1000, propertyCount: 7);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => samples.PrepareForSamples(1_000_000, Cancelled()));
+    }
+
+    // The pass that counts the tokens and extra bits of each property value for one predictor checks the token
+    // every 1,048,576 samples, from the first.
+    [Fact]
+    public void TreeSplitCounts_CancelledToken_Throws()
+    {
+        JxlTreeSamples samples = CreateSplittableSamples(1000, propertyCount: 7);
+        int maxSymbols = 32;
+        int[] countIncrease = new int[samples.NumPropertyValues(0) * maxSymbols];
+        ulong[] extraBitsIncrease = new ulong[samples.NumPropertyValues(0)];
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlTreeLearner.CollectExtraBitsIncrease(samples, false, samples.RTokens(0), countIncrease, extraBitsIncrease, 0, 1000, 0, maxSymbols, Cancelled()));
+    }
+
+    // The partition of a node's samples checks the token every 1,048,576 samples of progress. This one starts
+    // one sample before the first check, and moves every sample before the position, as the property value of
+    // each is at most the split value.
+    [Fact]
+    public void TreeSplitPartition_CancelledToken_Throws()
+    {
+        const int Check = 1 << 20;
+        JxlTreeSamples samples = CreateSplittableSamples(Check + 10_000, propertyCount: 7);
+        Assert.True(samples.NumDistinctSamples > Check + 100);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlTreeLearner.SplitTreeSamples(samples, false, Check - 1, Check + 5, Check + 100, 0, uint.MaxValue, Cancelled()));
     }
 
     [Fact]
@@ -203,6 +263,40 @@ public class JxlEncoderCancellationTests
             }
 
             Assert.ThrowsAny<OperationCanceledException>(() => JxlEncAdaptiveQuantization.InitialQuantField(1f, opsin, 1f, Allocator, Cancelled(), out _));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
+    // The convolution of the masking blur and of the inverse Gaborish filter checks per row, after the
+    // tiles of the adaptive quantization map and before the first tile of the AC strategy search.
+    [Fact]
+    public void Symmetric5_CancelledToken_Throws()
+    {
+        using Buffer2D<float> input = Allocator.Allocate2D<float>(Size, Size, AllocationOptions.Clean);
+        using Buffer2D<float> output = Allocator.Allocate2D<float>(Size, Size, AllocationOptions.Clean);
+        JxlRect rect = new(0, 0, Size, Size);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlConvolve.Symmetric5(input, rect, new JxlWeightsSymmetric5(1f, 0f, 0f, 0f, 0f, 0f), output, rect, Cancelled()));
+    }
+
+    [Fact]
+    public void MaskingBlur_CancelledToken_Throws()
+    {
+        using Buffer2D<float> mask = Allocator.Allocate2D<float>(Size, Size, AllocationOptions.Clean);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlEncAdaptiveQuantization.Blur1x1Masking(mask, Allocator, Cancelled()));
+    }
+
+    [Fact]
+    public void GaborishInverse_CancelledToken_Throws()
+    {
+        Buffer2D<float>[] opsin = AllocatePlanes(Size, Size);
+        try
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlEncGaborish.GaborishInverse(opsin, new[] { 1f, 1f, 1f }, Allocator, Cancelled()));
         }
         finally
         {
@@ -291,6 +385,48 @@ public class JxlEncoderCancellationTests
 
         Assert.ThrowsAny<OperationCanceledException>(() => new JxlEncoderCore(encoder, Allocator).Encode(image, stream, source.Token));
         Assert.IsAssignableFrom<OperationCanceledException>(siteException);
+    }
+
+    // Samples of the first few of seven properties and two predictors, where the first property decides the
+    // residual: the samples above zero are predicted exactly and the rest are noise, so the root of the tree
+    // splits there.
+    private static JxlTreeSamples CreateSplittableSamples(int count, int propertyCount)
+    {
+        JxlModularOptions options = new()
+        {
+            MaxPropertyValues = 96,
+            SplittingHeuristicsProperties = new List<uint> { 2, 3, 4, 5, 6, 7, 8 }.GetRange(0, propertyCount),
+        };
+        JxlTreeSamples samples = new();
+        samples.SetPredictor(JxlPredictor.Best, options.WpTreeMode);
+        samples.SetProperties(options.SplittingHeuristicsProperties, options.WpTreeMode);
+        Random random = new(1);
+        List<int> pixelSamples = new();
+        List<int> diffSamples = new();
+        for (int i = 0; i < 1000; i++)
+        {
+            pixelSamples.Add(random.Next(-255, 256));
+            diffSamples.Add(random.Next(-255, 256));
+        }
+
+        samples.PreQuantizeProperties(default, new List<JxlModularMultiplierInfo>(), new List<uint> { 1 }, new List<uint> { 1 }, pixelSamples, diffSamples, options.MaxPropertyValues);
+        samples.PrepareForSamples((ulong)count, CancellationToken.None);
+        int[] properties = new int[JxlModularPredict.NumNonrefProperties];
+        long[] predictions = new long[JxlModularPredict.NumModularPredictors];
+        for (int i = 0; i < count; i++)
+        {
+            for (int p = 0; p < properties.Length; p++)
+            {
+                properties[p] = random.Next(-255, 256);
+            }
+
+            long prediction = random.Next(0, 256);
+            Array.Fill(predictions, prediction);
+            samples.AddSample(properties[2] > 0 ? prediction : prediction + random.Next(0, 256), properties, predictions);
+        }
+
+        samples.AllSamplesDone();
+        return samples;
     }
 
     private static JxlFrameHeader ReadLosslessFrameHeader(Image<Rgb24> image)

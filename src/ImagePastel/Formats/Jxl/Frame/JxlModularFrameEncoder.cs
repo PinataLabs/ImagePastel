@@ -843,7 +843,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
         // lossless and no specific color transform specified: try Nothing, YCoCg, and 17 RCTs
         if (this.colorspace < 0 && gi.Channel.Count - gi.NbMetaChannels >= 3 && this.doColor && this.speedTier <= JxlSpeedTier.Hare)
         {
-            TryRcts(gi, NbRctsToTry(this.speedTier));
+            TryRcts(gi, NbRctsToTry(this.speedTier), this.cancellationToken);
         }
 
         // libjxl searches the weighted predictor modes here from Kitten down.
@@ -851,7 +851,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
 
     // The tail of libjxl's PrepareStreamParams RCT step: estimate the cost of the image with each of
     // the first nbRctsToTry candidates on its first three non-meta channels, and apply the cheapest.
-    private static void TryRcts(JxlModularImage gi, int nbRctsToTry)
+    private static void TryRcts(JxlModularImage gi, int nbRctsToTry, CancellationToken cancellationToken)
     {
         float bestCost = float.MaxValue;
         int bestRct = 0;
@@ -877,7 +877,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
                 // no-op rct_type; use as baseline cost
                 if (rctType == 0)
                 {
-                    bestCost = JxlModularCostEstimate.EstimateCost(gi);
+                    bestCost = JxlModularCostEstimate.EstimateCost(gi, cancellationToken);
                     for (int c = 0; c < 3; ++c)
                     {
                         JxlModularChannel genuine = output[c];
@@ -888,7 +888,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
                 else
                 {
                     JxlRctEncoder.FwdRct(orig, output, rctType);
-                    float cost = JxlModularCostEstimate.EstimateCost(gi);
+                    float cost = JxlModularCostEstimate.EstimateCost(gi, cancellationToken);
                     if (cost < bestCost)
                     {
                         bestRct = rctType;
@@ -1115,7 +1115,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
             // when not estimating, assume some arbitrary bpp
             if (this.speedTier <= JxlSpeedTier.Squirrel)
             {
-                costBefore = JxlModularCostEstimate.EstimateCost(gi);
+                costBefore = JxlModularCostEstimate.EstimateCost(gi, this.cancellationToken);
             }
             else
             {

@@ -5,6 +5,7 @@
 // Copyright (c) the JPEG XL Project Authors. BSD 3-Clause License; see THIRD-PARTY-NOTICES.TXT.
 
 using System;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Memory;
@@ -39,7 +40,8 @@ internal static class JxlEncGaborish
     /// <param name="inOut">The three planes; each is replaced by its filtered copy.</param>
     /// <param name="mul">The weight of the filter of each plane: 1 inverts libjxl's default Gaborish.</param>
     /// <param name="allocator">The allocator.</param>
-    public static void GaborishInverse(Buffer2D<float>[] inOut, ReadOnlySpan<float> mul, MemoryAllocator allocator)
+    /// <param name="cancellationToken">The token that stops the filter between rows.</param>
+    public static void GaborishInverse(Buffer2D<float>[] inOut, ReadOnlySpan<float> mul, MemoryAllocator allocator, CancellationToken cancellationToken)
     {
         for (int i = 0; i < 3; ++i)
         {
@@ -63,7 +65,16 @@ internal static class JxlEncGaborish
             Buffer2D<float> plane = inOut[i];
             JxlRect rect = new(0, 0, plane.Width, plane.Height);
             Buffer2D<float> filtered = allocator.Allocate2D<float>(plane.Width, plane.Height);
-            JxlConvolve.Symmetric5(plane, rect, weights, filtered, rect);
+            try
+            {
+                JxlConvolve.Symmetric5(plane, rect, weights, filtered, rect, cancellationToken);
+            }
+            catch
+            {
+                filtered.Dispose();
+                throw;
+            }
+
             inOut[i] = filtered;
             plane.Dispose();
         }

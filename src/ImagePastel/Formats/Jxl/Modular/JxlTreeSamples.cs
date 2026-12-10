@@ -7,6 +7,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Entropy;
 
@@ -23,6 +24,9 @@ internal sealed class JxlTreeSamples
 
     // Table for deduplication.
     private const uint DedupEntryUnused = uint.MaxValue;
+
+    // The rebuild of the dedup table checks the token once per 4,096 samples.
+    private const int RehashCheckMask = (1 << 12) - 1;
 
     // TODO(veluca): as the total number of properties and predictors are known before adding any
     // samples, it might be better to interleave predictors, properties and counts in a single vector
@@ -235,7 +239,8 @@ internal sealed class JxlTreeSamples
     /// called before adding any sample.
     /// </summary>
     /// <param name="extraNumSamples">The number of samples about to be added.</param>
-    public void PrepareForSamples(ulong extraNumSamples)
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per 4,096 samples as the table is rebuilt.</param>
+    public void PrepareForSamples(ulong extraNumSamples, CancellationToken cancellationToken)
     {
         int extra = (int)Math.Min(extraNumSamples, int.MaxValue / 2);
         foreach (List<ResidualToken> res in this.residuals)
@@ -255,7 +260,7 @@ internal sealed class JxlTreeSamples
 
         ulong totalNumSamples = extraNumSamples + (ulong)this.sampleCounts.Count;
         int nextSize = JxlBits.CeilLog2Nonzero(totalNumSamples * 3 / 2);
-        this.InitTable(nextSize);
+        this.InitTable(nextSize, cancellationToken);
     }
 
     /// <summary>Adds a sample, or counts it again when an equal one was added before.</summary>
@@ -549,7 +554,7 @@ internal sealed class JxlTreeSamples
         }
     }
 
-    private void InitTable(int logSize)
+    private void InitTable(int logSize, CancellationToken cancellationToken)
     {
         int size = 1 << logSize;
         if (this.dedupTable.Length == size)
@@ -567,6 +572,11 @@ internal sealed class JxlTreeSamples
 
         for (int i = 0; i < this.NumDistinctSamples; i++)
         {
+            if ((i & RehashCheckMask) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             if (this.sampleCounts[i] != ushort.MaxValue)
             {
                 this.AddToTable(i);

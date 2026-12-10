@@ -242,7 +242,7 @@ public class JxlEncAcStrategyTests
             // LossyFrameHeuristics above d0.5: the field from the pre-Gaborish opsin, then Gaborish's inverse.
             using Buffer2D<float> quantField = JxlEncAdaptiveQuantization.InitialQuantField(distance, opsin, 1.0f, allocator, CancellationToken.None, out Buffer2D<float> mask1x1);
             using Buffer2D<float> masking = mask1x1;
-            JxlEncGaborish.GaborishInverse(opsin, new[] { 1.0f, 1.0f, 1.0f }, allocator);
+            JxlEncGaborish.GaborishInverse(opsin, new[] { 1.0f, 1.0f, 1.0f }, allocator, CancellationToken.None);
             JxlAcsConfig config = JxlEncAcStrategy.Init(JxlSpeedTier.Squirrel, distance, opsin, quantField, masking, new JxlDequantMatrices());
             JxlAcStrategyImage acStrategy = new(quantField.Width, quantField.Height);
             acStrategy.FillInvalid();

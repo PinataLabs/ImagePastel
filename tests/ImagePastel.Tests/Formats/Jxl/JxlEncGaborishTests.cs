@@ -4,6 +4,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Formats.Jxl.RenderPipeline;
@@ -38,7 +39,7 @@ public class JxlEncGaborishTests
         using Buffer2D<float> output = Configuration.Default.MemoryAllocator.Allocate2D<float>(Width, Height);
         JxlWeightsSymmetric5 weights = new(0.36f, 0.11f, -0.07f, 0.05f, 0.013f, -0.021f);
 
-        JxlConvolve.Symmetric5(input, new JxlRect(0, 0, Width, Height), weights, output, new JxlRect(0, 0, Width, Height));
+        JxlConvolve.Symmetric5(input, new JxlRect(0, 0, Width, Height), weights, output, new JxlRect(0, 0, Width, Height), CancellationToken.None);
 
         AssertPlane(
             output,
@@ -52,7 +53,7 @@ public class JxlEncGaborishTests
         Buffer2D<float>[] planes = { CreatePlane(0), CreatePlane(1), CreatePlane(2) };
         try
         {
-            JxlEncGaborish.GaborishInverse(planes, new[] { 1.0f, 1.0f, 1.0f }, Configuration.Default.MemoryAllocator);
+            JxlEncGaborish.GaborishInverse(planes, new[] { 1.0f, 1.0f, 1.0f }, Configuration.Default.MemoryAllocator, CancellationToken.None);
 
             AssertPlane(
                 planes[0],

@@ -128,7 +128,7 @@ internal static class JxlEncHeuristics
         if (gaborish)
         {
             // Changing the weight here to 0.99f would help to reduce ringing in generation loss.
-            JxlEncGaborish.GaborishInverse(opsin, GaborishWeights, allocator);
+            JxlEncGaborish.GaborishInverse(opsin, GaborishWeights, allocator, encState.CancellationToken);
         }
 
         // libjxl's FindBestDequantMatrices resets the matrices to the defaults, which the state already holds.
