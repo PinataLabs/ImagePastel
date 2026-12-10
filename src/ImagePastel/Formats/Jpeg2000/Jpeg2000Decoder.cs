@@ -35,8 +35,6 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000;
 /// </remarks>
 public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorProfileDecoderOptions
 {
-    private const int RowsPerCancellationCheck = 16;
-
     /// <summary>
     /// Gets or sets a value indicating whether the metadata should be ignored when the image is being decoded.
     /// An ignored ICC profile is neither kept nor used for a conversion, so the pixels are read as sRGB.
@@ -67,13 +65,15 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
 
     /// <summary>
     /// Gets or sets the most samples the decoded components may hold in total, as
-    /// <see cref="Jpeg2000RawDecoderOptions.MaxSamples"/>. Defaults to 2^28.
+    /// <see cref="Jpeg2000RawDecoderOptions.MaxSamples"/>, and the most the decoded image may hold, counting
+    /// each channel of each pixel once the components are upsampled. Defaults to 2^28.
     /// </summary>
     public long MaxSamples { get; set; } = 1L << 28;
 
     /// <summary>
     /// Gets or sets the most bytes the decoder may allocate for the components and its working buffers, as
-    /// <see cref="Jpeg2000RawDecoderOptions.MaxMemoryBytes"/>. Defaults to 2^31.
+    /// <see cref="Jpeg2000RawDecoderOptions.MaxMemoryBytes"/>. The decoded image's samples must also fit in it.
+    /// Defaults to 2^31.
     /// </summary>
     public long MaxMemoryBytes { get; set; } = 1L << 31;
 
@@ -186,7 +186,21 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
 
         Jpeg2000ColorLayout layout = Jpeg2000ColorLayout.Create(image.ColorMetadata, image.Components.Count);
         ImageMetadata metadata = this.CreateMetadata(layout, isJp2 ? image.ColorMetadata : null, out IccColorTransform cmykTransform);
-        return (new Jpeg2000ColorConverter(image, layout, cmykTransform), metadata);
+        Jpeg2000ColorConverter converter = new(image, layout, cmykTransform);
+        this.CheckPixelLimits(converter);
+        return (converter, metadata);
+    }
+
+    // Subsampled components are upsampled to the reference grid, so the image can hold up to 255 x 255 times
+    // more samples than the components that MaxSamples checked.
+    private void CheckPixelLimits(Jpeg2000ColorConverter converter)
+    {
+        long samples = (long)converter.Width * converter.Height * converter.ChannelCount;
+        long bytes = samples * (converter.Bits > 8 ? sizeof(ushort) : sizeof(byte));
+        if (samples > this.MaxSamples || bytes > this.MaxMemoryBytes)
+        {
+            throw new InvalidMemoryOperationException("The decoded JPEG 2000 image holds more samples than MaxSamples or MaxMemoryBytes allows.");
+        }
     }
 
     // The pixel profile is the embedded profile where the pixels are the coded samples (an RGB profile on RGB
@@ -242,10 +256,7 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
             Buffer2D<TPixel> pixels = image.Frames.RootFrame.PixelBuffer;
             for (int y = 0; y < converter.Height; y++)
             {
-                if (y % RowsPerCancellationCheck == 0)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
+                cancellationToken.ThrowIfCancellationRequested();
 
                 converter.ConvertRow(y, row);
                 FillVectors(row, vectorRow, channels, converter.IsGray, converter.HasAlpha, scale);

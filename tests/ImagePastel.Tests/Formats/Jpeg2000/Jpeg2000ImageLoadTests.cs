@@ -7,6 +7,7 @@ using System.IO;
 using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using PinataLabs.ImagePastel.Formats.Jpeg2000.Jp2;
+using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ReferenceCodecs;
 using Xunit;
@@ -157,5 +158,21 @@ public class Jpeg2000ImageLoadTests
                 Assert.Equal(new Rgb24((byte)g, (byte)(255 - g), (byte)(g / 2)), image[x, y]);
             }
         }
+    }
+
+    [Fact]
+    public void Load_SubsampledPastMaxSamples_ThrowsBeforeAllocatingTheImage()
+    {
+        // XRsiz 255 makes the 47 rows of 61 samples a 15555 x 47 image once upsampled: 731085 samples.
+        byte[] codestream = Jpeg2000Fixtures.ReadBytes("gray_default.j2k");
+        Assert.Equal(1, codestream[43]);
+        codestream[43] = 0xFF;
+        BinaryPrimitives.WriteUInt32BigEndian(codestream.AsSpan(8), 61 * 255);
+        Jpeg2000Decoder decoder = new() { MaxSamples = 100_000 };
+        using MemoryStream stream = new(codestream);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<InvalidMemoryOperationException>(() => decoder.Decode(Configuration.Default, stream, TestContext.Current.CancellationToken));
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1 << 20);
     }
 }

@@ -41,11 +41,15 @@ public sealed class Jpeg2000RawImage
     public Jpeg2000ColorMetadata ColorMetadata { get; }
 
     /// <summary>
-    /// Gets the image area's left edge on the reference grid (<c>XOsiz</c>), at the decoded resolution. The colour
-    /// path needs it to place subsampled components.
+    /// Gets the image area's left edge on the reference grid (<c>XOsiz</c>), at the decoded resolution. A
+    /// component's sample for image column x is at index <c>floor((OriginX + x) / HorizontalSeparation) -
+    /// ceil(OriginX / HorizontalSeparation)</c>, clamped to the component's width.
     /// </summary>
-    internal int OriginX { get; }
+    public int OriginX { get; }
 
-    /// <summary>Gets the image area's top edge on the reference grid (<c>YOsiz</c>), at the decoded resolution.</summary>
-    internal int OriginY { get; }
+    /// <summary>
+    /// Gets the image area's top edge on the reference grid (<c>YOsiz</c>), at the decoded resolution. Rows map to
+    /// a component's samples as columns do, with <see cref="Jpeg2000Component.VerticalSeparation"/>.
+    /// </summary>
+    public int OriginY { get; }
 }
