@@ -21,6 +21,9 @@ internal static class JxlTreeLearner
 {
     private const int NumStaticProperties = JxlModularPredict.NumStaticProperties;
 
+    // A pass over the samples of a node checks the token every 1,048,576 samples.
+    private const int SampleCheckMask = (1 << 20) - 1;
+
     private enum IntersectionType
     {
         None,
@@ -37,7 +40,7 @@ internal static class JxlTreeLearner
     /// <param name="mulInfo">The multiplier boxes, which force splits.</param>
     /// <param name="staticPropRange">The channels and streams the tree covers.</param>
     /// <param name="fastDecodeMultiplier">How much costlier a split that is faster to decode may be.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per node.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per node, once per property of a node and every 1,048,576 samples of a pass over a node.</param>
     /// <returns>The tree, with children indexed into it; leaf ids are set when it is tokenised.</returns>
     public static List<JxlPropertyDecisionNode> ComputeBestTree(JxlTreeSamples treeSamples, float threshold, List<JxlModularMultiplierInfo> mulInfo, JxlStaticPropRange staticPropRange, float fastDecodeMultiplier, CancellationToken cancellationToken)
     {
@@ -248,8 +251,19 @@ internal static class JxlTreeLearner
         return partial ? IntersectionType.Partial : IntersectionType.Inside;
     }
 
-    // Moves the samples in [begin, end) whose property is at most val before pos, and the others after.
-    private static void SplitTreeSamples(JxlTreeSamples treeSamples, bool isStatic, int begin, int pos, int end, int prop, uint val)
+    /// <summary>
+    /// Moves the samples in [<paramref name="begin"/>, <paramref name="end"/>) whose property is at most
+    /// <paramref name="val"/> before <paramref name="pos"/>, and the others after.
+    /// </summary>
+    /// <param name="treeSamples">The samples.</param>
+    /// <param name="isStatic">Whether the property is static.</param>
+    /// <param name="begin">The first sample of the node.</param>
+    /// <param name="pos">The index of the first sample that the split puts after the others.</param>
+    /// <param name="end">The sample after the last of the node.</param>
+    /// <param name="prop">The property, among the static or the other properties.</param>
+    /// <param name="val">The split value.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked every 1,048,576 samples.</param>
+    internal static void SplitTreeSamples(JxlTreeSamples treeSamples, bool isStatic, int begin, int pos, int end, int prop, uint val, CancellationToken cancellationToken)
     {
         int beginPos = begin;
         int endPos = pos;
@@ -258,11 +272,13 @@ internal static class JxlTreeLearner
             while (beginPos < pos && treeSamples.Property(isStatic, prop, beginPos) <= val)
             {
                 ++beginPos;
+                CheckEvery(beginPos, cancellationToken);
             }
 
             while (endPos < end && treeSamples.Property(isStatic, prop, endPos) > val)
             {
                 ++endPos;
+                CheckEvery(endPos, cancellationToken);
             }
 
             if (beginPos < pos && endPos < end)
@@ -272,14 +288,40 @@ internal static class JxlTreeLearner
 
             ++beginPos;
             ++endPos;
+            CheckEvery(beginPos, cancellationToken);
         }
         while (beginPos < pos && endPos < end);
     }
 
-    private static void CollectExtraBitsIncrease(JxlTreeSamples treeSamples, bool isStatic, List<JxlTreeSamples.ResidualToken> rtokens, int[] countIncrease, ulong[] extraBitsIncrease, int begin, int end, int propIdx, int maxSymbols)
+    // Checks the token when the sample index is a multiple of 1,048,576.
+    private static void CheckEvery(int index, CancellationToken cancellationToken)
+    {
+        if ((index & SampleCheckMask) == 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
+    /// <summary>
+    /// Adds the token count and the extra bits of each sample in [<paramref name="begin"/>, <paramref name="end"/>)
+    /// to those of its property value.
+    /// </summary>
+    /// <param name="treeSamples">The samples.</param>
+    /// <param name="isStatic">Whether the property is static.</param>
+    /// <param name="rtokens">The residual tokens of one predictor.</param>
+    /// <param name="countIncrease">The token counts of each property value, to add to.</param>
+    /// <param name="extraBitsIncrease">The extra bits of each property value, to add to.</param>
+    /// <param name="begin">The first sample.</param>
+    /// <param name="end">The sample after the last.</param>
+    /// <param name="propIdx">The property, among the static or the other properties.</param>
+    /// <param name="maxSymbols">The number of token values.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked every 1,048,576 samples.</param>
+    internal static void CollectExtraBitsIncrease(JxlTreeSamples treeSamples, bool isStatic, List<JxlTreeSamples.ResidualToken> rtokens, int[] countIncrease, ulong[] extraBitsIncrease, int begin, int end, int propIdx, int maxSymbols, CancellationToken cancellationToken)
     {
         for (int i2 = begin; i2 < end; i2++)
         {
+            CheckEvery(i2, cancellationToken);
+
             JxlTreeSamples.ResidualToken rt = rtokens[i2];
             int cnt = treeSamples.Count(i2);
             int p = treeSamples.Property(isStatic, propIdx, i2);
@@ -290,7 +332,18 @@ internal static class JxlTreeLearner
         }
     }
 
-    private static void FindBestSplit(JxlTreeSamples treeSamples, float threshold, List<JxlModularMultiplierInfo> mulInfo, JxlStaticPropRange initialStaticPropRange, float fastDecodeMultiplier, List<JxlPropertyDecisionNode> tree, CancellationToken cancellationToken)
+    /// <summary>
+    /// Splits the leaf at the root of <paramref name="tree"/> and then each leaf that results, while a split
+    /// saves more than <paramref name="threshold"/> bits, as libjxl's <c>FindBestSplit</c>.
+    /// </summary>
+    /// <param name="treeSamples">The samples; reordered as the tree splits them.</param>
+    /// <param name="threshold">The bits a split must save.</param>
+    /// <param name="mulInfo">The multiplier boxes, which force splits.</param>
+    /// <param name="initialStaticPropRange">The channels and streams the tree covers.</param>
+    /// <param name="fastDecodeMultiplier">How much costlier a split that is faster to decode may be.</param>
+    /// <param name="tree">The tree, to add the splits to.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per node, once per property of a node and every 1,048,576 samples of a pass over a node.</param>
+    internal static void FindBestSplit(JxlTreeSamples treeSamples, float threshold, List<JxlModularMultiplierInfo> mulInfo, JxlStaticPropRange initialStaticPropRange, float fastDecodeMultiplier, List<JxlPropertyDecisionNode> tree, CancellationToken cancellationToken)
     {
         List<NodeInfo> nodes = new() { new NodeInfo(0, 0, treeSamples.NumDistinctSamples, initialStaticPropRange) };
 
@@ -325,6 +378,8 @@ internal static class JxlTreeLearner
             {
                 for (int i = begin; i < end; i++)
                 {
+                    CheckEvery(i, cancellationToken);
+
                     int tok = treeSamples.Token(pred, i);
                     maxSymbols = maxSymbols > tok + 1 ? maxSymbols : tok + 1;
                 }
@@ -338,6 +393,8 @@ internal static class JxlTreeLearner
                 List<JxlTreeSamples.ResidualToken> rtokens = treeSamples.RTokens(pred);
                 for (int i = begin; i < end; i++)
                 {
+                    CheckEvery(i, cancellationToken);
+
                     JxlTreeSamples.ResidualToken rt = rtokens[i];
                     int count = treeSamples.Count(i);
                     ulong eb = (ulong)rt.NBits * (ulong)count;
@@ -429,6 +486,7 @@ internal static class JxlTreeLearner
                 float changePredPenalty = 800.0f / (100.0f + threshold);
                 for (int prop = 0; prop < numProperties && baseBits > threshold; prop++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     bool isStatic = prop < treeSamples.NumStaticProps;
                     int propIdx = isStatic ? prop : prop - treeSamples.NumStaticProps;
                     int propSize = treeSamples.NumPropertyValues(prop);
@@ -448,6 +506,8 @@ internal static class JxlTreeLearner
                     // same time, possibly with a bottom-up approach.
                     for (int i = begin; i < end; i++)
                     {
+                        CheckEvery(i, cancellationToken);
+
                         int p = treeSamples.Property(isStatic, propIdx, i);
                         propValueUsedCount[p]++;
                         lastUsed = Math.Max(lastUsed, p);
@@ -462,7 +522,7 @@ internal static class JxlTreeLearner
                     {
                         // Compute cost and histogram increments for each property value.
                         List<JxlTreeSamples.ResidualToken> rtokens = treeSamples.RTokens(pred);
-                        CollectExtraBitsIncrease(treeSamples, isStatic, rtokens, countIncrease, extraBitsIncrease, begin, end, propIdx, maxSymbols);
+                        CollectExtraBitsIncrease(treeSamples, isStatic, rtokens, countIncrease, extraBitsIncrease, begin, end, propIdx, maxSymbols, cancellationToken);
                         Array.Copy(counts, pred * maxSymbols, countsAbove, 0, maxSymbols);
                         countsBelow.AsSpan().Clear();
                         ulong extraBitsBelow = 0;
@@ -597,7 +657,7 @@ internal static class JxlTreeLearner
 
                 // "Sort" according to winning property
                 bool isStatic = best.Prop < treeSamples.NumStaticProps;
-                SplitTreeSamples(treeSamples, isStatic, begin, best.Pos, end, isStatic ? best.Prop : best.Prop - treeSamples.NumStaticProps, best.Val);
+                SplitTreeSamples(treeSamples, isStatic, begin, best.Pos, end, isStatic ? best.Prop : best.Prop - treeSamples.NumStaticProps, best.Val, cancellationToken);
 
                 JxlStaticPropRange newSpRange = staticPropRange;
                 if (p < NumStaticProperties)
