@@ -106,6 +106,14 @@ _Avoid_: white point, max value, saturation (alone)
 Everything development needs about one raw file besides its pixels: black and white levels, as-shot white balance, and the camera colour matrix. A container reads them; development never reads the file.
 _Avoid_: raw settings, decode parameters
 
+**Camera colour matrix**:
+The 3x3 matrix that maps camera RGB to CIE XYZ for one camera model. Development applies it after demosaicing.
+_Avoid_: colour profile, camera profile, ColorMatrix (the DNG tag)
+
+**As-shot white balance**:
+The per-channel multipliers the camera recorded for the light it judged the scene to be lit by. Development uses them unless told otherwise.
+_Avoid_: camera white balance, auto white balance
+
 **Camera RGB**:
 Three-channel linear colour in the camera's own colour space, before the camera colour matrix is applied. Demosaicing produces it from a raw mosaic; sRAW stores it in YCbCr form.
 _Avoid_: sensor RGB, native RGB
