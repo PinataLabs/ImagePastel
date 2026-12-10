@@ -55,7 +55,7 @@ internal sealed class TileComponentSamples
                 int signed = row[x] < 0 ? -magnitude : magnitude;
                 if (this.Integers is not null)
                 {
-                    this.Integers[destination + x] = signed / 2;
+                    this.Integers[destination + x] = DoubledMagnitude.ToInteger(signed);
                 }
                 else
                 {

@@ -225,7 +225,7 @@ internal sealed class CodeBlockDecoder
     {
         this.flags[flag] |= (byte)(Significant | extraFlags | (negative ? Negative : 0));
 
-        this.coefficients[(y * this.width) + x] = 3 << bitPlane;
+        this.coefficients[(y * this.width) + x] = DoubledMagnitude.OfNewlySignificant(bitPlane);
     }
 
     private void SignificancePropagationPass(int bitPlane, bool raw)
@@ -265,7 +265,7 @@ internal sealed class CodeBlockDecoder
 
     private void MagnitudeRefinementPass(int bitPlane, bool raw)
     {
-        int half = 1 << bitPlane;
+        int half = DoubledMagnitude.RefinementStep(bitPlane);
         for (int stripe = 0; stripe < this.height; stripe += 4)
         {
             int stripeEnd = Math.Min(stripe + 4, this.height);
