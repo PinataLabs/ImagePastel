@@ -82,6 +82,10 @@ _Avoid_: rendered image, processed image
 A finished image that the camera stores inside the raw file, usually a full-size JPEG. It shows the camera's own development, not ours.
 _Avoid_: thumbnail (unless it is the small one), JPEG preview
 
+**Demosaicing**:
+The development step that estimates the two missing colours at every photosite of a raw mosaic, producing camera RGB.
+_Avoid_: debayering, CFA interpolation
+
 **Active area**:
 The rectangle of the sensor whose pixels form the image. Pixels outside it are masked from light and only show the sensor's black level. For CR2 it is the area the camera itself uses, so a developed image has the size of the camera's own JPEG.
 _Avoid_: crop, visible area, image area
