@@ -12,11 +12,18 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000;
 public sealed class Jpeg2000RawImage
 {
     internal Jpeg2000RawImage(int width, int height, IReadOnlyList<Jpeg2000Component> components, Jpeg2000ColorMetadata colorMetadata)
+        : this(width, height, components, colorMetadata, 0, 0)
+    {
+    }
+
+    internal Jpeg2000RawImage(int width, int height, IReadOnlyList<Jpeg2000Component> components, Jpeg2000ColorMetadata colorMetadata, int originX, int originY)
     {
         this.Width = width;
         this.Height = height;
         this.Components = components;
         this.ColorMetadata = colorMetadata;
+        this.OriginX = originX;
+        this.OriginY = originY;
     }
 
     /// <summary>Gets the width of the image area on the reference grid, at the decoded resolution.</summary>
@@ -32,4 +39,13 @@ public sealed class Jpeg2000RawImage
     /// Gets the colour metadata of a JP2 or JPX file. For a raw codestream it is <see cref="Jpeg2000ColorMetadata.Empty"/>.
     /// </summary>
     public Jpeg2000ColorMetadata ColorMetadata { get; }
+
+    /// <summary>
+    /// Gets the image area's left edge on the reference grid (<c>XOsiz</c>), at the decoded resolution. The colour
+    /// path needs it to place subsampled components.
+    /// </summary>
+    internal int OriginX { get; }
+
+    /// <summary>Gets the image area's top edge on the reference grid (<c>YOsiz</c>), at the decoded resolution.</summary>
+    internal int OriginY { get; }
 }

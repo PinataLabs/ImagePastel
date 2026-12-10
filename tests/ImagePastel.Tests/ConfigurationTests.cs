@@ -23,7 +23,7 @@ public class ConfigurationTests
 
     public Configuration DefaultConfiguration { get; }
 
-    private readonly int expectedDefaultConfigurationCount = 9; // JPEG XL joined in D15b (#311).
+    private readonly int expectedDefaultConfigurationCount = 10; // JPEG XL joined in D15b (#311), JPEG 2000 in #395.
 
     public ConfigurationTests()
     {
