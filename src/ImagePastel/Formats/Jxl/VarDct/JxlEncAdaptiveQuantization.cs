@@ -718,7 +718,16 @@ internal static class JxlEncAdaptiveQuantization
         JxlWeightsSymmetric5 weights = new(normalize, normalize * k[0], normalize * k[2], normalize * k[1], normalize * k[4], normalize * k[3]);
         Buffer2D<float> temp = allocator.Allocate2D<float>(mask1x1.Width, mask1x1.Height);
         JxlRect rect = new(0, 0, mask1x1.Width, mask1x1.Height);
-        JxlConvolve.Symmetric5(mask1x1, rect, weights, temp, rect, cancellationToken);
+        try
+        {
+            JxlConvolve.Symmetric5(mask1x1, rect, weights, temp, rect, cancellationToken);
+        }
+        catch
+        {
+            temp.Dispose();
+            throw;
+        }
+
         return temp;
     }
 }

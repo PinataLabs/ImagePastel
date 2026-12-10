@@ -65,7 +65,16 @@ internal static class JxlEncGaborish
             Buffer2D<float> plane = inOut[i];
             JxlRect rect = new(0, 0, plane.Width, plane.Height);
             Buffer2D<float> filtered = allocator.Allocate2D<float>(plane.Width, plane.Height);
-            JxlConvolve.Symmetric5(plane, rect, weights, filtered, rect, cancellationToken);
+            try
+            {
+                JxlConvolve.Symmetric5(plane, rect, weights, filtered, rect, cancellationToken);
+            }
+            catch
+            {
+                filtered.Dispose();
+                throw;
+            }
+
             inOut[i] = filtered;
             plane.Dispose();
         }
