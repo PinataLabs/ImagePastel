@@ -93,13 +93,13 @@ jobs:
           --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}"
           --skip-duplicate
 
-      # Notes start at the previous v2 tag, so the first release does not list the
+      # Notes start at the previous release tag on main, so the first release does not list the
       # whole upstream history.
       - name: Create GitHub Release
         run: |
           args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes)
 
-          previous=$(git describe --tags --abbrev=0 --match 'v2.*' "$TAG^" 2>/dev/null || true)
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$TAG^" 2>/dev/null || true)
           if [ -n "$previous" ]; then
             args+=(--notes-start-tag "$previous")
           fi

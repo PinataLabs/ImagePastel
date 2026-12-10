@@ -5,7 +5,7 @@
 #
 #   ## Unreleased          ->   ## Unreleased
 #
-#   ### 🐛 Bug Fixes             ## v2.2.0 - 2026-11-25
+#   ### 🐛 Bug Fixes             ## v3.0.0 - 2026-11-25
 #   - ...
 #                                ### 🐛 Bug Fixes
 #                                - ...

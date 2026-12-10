@@ -40,7 +40,7 @@ The package does not support .NET Framework.
 
 ## Versions
 
-Versions continue the 2.x line and start at 2.2.0. The project uses [semantic versioning](https://semver.org/).
+PinataLabs.ImagePastel versions start at 3.0.0, after PinataLabs.ImageSharp 2.1.14. The project uses [semantic versioning](https://semver.org/).
 
 Releases and pre-releases are on [nuget.org](https://www.nuget.org/packages/PinataLabs.ImagePastel/).
 

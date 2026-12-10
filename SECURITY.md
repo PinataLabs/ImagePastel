@@ -2,17 +2,17 @@
 
 ## Supported versions
 
-Pinata Labs supports the latest 2.x release of PinataLabs.ImagePastel.
+Pinata Labs supports the latest release of PinataLabs.ImagePastel.
 
 Up to version 2.1.14, this fork was published as PinataLabs.ImageSharp.
 That package gets no more releases, including security fixes. Move to PinataLabs.ImagePastel.
 
 ## Scope
 
-This fork exists only to fix security issues in the ImageSharp v2 line.
+This fork continues the Apache-2.0 ImageSharp v2 code.
 It starts from the Six Labors `release/2.1.x` branch at commit `14efb84e8` (2026-03-18).
 
-Pinata Labs fixes security issues in this v2 line.
+Pinata Labs fixes security issues in this fork.
 If Six Labors publishes a security fix that applies to the v2 code, Pinata Labs ports the fix to this fork.
 
 Pinata Labs does not offer support for this package.
