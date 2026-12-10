@@ -63,3 +63,21 @@ _Avoid_: quality, compression level
 **Effort**:
 How much search the JPEG XL encoder spends to reach a given distance. It changes encode time and file size, not the target error.
 _Avoid_: speed, encoder level
+
+### Camera raw
+
+**Raw mosaic**:
+The sensor values a camera raw file stores before development: one value per photosite, each behind a single colour filter of the colour filter array (CFA).
+_Avoid_: CFA data, Bayer data, raw data (alone)
+
+**Development**:
+Turning a raw mosaic into a viewable colour image: black and white levels, white balance, demosaicing, the camera-to-output colour matrix, and the output transfer function.
+_Avoid_: rendering, processing, conversion
+
+**Developed image**:
+The colour image that development produces. It is what a camera raw decode returns by default.
+_Avoid_: rendered image, processed image
+
+**Embedded preview**:
+A finished image that the camera stores inside the raw file, usually a full-size JPEG. It shows the camera's own development, not ours.
+_Avoid_: thumbnail (unless it is the small one), JPEG preview
