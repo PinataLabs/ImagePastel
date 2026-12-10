@@ -3,7 +3,7 @@ name: Pre-release
 # Publishes the head of main as a pre-release to nuget.org. No tag is created
 # and no GitHub Release is made: MinVer versions a commit that is not exactly a
 # release tag as the next version plus a pre-release suffix, for example
-# 2.2.1-beta.4 four commits after v2.2.0, so every run is a new version.
+# 3.0.1-beta.4 four commits after v3.0.0, so every run is a new version.
 on:
   workflow_dispatch:
     inputs:

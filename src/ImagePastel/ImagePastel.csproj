@@ -17,8 +17,8 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <!-- Versions continue the Apache-2.0 2.1.x line. -->
-    <MinVerMinimumMajorMinor>2.2</MinVerMinimumMajorMinor>
+    <!-- The first PinataLabs.ImagePastel release is 3.0.0. -->
+    <MinVerMinimumMajorMinor>3.0</MinVerMinimumMajorMinor>
   </PropertyGroup>
 
   <Choose>
