@@ -22,7 +22,9 @@ internal static class JxlTreeLearner
     private const int NumStaticProperties = JxlModularPredict.NumStaticProperties;
 
     // A pass over the samples of a node checks the token every 1,048,576 samples.
-    private const int SampleCheckMask = (1 << 20) - 1;
+    private const int SampleCheckInterval = 1 << 20;
+
+    private const int SampleCheckMask = SampleCheckInterval - 1;
 
     private enum IntersectionType
     {
@@ -293,7 +295,8 @@ internal static class JxlTreeLearner
         while (beginPos < pos && endPos < end);
     }
 
-    // Checks the token when the sample index is a multiple of 1,048,576.
+    // Checks the token when the index is a multiple of 1,048,576. The partition uses it because it moves two
+    // positions through the samples, not one; the passes over a node check once per chunk of that many samples.
     private static void CheckEvery(int index, CancellationToken cancellationToken)
     {
         if ((index & SampleCheckMask) == 0)
@@ -318,17 +321,20 @@ internal static class JxlTreeLearner
     /// <param name="cancellationToken">The token that cancels the encode, checked every 1,048,576 samples.</param>
     internal static void CollectExtraBitsIncrease(JxlTreeSamples treeSamples, bool isStatic, List<JxlTreeSamples.ResidualToken> rtokens, int[] countIncrease, ulong[] extraBitsIncrease, int begin, int end, int propIdx, int maxSymbols, CancellationToken cancellationToken)
     {
-        for (int i2 = begin; i2 < end; i2++)
+        for (int chunk = begin; chunk < end; chunk += SampleCheckInterval)
         {
-            CheckEvery(i2, cancellationToken);
-
-            JxlTreeSamples.ResidualToken rt = rtokens[i2];
-            int cnt = treeSamples.Count(i2);
-            int p = treeSamples.Property(isStatic, propIdx, i2);
-            int sym = rt.Tok;
-            ulong ebi = (ulong)rt.NBits * (ulong)cnt;
-            countIncrease[(p * maxSymbols) + sym] += cnt;
-            extraBitsIncrease[p] += ebi;
+            cancellationToken.ThrowIfCancellationRequested();
+            int chunkEnd = Math.Min(chunk + SampleCheckInterval, end);
+            for (int i2 = chunk; i2 < chunkEnd; i2++)
+            {
+                JxlTreeSamples.ResidualToken rt = rtokens[i2];
+                int cnt = treeSamples.Count(i2);
+                int p = treeSamples.Property(isStatic, propIdx, i2);
+                int sym = rt.Tok;
+                ulong ebi = (ulong)rt.NBits * (ulong)cnt;
+                countIncrease[(p * maxSymbols) + sym] += cnt;
+                extraBitsIncrease[p] += ebi;
+            }
         }
     }
 
@@ -376,12 +382,15 @@ internal static class JxlTreeLearner
             int maxSymbols = 0;
             for (int pred = 0; pred < numPredictors; pred++)
             {
-                for (int i = begin; i < end; i++)
+                for (int chunk = begin; chunk < end; chunk += SampleCheckInterval)
                 {
-                    CheckEvery(i, cancellationToken);
-
-                    int tok = treeSamples.Token(pred, i);
-                    maxSymbols = maxSymbols > tok + 1 ? maxSymbols : tok + 1;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int chunkEnd = Math.Min(chunk + SampleCheckInterval, end);
+                    for (int i = chunk; i < chunkEnd; i++)
+                    {
+                        int tok = treeSamples.Token(pred, i);
+                        maxSymbols = maxSymbols > tok + 1 ? maxSymbols : tok + 1;
+                    }
                 }
             }
 
@@ -391,15 +400,18 @@ internal static class JxlTreeLearner
             {
                 ulong extraBits = 0;
                 List<JxlTreeSamples.ResidualToken> rtokens = treeSamples.RTokens(pred);
-                for (int i = begin; i < end; i++)
+                for (int chunk = begin; chunk < end; chunk += SampleCheckInterval)
                 {
-                    CheckEvery(i, cancellationToken);
-
-                    JxlTreeSamples.ResidualToken rt = rtokens[i];
-                    int count = treeSamples.Count(i);
-                    ulong eb = (ulong)rt.NBits * (ulong)count;
-                    counts[(pred * maxSymbols) + rt.Tok] += count;
-                    extraBits += eb;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int chunkEnd = Math.Min(chunk + SampleCheckInterval, end);
+                    for (int i = chunk; i < chunkEnd; i++)
+                    {
+                        JxlTreeSamples.ResidualToken rt = rtokens[i];
+                        int count = treeSamples.Count(i);
+                        ulong eb = (ulong)rt.NBits * (ulong)count;
+                        counts[(pred * maxSymbols) + rt.Tok] += count;
+                        extraBits += eb;
+                    }
                 }
 
                 totExtraBits[pred] = unchecked((uint)extraBits);
@@ -504,14 +516,17 @@ internal static class JxlTreeLearner
 
                     // TODO(veluca): consider finding multiple splits along a single property at the
                     // same time, possibly with a bottom-up approach.
-                    for (int i = begin; i < end; i++)
+                    for (int chunk = begin; chunk < end; chunk += SampleCheckInterval)
                     {
-                        CheckEvery(i, cancellationToken);
-
-                        int p = treeSamples.Property(isStatic, propIdx, i);
-                        propValueUsedCount[p]++;
-                        lastUsed = Math.Max(lastUsed, p);
-                        firstUsed = Math.Min(firstUsed, p);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        int chunkEnd = Math.Min(chunk + SampleCheckInterval, end);
+                        for (int i = chunk; i < chunkEnd; i++)
+                        {
+                            int p = treeSamples.Property(isStatic, propIdx, i);
+                            propValueUsedCount[p]++;
+                            lastUsed = Math.Max(lastUsed, p);
+                            firstUsed = Math.Min(firstUsed, p);
+                        }
                     }
 
                     CostInfo[] costsL = NewCosts(lastUsed - firstUsed);
