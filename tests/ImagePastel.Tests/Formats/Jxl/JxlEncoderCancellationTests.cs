@@ -210,6 +210,40 @@ public class JxlEncoderCancellationTests
         }
     }
 
+    // The convolution of the masking blur and of the inverse Gaborish filter checks per row, after the
+    // tiles of the adaptive quantization map and before the first tile of the AC strategy search.
+    [Fact]
+    public void Symmetric5_CancelledToken_Throws()
+    {
+        using Buffer2D<float> input = Allocator.Allocate2D<float>(Size, Size, AllocationOptions.Clean);
+        using Buffer2D<float> output = Allocator.Allocate2D<float>(Size, Size, AllocationOptions.Clean);
+        JxlRect rect = new(0, 0, Size, Size);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlConvolve.Symmetric5(input, rect, new JxlWeightsSymmetric5(1f, 0f, 0f, 0f, 0f, 0f), output, rect, Cancelled()));
+    }
+
+    [Fact]
+    public void MaskingBlur_CancelledToken_Throws()
+    {
+        using Buffer2D<float> mask = Allocator.Allocate2D<float>(Size, Size, AllocationOptions.Clean);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlEncAdaptiveQuantization.Blur1x1Masking(mask, Allocator, Cancelled()));
+    }
+
+    [Fact]
+    public void GaborishInverse_CancelledToken_Throws()
+    {
+        Buffer2D<float>[] opsin = AllocatePlanes(Size, Size);
+        try
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlEncGaborish.GaborishInverse(opsin, new[] { 1f, 1f, 1f }, Allocator, Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
     // The tile search: the strategy of each block, the quant field and the chroma-from-luma map. Default
     // and Thorough first compute the adaptive quantization field, which checks the token too.
     [Theory]

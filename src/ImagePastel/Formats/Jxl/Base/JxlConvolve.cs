@@ -5,6 +5,7 @@
 // Copyright (c) the JPEG XL Project Authors. BSD 3-Clause License; see THIRD-PARTY-NOTICES.TXT.
 
 using System;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Formats.Jxl.RenderPipeline;
 using PinataLabs.ImagePastel.Memory;
@@ -32,7 +33,8 @@ internal static class JxlConvolve
     /// <param name="weights">The kernel.</param>
     /// <param name="output">The output image; not <paramref name="input"/>.</param>
     /// <param name="outRect">The rectangle of the output, of the size of <paramref name="inRect"/>.</param>
-    public static void Symmetric5(Buffer2D<float> input, JxlRect inRect, in JxlWeightsSymmetric5 weights, Buffer2D<float> output, JxlRect outRect)
+    /// <param name="cancellationToken">The token that stops the convolution between rows.</param>
+    public static void Symmetric5(Buffer2D<float> input, JxlRect inRect, in JxlWeightsSymmetric5 weights, Buffer2D<float> output, JxlRect outRect, CancellationToken cancellationToken)
     {
         DebugGuard.IsTrue(inRect.XSize == outRect.XSize && inRect.YSize == outRect.YSize, "The rectangles have one size");
         int xsize = input.Width;
@@ -47,6 +49,7 @@ internal static class JxlConvolve
         // The rows are independent: this loop is where libjxl runs them in parallel.
         for (int riy = 0; riy < inRect.YSize; riy++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int iy = (int)inRect.Y0 + riy;
             Span<float> rowOut = output.DangerousGetRowSpan((int)outRect.Y0 + riy).Slice((int)outRect.X0, (int)outRect.XSize);
             ReadOnlySpan<float> row0 = input.DangerousGetRowSpan(JxlNeighbourRows.Mirror(iy, ysize));
