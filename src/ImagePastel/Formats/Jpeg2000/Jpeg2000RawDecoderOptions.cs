@@ -11,7 +11,8 @@ public sealed class Jpeg2000RawDecoderOptions
     /// <summary>
     /// Gets or sets the number of highest resolution levels to discard. Each level halves the width and height,
     /// rounding up. 0, the default, decodes at full resolution. A value above the number of decomposition
-    /// levels in a tile-component throws <see cref="InvalidImageContentException"/>.
+    /// levels in a tile-component throws <see cref="InvalidImageContentException"/>, and a negative value
+    /// throws <see cref="System.ArgumentOutOfRangeException"/>.
     /// </summary>
     public int DiscardLevels { get; set; }
 
@@ -22,8 +23,10 @@ public sealed class Jpeg2000RawDecoderOptions
     public long MaxSamples { get; set; } = 1L << 28;
 
     /// <summary>
-    /// Gets or sets the most bytes the decoder may allocate for the output and its working buffers. Defaults to 2^31.
-    /// The decoder checks each large allocation against what is left before it makes it.
+    /// Gets or sets the most bytes the decoder may allocate for the output, its working buffers, and the tile,
+    /// precinct and code-block structures. Defaults to 2^31. Each allocation is charged before it is made. A tile's
+    /// working buffers are returned to the budget when the tile is done, but its structures are not, so a
+    /// codestream with many tiles cannot spend unbounded time building them.
     /// </summary>
     public long MaxMemoryBytes { get; set; } = 1L << 31;
 }

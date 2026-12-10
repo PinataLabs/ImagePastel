@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
-using System.Buffers.Binary;
 using System.Threading;
+using PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 using PinataLabs.ImagePastel.Formats.Jpeg2000.Jp2;
 
 namespace PinataLabs.ImagePastel.Formats.Jpeg2000;
@@ -31,9 +31,8 @@ public static class Jpeg2000RawDecoder
     public static Jpeg2000RawImage DecodeCodestream(ReadOnlySpan<byte> codestream, Jpeg2000RawDecoderOptions options = null, CancellationToken cancellationToken = default)
     {
         options ??= new Jpeg2000RawDecoderOptions();
-        (int width, int height, Jpeg2000Component[] components) = Jpeg2000CodestreamDecoder.Decode(codestream, options, cancellationToken);
-        (int originX, int originY) = ReadOrigin(codestream, options.DiscardLevels);
-        return new Jpeg2000RawImage(width, height, components, Jpeg2000ColorMetadata.Empty, originX, originY);
+        (GridRectangle area, Jpeg2000Component[] components) = Jpeg2000CodestreamDecoder.Decode(codestream, options, cancellationToken);
+        return new Jpeg2000RawImage(area.Width, area.Height, components, Jpeg2000ColorMetadata.Empty, area.X0, area.Y0);
     }
 
     /// <summary>Decodes a JP2 or JPX file, which starts with the signature box. A JPX file's first codestream is decoded.</summary>
@@ -46,23 +45,7 @@ public static class Jpeg2000RawDecoder
         Jp2File jp2 = Jp2FileReader.Read(file);
         ReadOnlySpan<byte> codestream = file.Slice(jp2.CodestreamOffset, jp2.CodestreamLength);
         options ??= new Jpeg2000RawDecoderOptions();
-        (int width, int height, Jpeg2000Component[] components) = Jpeg2000CodestreamDecoder.Decode(codestream, options, cancellationToken);
-        (int originX, int originY) = ReadOrigin(codestream, options.DiscardLevels);
-        return new Jpeg2000RawImage(width, height, components, jp2.ColorMetadata, originX, originY);
-    }
-
-    // The image area's top left corner (XOsiz, YOsiz) as SIZ gives it, scaled to the decoded resolution. SIZ
-    // follows SOC at fixed offsets; the codestream decoder has already rejected a header that is not so.
-    private static (int X, int Y) ReadOrigin(ReadOnlySpan<byte> codestream, int discardLevels)
-    {
-        if (codestream.Length < 24 || codestream[2] != 0xFF || codestream[3] != 0x51)
-        {
-            return (0, 0);
-        }
-
-        int shift = Math.Clamp(discardLevels, 0, 31);
-        return (Reduce(BinaryPrimitives.ReadUInt32BigEndian(codestream.Slice(16)), shift), Reduce(BinaryPrimitives.ReadUInt32BigEndian(codestream.Slice(20)), shift));
-
-        static int Reduce(uint origin, int shift) => (int)Math.Min(int.MaxValue, (origin + (1L << shift) - 1) >> shift);
+        (GridRectangle area, Jpeg2000Component[] components) = Jpeg2000CodestreamDecoder.Decode(codestream, options, cancellationToken);
+        return new Jpeg2000RawImage(area.Width, area.Height, components, jp2.ColorMetadata, area.X0, area.Y0);
     }
 }

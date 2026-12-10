@@ -30,8 +30,8 @@ internal static class Jpeg2000CodestreamDecoder
         return new Jpeg2000CodestreamInfo(size.Area.Width, size.Area.Height, size.Components.Length, maxBitDepth);
     }
 
-    /// <summary>Decodes every tile and returns the image area's size and components at the decoded resolution.</summary>
-    public static (int Width, int Height, Jpeg2000Component[] Components) Decode(ReadOnlySpan<byte> codestream, Jpeg2000RawDecoderOptions options, CancellationToken cancellationToken)
+    /// <summary>Decodes every tile and returns the image area on the reference grid and the components, both at the decoded resolution.</summary>
+    public static (GridRectangle Area, Jpeg2000Component[] Components) Decode(ReadOnlySpan<byte> codestream, Jpeg2000RawDecoderOptions options, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         int discardLevels = options.DiscardLevels;
@@ -86,7 +86,6 @@ internal static class Jpeg2000CodestreamDecoder
             components[c] = new Jpeg2000Component(bounds[c].Width, bounds[c].Height, component.HorizontalSeparation, component.VerticalSeparation, component.BitDepth, component.IsSigned, samples[c]);
         }
 
-        GridRectangle area = size.ReducedArea(discardLevels);
-        return (area.Width, area.Height, components);
+        return (size.ReducedArea(discardLevels), components);
     }
 }
