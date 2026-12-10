@@ -16,6 +16,7 @@ internal sealed class TagTree
     private const int MaxLevels = 32;
 
     private readonly int width;
+    private readonly int height;
 
     // For each node: its parent, its value once known, and the bound that the bits read so far prove its value reaches.
     private readonly int[] parents;
@@ -25,6 +26,7 @@ internal sealed class TagTree
     public TagTree(int width, int height)
     {
         this.width = width;
+        this.height = height;
         int nodes = 0;
         for (int w = width, h = height; ; w = (w + 1) >> 1, h = (h + 1) >> 1)
         {
@@ -75,20 +77,7 @@ internal sealed class TagTree
         while (depth > 0)
         {
             int node = path[--depth];
-            bound = Math.Max(bound, this.lowerBounds[node]);
-            while (bound < threshold && this.values[node] == Unknown)
-            {
-                if (bits.ReadBit() == 1)
-                {
-                    this.values[node] = bound;
-                }
-                else
-                {
-                    bound++;
-                }
-            }
-
-            this.lowerBounds[node] = bound;
+            bound = this.ReadNode(ref bits, node, Math.Max(bound, this.lowerBounds[node]), threshold);
         }
 
         return this.values[leaf] < threshold;
@@ -96,4 +85,176 @@ internal sealed class TagTree
 
     /// <summary>Gets the leaf's value. Call it only after <see cref="IsBelow"/> returned <see langword="true"/> for the leaf.</summary>
     public int Value(int x, int y) => this.values[(y * this.width) + x];
+
+    /// <summary>Reads a node's bits until its value is known or its bound reaches <paramref name="threshold"/>.</summary>
+    /// <param name="bits">The packet header's bits.</param>
+    /// <param name="node">The node.</param>
+    /// <param name="bound">The bound that the node's ancestors and its own earlier bits prove.</param>
+    /// <param name="threshold">The threshold.</param>
+    /// <returns>The node's new bound.</returns>
+    private int ReadNode(ref PacketBitReader bits, int node, int bound, int threshold)
+    {
+        while (bound < threshold && this.values[node] == Unknown)
+        {
+            if (bits.ReadBit() == 1)
+            {
+                this.values[node] = bound;
+            }
+            else
+            {
+                bound++;
+            }
+        }
+
+        this.lowerBounds[node] = bound;
+        return bound;
+    }
+
+    /// <summary>
+    /// Finds every leaf of a tree whose value is below a threshold, in raster order. It reads the same bits in
+    /// the same order as a call of <see cref="IsBelow"/> for each leaf in raster order.
+    /// </summary>
+    /// <remarks>
+    /// A node whose bound reaches the threshold settles every leaf under it, and none of them reads a bit. The
+    /// scan drops such a node without a visit to its leaves. When the thresholds of a tree's scans only grow,
+    /// every node the scan does visit reads a bit, or has a known value and a descendant that reads one. The
+    /// work is then in proportion to the bits read and the tree's depth, not to the number of leaves.
+    /// </remarks>
+    public sealed class RasterScan
+    {
+        private const int LevelBits = 5;
+
+        private readonly int[] levelStarts = new int[MaxLevels];
+        private readonly int[] levelWidths = new int[MaxLevels];
+
+        // A heap of the nodes to visit, which are the children of nodes with a known value. A node's key is the
+        // raster position of its first leaf, then its level from the root down: the order that reads its bits.
+        private long[] pending = new long[64];
+        private int pendingCount;
+        private TagTree tree;
+        private int threshold;
+
+        /// <summary>Starts a scan.</summary>
+        /// <param name="tree">The tree.</param>
+        /// <param name="threshold">The threshold.</param>
+        public void Begin(TagTree tree, int threshold)
+        {
+            this.tree = tree;
+            this.threshold = threshold;
+            int levels = 0;
+            int start = 0;
+            for (int w = tree.width, h = tree.height; ; w = (w + 1) >> 1, h = (h + 1) >> 1)
+            {
+                this.levelStarts[levels] = start;
+                this.levelWidths[levels] = w;
+                levels++;
+                start += w * h;
+                if (w == 1 && h == 1)
+                {
+                    break;
+                }
+            }
+
+            this.pendingCount = 0;
+            this.Push(0, levels - 1);
+        }
+
+        /// <summary>Moves to the next leaf whose value is below the threshold.</summary>
+        /// <param name="bits">The packet header's bits.</param>
+        /// <param name="leaf">The leaf's raster position.</param>
+        /// <returns><see langword="false"/> when no leaf is left, or the bits ended.</returns>
+        public bool TryNext(ref PacketBitReader bits, out int leaf)
+        {
+            TagTree tree = this.tree;
+            while (this.pendingCount > 0 && !bits.IsExhausted)
+            {
+                long key = this.Pop();
+                int level = MaxLevels - 1 - (int)(key & ((1 << LevelBits) - 1));
+                int position = (int)(key >> LevelBits);
+                int x = position % tree.width;
+                int y = position / tree.width;
+                int node = this.levelStarts[level] + ((y >> level) * this.levelWidths[level]) + (x >> level);
+                int parent = tree.parents[node];
+                int bound = Math.Max(parent < 0 ? 0 : tree.lowerBounds[parent], tree.lowerBounds[node]);
+                tree.ReadNode(ref bits, node, bound, this.threshold);
+                if (tree.values[node] == Unknown)
+                {
+                    continue;
+                }
+
+                if (level == 0)
+                {
+                    leaf = position;
+                    return true;
+                }
+
+                long half = 1L << (level - 1);
+                for (long childY = y; childY <= y + half && childY < tree.height; childY += half)
+                {
+                    for (long childX = x; childX <= x + half && childX < tree.width; childX += half)
+                    {
+                        this.Push((childY * tree.width) + childX, level - 1);
+                    }
+                }
+            }
+
+            leaf = -1;
+            return false;
+        }
+
+        private void Push(long position, int level)
+        {
+            if (this.pendingCount == this.pending.Length)
+            {
+                Array.Resize(ref this.pending, this.pending.Length * 2);
+            }
+
+            long key = (position << LevelBits) | (uint)(MaxLevels - 1 - level);
+            int i = this.pendingCount++;
+            while (i > 0)
+            {
+                int above = (i - 1) >> 1;
+                if (this.pending[above] <= key)
+                {
+                    break;
+                }
+
+                this.pending[i] = this.pending[above];
+                i = above;
+            }
+
+            this.pending[i] = key;
+        }
+
+        private long Pop()
+        {
+            long first = this.pending[0];
+            long last = this.pending[--this.pendingCount];
+            int i = 0;
+            while (true)
+            {
+                int below = (2 * i) + 1;
+                if (below >= this.pendingCount)
+                {
+                    break;
+                }
+
+                if (below + 1 < this.pendingCount && this.pending[below + 1] < this.pending[below])
+                {
+                    below++;
+                }
+
+                if (last <= this.pending[below])
+                {
+                    break;
+                }
+
+                this.pending[i] = this.pending[below];
+                i = below;
+            }
+
+            this.pending[i] = last;
+            return first;
+        }
+    }
 }

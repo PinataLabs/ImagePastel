@@ -32,7 +32,8 @@ The raw API and the layers under it must not use `Configuration`, `Image<TPixel>
 - The number of tiles must be at most 65535, and tile indices must be in range. Lengths in markers and boxes are checked against the remaining bytes.
 - Bit depths above 16 and magnitude bit-plane counts above 30 throw `NotSupportedException` and `InvalidImageContentException` respectively.
 - Truncated packet data decodes what is there, as OpenJPEG does. Every other malformation throws `InvalidImageContentException`. No other exception type may escape. `IndexOutOfRangeException` from a hostile input is a bug.
-- The decoder checks the cancellation token at least once per tile-component and once per row of code-blocks.
+- A packet header costs time in proportion to the bits it holds, not to the size of its precinct. A precinct can hold a million code-blocks, and a packet of one byte can say that it includes none of them. The inclusion tag tree therefore passes over a subtree that the bits read so far exclude, and does not visit its code-blocks (`TagTree.RasterScan`). Every packet takes at least one byte, and packet reading stops where the data ends, so the number of packets read is at most the number of bytes.
+- The decoder checks the cancellation token before each tile, before each packet, before each code-block that tier-1 decodes, and before each tile-component's inverse wavelet transform.
 
 ## Tests
 
@@ -40,5 +41,7 @@ The raw API and the layers under it must not use `Configuration`, `Image<TPixel>
 - `Jpeg2000RawDecoderFixtureTests` decodes every fixture at every listed reduction and compares each component with the reference. Reversible fixtures must match exactly. Irreversible ones must match within the manifest's tolerance. OpenJPEG's 9-7 synthesis scales the high-pass samples by 13318/8192 where T.800 has 2/K. With OpenJPEG's constant the decoder matches it exactly, so that constant is the whole difference: 1 at 8 and 12 bits, 2 at 16 bits.
 - `Jpeg2000CodestreamDecoderTests` covers the limits, the unsupported features, cancellation and `Identify`, with hand-built marker segments where OpenJPEG cannot write the input.
 - `Jpeg2000HostileInputTests` decodes damaged copies of every codestream fixture: truncations, byte and bit damage, and corrupt marker and tile-part lengths, from a fixed seed. Only the documented exceptions may escape, each decode has a time limit, and decoded samples must lie in their component's range.
+- `Jpeg2000PacketHeaderCostTests` covers the time that hand-built packets cost: one-byte packets on a precinct of a million code-blocks, and cancellation while packets are read.
+- `TagTreeRasterScanTests` compares `TagTree.RasterScan` with a query of every leaf in raster order, on random bits: the same leaves, and the same number of bits read.
 - `Jpeg2000PackedHeaderTests` covers PPM and PPT, which OpenJPEG cannot write. It moves the packet headers of a fixture that has SOP and EPH markers into those marker segments.
 - `Jpeg2000ParameterPrecedenceTests` covers which marker segment wins (T.800 A.6.2): tile-part header over main header, COC and QCC over COD and QCD. It puts wrong values where they must lose.

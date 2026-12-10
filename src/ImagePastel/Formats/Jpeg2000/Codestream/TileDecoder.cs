@@ -149,6 +149,7 @@ internal sealed class TileDecoder
         PacketReader reader = new(body, packedHeaders, headersArePacked, tile.Style, this.budget);
         foreach (PacketAddress packet in new PacketSequence(tile, this.budget).Packets())
         {
+            this.cancellationToken.ThrowIfCancellationRequested();
             TileComponent component = tile.Components[packet.Component];
             Precinct precinct = component.Resolutions[packet.Resolution].Precincts[packet.Precinct];
             bool keepData = packet.Resolution < component.DecodedResolutions;
