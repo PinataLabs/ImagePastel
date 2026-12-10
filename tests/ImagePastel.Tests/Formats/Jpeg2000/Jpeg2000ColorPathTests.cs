@@ -55,6 +55,19 @@ public class Jpeg2000ColorPathTests
 
     private static ushort[] U(params int[] values) => values.Select(v => (ushort)v).ToArray();
 
+    // Full-range YCbCr to RGB at 8 bits, as IEC 61966-2-1 Amd 1 gives it, with the chroma centred on 128.
+    private static int[] RgbFromSycc(int y, int cb, int cr)
+    {
+        double[] rgb =
+        [
+            y + (1.402 * (cr - 128)),
+            y - (0.344136 * (cb - 128)) - (0.714136 * (cr - 128)),
+            y + (1.772 * (cb - 128)),
+        ];
+
+        return rgb.Select(v => Math.Clamp((int)Math.Floor(v + 0.5), 0, 255)).ToArray();
+    }
+
     [Fact]
     public void Grey_RawCodestream_ReadsOneComponentAsGrey()
     {
@@ -146,7 +159,7 @@ public class Jpeg2000ColorPathTests
 
         (_, ushort[] s) = Convert(Row(metadata, Plane(8, 128, 100), Plane(8, 100, 128), Plane(8, 200, 128)));
 
-        Assert.Equal(U(229, 86, 78, 100, 100, 100), s);
+        Assert.Equal(U([.. RgbFromSycc(128, 100, 200), .. RgbFromSycc(100, 128, 128)]), s);
     }
 
     [Fact]
@@ -156,7 +169,7 @@ public class Jpeg2000ColorPathTests
 
         (_, ushort[] s) = Convert(Row(metadata, Plane(8, 255), Plane(8, 0), Plane(8, 255)));
 
-        Assert.Equal(U(255, 208, 28), s);
+        Assert.Equal(U(RgbFromSycc(255, 0, 255)), s);
     }
 
     [Fact]
