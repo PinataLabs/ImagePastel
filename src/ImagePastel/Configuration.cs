@@ -8,6 +8,7 @@ using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Bmp;
 using PinataLabs.ImagePastel.Formats.Gif;
 using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using PinataLabs.ImagePastel.Formats.Jxl;
 using PinataLabs.ImagePastel.Formats.Pbm;
 using PinataLabs.ImagePastel.Formats.Png;
@@ -216,6 +217,7 @@ public sealed class Configuration
     /// <see cref="TiffConfigurationModule"/>.
     /// <see cref="WebpConfigurationModule"/>.
     /// <see cref="JxlConfigurationModule"/>.
+    /// <see cref="Jpeg2000ConfigurationModule"/>.
     /// </summary>
     /// <returns>The default configuration of <see cref="Configuration"/>.</returns>
     internal static Configuration CreateDefaultInstance() => new(
@@ -227,5 +229,6 @@ public sealed class Configuration
             new TgaConfigurationModule(),
             new TiffConfigurationModule(),
             new WebpConfigurationModule(),
-            new JxlConfigurationModule());
+            new JxlConfigurationModule(),
+            new Jpeg2000ConfigurationModule());
 }
