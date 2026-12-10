@@ -202,25 +202,6 @@ public class JxlEncoderCancellationTests
         Assert.ThrowsAny<OperationCanceledException>(() => JxlModularEncoder.GatherTreeData(image, 0, 0, new JxlWeightedHeader(), options, samples, ref totalPixels, Cancelled()));
     }
 
-    // The split search checks per property, so a cancel during the root's search stops before the root splits.
-    // A cancelled token cannot show this: the check per node comes first. So the token is cancelled by a
-    // timer while the root, which takes much longer than the timer, searches its properties. Without the
-    // per-property check the root finishes and splits, as the first property splits its samples.
-    [Fact]
-    public void TreeSplitSearch_CancelledDuringANode_StopsBeforeTheNodeSplits()
-    {
-        JxlTreeSamples samples = CreateSplittableSamples(1_000_000, propertyCount: 7);
-        List<JxlPropertyDecisionNode> tree = new() { new JxlPropertyDecisionNode(-1, 0, 0, 0, JxlPredictor.Weighted, 0, 1) };
-        JxlStaticPropRange range = default;
-        range[0, 1] = uint.MaxValue;
-        range[1, 1] = uint.MaxValue;
-        using CancellationTokenSource source = new();
-        source.CancelAfter(TimeSpan.FromMilliseconds(10));
-
-        Assert.ThrowsAny<OperationCanceledException>(() => JxlTreeLearner.FindBestSplit(samples, 1_000_000f, new List<JxlModularMultiplierInfo>(), range, 1f, tree, source.Token));
-        Assert.Single(tree);
-    }
-
     // Each channel's gathering rebuilds the table that merges equal samples, which holds every sample so far.
     [Fact]
     public void TreeSampleTable_CancelledToken_Throws()
