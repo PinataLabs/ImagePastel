@@ -27,9 +27,14 @@ internal sealed class MemoryBudget
         this.remaining -= bytes;
     }
 
-    public void Release(long bytes) => this.remaining += bytes;
+    /// <summary>Gets the bytes that remain, to hand to <see cref="ReleaseTo"/> later.</summary>
+    public long Mark() => this.remaining;
 
-    public T[] Allocate<T>(long count, int elementSize)
+    /// <summary>Releases everything charged since <see cref="Mark"/> returned <paramref name="mark"/>.</summary>
+    public void ReleaseTo(long mark) => this.remaining = mark;
+
+    /// <summary>Charges an array of <paramref name="count"/> elements, and rejects one that the runtime cannot hold.</summary>
+    public void ChargeArray(long count, int elementSize)
     {
         if (count > MaxArrayLength)
         {
@@ -37,6 +42,11 @@ internal sealed class MemoryBudget
         }
 
         this.Charge(count * elementSize);
+    }
+
+    public T[] Allocate<T>(long count, int elementSize)
+    {
+        this.ChargeArray(count, elementSize);
         return new T[count];
     }
 }

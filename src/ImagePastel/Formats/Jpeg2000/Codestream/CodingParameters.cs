@@ -12,6 +12,10 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 /// </summary>
 internal sealed class CodingParameters
 {
+    // Each progression order change costs a pass over the tile's resolution levels, so a codestream may not
+    // declare them without bound. OpenJPEG has the same limit.
+    private const int MaxProgressionChanges = 32;
+
     private Dictionary<int, ComponentCodingStyle> componentCoding;
     private Dictionary<int, QuantizationStyle> componentQuantization;
     private Dictionary<int, int> regionOfInterestShifts;
@@ -133,6 +137,11 @@ internal sealed class CodingParameters
             if (componentEnd == 0 && !wideComponents)
             {
                 componentEnd = 256;
+            }
+
+            if (this.ProgressionChanges.Count == MaxProgressionChanges)
+            {
+                throw new InvalidImageContentException($"The JPEG 2000 codestream declares more than {MaxProgressionChanges} progression order changes for one tile.");
             }
 
             this.ProgressionChanges.Add(new ProgressionVolume((ProgressionOrder)order, layerEnd, resolutionStart, resolutionEnd, componentStart, componentEnd));

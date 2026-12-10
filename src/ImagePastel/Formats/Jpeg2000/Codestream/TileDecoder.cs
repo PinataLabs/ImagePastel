@@ -40,35 +40,32 @@ internal sealed class TileDecoder
     {
         TileParts parts = this.layout.Tiles[tileIndex];
         Tile tile = Tile.Build(this.layout, tileIndex, this.discardLevels, this.budget);
-        long charged = tile.StructureBytes;
-        try
+
+        // Everything from here on is freed when the tile is done, so its charges are released then.
+        long mark = this.budget.Mark();
+        ReadOnlySpan<byte> body = this.Join(codestream, parts.Bodies);
+        ReadOnlySpan<byte> packedHeaders = this.Join(parts.PackedHeaders);
+        this.ReadPackets(tile, body, packedHeaders, parts.PackedHeaders is not null);
+
+        TileComponentSamples[] decoded = new TileComponentSamples[tile.Components.Length];
+        for (int c = 0; c < decoded.Length; c++)
         {
-            ReadOnlySpan<byte> body = this.Join(codestream, parts.Bodies, ref charged);
-            ReadOnlySpan<byte> packedHeaders = this.Join(parts.PackedHeaders, ref charged);
-            this.ReadPackets(tile, body, packedHeaders, parts.PackedHeaders is not null);
-
-            TileComponentSamples[] decoded = new TileComponentSamples[tile.Components.Length];
-            for (int c = 0; c < decoded.Length; c++)
-            {
-                this.cancellationToken.ThrowIfCancellationRequested();
-                decoded[c] = this.DecodeComponent(tile.Components[c], body, ref charged);
-            }
-
-            if (tile.Style.UsesComponentTransform && decoded.Length >= 3)
-            {
-                InverseComponentTransform(tile, decoded);
-            }
-
-            for (int c = 0; c < decoded.Length; c++)
-            {
-                GridRectangle target = this.layout.Size.ComponentBounds(this.layout.Size.Area, c, this.discardLevels);
-                decoded[c].CopyTo(samples[c], target, tile.Components[c]);
-            }
+            this.cancellationToken.ThrowIfCancellationRequested();
+            decoded[c] = this.DecodeComponent(tile.Components[c], body);
         }
-        finally
+
+        if (tile.Style.UsesComponentTransform && decoded.Length >= 3)
         {
-            this.budget.Release(charged);
+            InverseComponentTransform(tile, decoded);
         }
+
+        for (int c = 0; c < decoded.Length; c++)
+        {
+            GridRectangle target = this.layout.Size.ComponentBounds(this.layout.Size.Area, c, this.discardLevels);
+            decoded[c].CopyTo(samples[c], target, tile.Components[c]);
+        }
+
+        this.budget.ReleaseTo(mark);
     }
 
     private static void InverseComponentTransform(Tile tile, TileComponentSamples[] decoded)
@@ -94,7 +91,7 @@ internal sealed class TileDecoder
     }
 
     /// <summary>Joins a tile's tile-part data. A single tile-part is used where it is.</summary>
-    private ReadOnlySpan<byte> Join(ReadOnlySpan<byte> codestream, List<(int Offset, int Length)> ranges, ref long charged)
+    private ReadOnlySpan<byte> Join(ReadOnlySpan<byte> codestream, List<(int Offset, int Length)> ranges)
     {
         if (ranges.Count == 1)
         {
@@ -108,7 +105,6 @@ internal sealed class TileDecoder
         }
 
         byte[] joined = this.budget.Allocate<byte>(length, sizeof(byte));
-        charged += length;
         int position = 0;
         foreach ((int offset, int rangeLength) in ranges)
         {
@@ -119,7 +115,7 @@ internal sealed class TileDecoder
         return joined;
     }
 
-    private ReadOnlySpan<byte> Join(List<ArraySegment<byte>> segments, ref long charged)
+    private ReadOnlySpan<byte> Join(List<ArraySegment<byte>> segments)
     {
         if (segments is null)
         {
@@ -138,7 +134,6 @@ internal sealed class TileDecoder
         }
 
         byte[] joined = this.budget.Allocate<byte>(length, sizeof(byte));
-        charged += length;
         int position = 0;
         foreach (ArraySegment<byte> segment in segments)
         {
@@ -166,18 +161,15 @@ internal sealed class TileDecoder
         }
     }
 
-    private TileComponentSamples DecodeComponent(TileComponent component, ReadOnlySpan<byte> body, ref long charged)
+    private TileComponentSamples DecodeComponent(TileComponent component, ReadOnlySpan<byte> body)
     {
         GridRectangle bounds = component.DecodedBounds;
         long area = bounds.Area;
         int lineLength = Math.Max(bounds.Width, bounds.Height);
-        long bytes = (area + lineLength) * sizeof(int);
-        this.budget.Charge(bytes);
-        charged += bytes;
-
+        this.budget.Charge((long)lineLength * sizeof(int));
         TileComponentSamples samples = component.IsReversible
-            ? new TileComponentSamples(new int[area], null)
-            : new TileComponentSamples(null, new float[area]);
+            ? new TileComponentSamples(this.budget.Allocate<int>(area, sizeof(int)), null)
+            : new TileComponentSamples(null, this.budget.Allocate<float>(area, sizeof(float)));
         if (area == 0)
         {
             return samples;

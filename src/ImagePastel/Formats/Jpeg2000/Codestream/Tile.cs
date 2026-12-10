@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using PinataLabs.ImagePastel.Memory;
 
 namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 
@@ -19,13 +18,12 @@ internal sealed class Tile
     private const int ResolutionBytes = 512;
     private const int MaxBitPlanes = 30;
 
-    private Tile(GridRectangle bounds, TileCodingStyle style, TileComponent[] components, IReadOnlyList<ProgressionVolume> volumes, long structureBytes)
+    private Tile(GridRectangle bounds, TileCodingStyle style, TileComponent[] components, IReadOnlyList<ProgressionVolume> volumes)
     {
         this.Bounds = bounds;
         this.Style = style;
         this.Components = components;
         this.Volumes = volumes;
-        this.StructureBytes = structureBytes;
     }
 
     /// <summary>Gets the tile's area on the reference grid.</summary>
@@ -38,9 +36,12 @@ internal sealed class Tile
     /// <summary>Gets the progression volumes that order the tile's packets.</summary>
     public IReadOnlyList<ProgressionVolume> Volumes { get; }
 
-    /// <summary>Gets the bytes that building the tile charged to the memory budget.</summary>
-    public long StructureBytes { get; }
-
+    /// <summary>Builds a tile.</summary>
+    /// <remarks>
+    /// The structure is charged to the budget and the charge is never released, tile after tile. A hostile
+    /// codestream can declare thousands of tiles and of components in a few kilobytes, and building each tile's
+    /// structure costs time in proportion to what it charges. The budget therefore bounds that time too.
+    /// </remarks>
     public static Tile Build(CodestreamLayout layout, int tileIndex, int discardLevels, MemoryBudget budget)
     {
         ImageSize size = layout.Size;
@@ -49,20 +50,19 @@ internal sealed class Tile
         GridRectangle bounds = size.TileBounds(tileIndex);
         TileCodingStyle style = own.Style ?? main.Style;
 
-        long charged = (long)size.Components.Length * ResolutionBytes;
-        budget.Charge(charged);
+        budget.Charge((long)size.Components.Length * ResolutionBytes);
         TileComponent[] components = new TileComponent[size.Components.Length];
         int maxResolutions = 0;
         for (int c = 0; c < components.Length; c++)
         {
             TileComponentParameters parameters = TileComponentParameters.Resolve(main, own, c);
-            components[c] = BuildComponent(size.Components[c], size.ComponentBounds(bounds, c, 0), bounds, parameters, discardLevels, budget, ref charged);
+            components[c] = BuildComponent(size.Components[c], size.ComponentBounds(bounds, c, 0), bounds, parameters, discardLevels, budget);
             maxResolutions = Math.Max(maxResolutions, components[c].Resolutions.Length);
         }
 
         IReadOnlyList<ProgressionVolume> volumes = own.ProgressionChanges ?? main.ProgressionChanges
             ?? [new ProgressionVolume(style.ProgressionOrder, style.Layers, 0, maxResolutions, 0, components.Length)];
-        return new Tile(bounds, style, components, volumes, charged);
+        return new Tile(bounds, style, components, volumes);
     }
 
     private static TileComponent BuildComponent(
@@ -71,8 +71,7 @@ internal sealed class Tile
         GridRectangle tileBounds,
         TileComponentParameters parameters,
         int discardLevels,
-        MemoryBudget budget,
-        ref long charged)
+        MemoryBudget budget)
     {
         ComponentCodingStyle coding = parameters.Coding;
         int levels = coding.DecompositionLevels;
@@ -81,9 +80,7 @@ internal sealed class Tile
             throw new InvalidImageContentException($"Cannot discard {discardLevels} resolution levels. A JPEG 2000 tile-component has {levels} decomposition levels.");
         }
 
-        long resolutionBytes = (long)(levels + 1) * ResolutionBytes;
-        budget.Charge(resolutionBytes);
-        charged += resolutionBytes;
+        budget.Charge((long)(levels + 1) * ResolutionBytes);
 
         Resolution[] resolutions = new Resolution[levels + 1];
         for (int r = 0; r <= levels; r++)
@@ -92,7 +89,7 @@ internal sealed class Tile
             Subband[] bands = r == 0
                 ? [BuildBand(SubbandOrientation.LL, resolutionBounds, r, size, parameters, 0, 0)]
                 : BuildDetailBands(bounds, levels - r + 1, r, size, parameters, resolutions[r - 1].Bounds);
-            Precinct[] precincts = BuildPrecincts(resolutionBounds, bands, r, size, coding, tileBounds, budget, ref charged);
+            Precinct[] precincts = BuildPrecincts(resolutionBounds, bands, r, size, coding, tileBounds, budget);
             resolutions[r] = new Resolution(resolutionBounds, bands, precincts);
         }
 
@@ -156,8 +153,7 @@ internal sealed class Tile
         ComponentSize size,
         ComponentCodingStyle coding,
         GridRectangle tileBounds,
-        MemoryBudget budget,
-        ref long charged)
+        MemoryBudget budget)
     {
         if (resolutionBounds.IsEmpty)
         {
@@ -182,13 +178,8 @@ internal sealed class Tile
             blocks += CountCells(band.Bounds, blockWidthExponent, blockHeightExponent);
         }
 
-        long bytes = (precinctsWide * precinctsHigh * PrecinctBytes) + (blocks * CodeBlockBytes);
-        budget.Charge(bytes);
-        charged += bytes;
-        if (precinctsWide * precinctsHigh > int.MaxValue / 2)
-        {
-            throw new InvalidMemoryOperationException("A JPEG 2000 resolution level declares more precincts than can be held.");
-        }
+        budget.ChargeArray(precinctsWide * precinctsHigh, PrecinctBytes);
+        budget.Charge(blocks * CodeBlockBytes);
 
         // T.800 B.12.1.3: a precinct column starts where the reference grid column is a multiple of this step.
         int levelsBelowFull = coding.DecompositionLevels - resolution;

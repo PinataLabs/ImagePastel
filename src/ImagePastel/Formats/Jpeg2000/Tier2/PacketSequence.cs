@@ -183,32 +183,26 @@ internal sealed class PacketSequence
             count += runs[i].PrecinctCount;
         }
 
-        this.budget.Charge(count * PositionBytes);
-        try
+        // The tile releases the charge with the rest of its buffers.
+        this.budget.ChargeArray(count, PositionBytes);
+        List<PrecinctPosition> positions = new((int)count);
+        for (int i = start; i < end; i++)
         {
-            List<PrecinctPosition> positions = new((int)count);
-            for (int i = start; i < end; i++)
+            ResolutionRun run = runs[i];
+            Precinct[] precincts = this.tile.Components[run.Component].Resolutions[run.Resolution].Precincts;
+            for (int p = 0; p < precincts.Length; p++)
             {
-                ResolutionRun run = runs[i];
-                Precinct[] precincts = this.tile.Components[run.Component].Resolutions[run.Resolution].Precincts;
-                for (int p = 0; p < precincts.Length; p++)
-                {
-                    positions.Add(new PrecinctPosition(precincts[p].ReferenceY, precincts[p].ReferenceX, run, p));
-                }
-            }
-
-            positions.Sort();
-            foreach (PrecinctPosition position in positions)
-            {
-                for (int layer = position.Run.FirstLayer; layer < layerEnd; layer++)
-                {
-                    yield return new PacketAddress(position.Run.Component, position.Run.Resolution, position.Precinct, layer);
-                }
+                positions.Add(new PrecinctPosition(precincts[p].ReferenceY, precincts[p].ReferenceX, run, p));
             }
         }
-        finally
+
+        positions.Sort();
+        foreach (PrecinctPosition position in positions)
         {
-            this.budget.Release(count * PositionBytes);
+            for (int layer = position.Run.FirstLayer; layer < layerEnd; layer++)
+            {
+                yield return new PacketAddress(position.Run.Component, position.Run.Resolution, position.Precinct, layer);
+            }
         }
     }
 
