@@ -1,0 +1,106 @@
+// Copyright (c) PinataLabs.
+// Licensed under the Apache License, Version 2.0.
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace PinataLabs.ImagePastel.Tests.TestUtilities;
+
+internal static class TestDataDownloads
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+
+    private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> InFlightDownloads = new(StringComparer.OrdinalIgnoreCase);
+
+    public static async Task<string> GetOrDownloadAsync(string path, string url, string sha256, string requiredVariable, CancellationToken cancellationToken)
+    {
+        if (File.Exists(path))
+        {
+            return path;
+        }
+
+        if (Environment.GetEnvironmentVariable(requiredVariable) != "1")
+        {
+            Assert.Skip($"Test data is not cached ({Path.GetFileName(path)}). Set {requiredVariable}=1 to download it.");
+        }
+
+        return await DownloadAsync(path, sha256, url, (file, token) => FetchAsync(url, file, token), cancellationToken);
+    }
+
+    internal static async Task<string> DownloadAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, CancellationToken waitCancellationToken)
+    {
+        Lazy<Task<string>> download = InFlightDownloads.GetOrAdd(path, _ => new Lazy<Task<string>>(() => DownloadOnceAsync(path, sha256, source, fetch)));
+        try
+        {
+            return await download.Value.WaitAsync(waitCancellationToken);
+        }
+        finally
+        {
+            if (download.Value.IsCompleted)
+            {
+                InFlightDownloads.TryRemove(new KeyValuePair<string, Lazy<Task<string>>>(path, download));
+            }
+        }
+    }
+
+    public static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
+    {
+        await using FileStream stream = File.OpenRead(path);
+        byte[] hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static async Task<string> DownloadOnceAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (FileStream file = File.Create(temp))
+            {
+                await fetch(file, CancellationToken.None);
+            }
+
+            string actual = await ComputeSha256Async(temp, CancellationToken.None);
+            if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException($"Downloaded {source} has sha256 {actual}, expected {sha256}.");
+            }
+
+            MoveUnlessAlreadyCached(temp, path);
+            return path;
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                File.Delete(temp);
+            }
+        }
+    }
+
+    private static void MoveUnlessAlreadyCached(string temp, string path)
+    {
+        try
+        {
+            File.Move(temp, path, overwrite: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && File.Exists(path))
+        {
+        }
+    }
+
+    private static async Task FetchAsync(string url, Stream file, CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await response.Content.CopyToAsync(file, cancellationToken);
+    }
+}

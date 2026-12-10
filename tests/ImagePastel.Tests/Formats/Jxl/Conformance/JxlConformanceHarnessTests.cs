@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ReferenceCodecs;
 using Xunit;
 
@@ -48,7 +49,7 @@ public class JxlConformanceHarnessTests
         string path = await JxlConformanceData.GetInputPathAsync(JxlConformanceVector.Load(id), CancellationToken);
 
         // Hash the cached bytes too, not only the download, in case the cache was altered.
-        Assert.Equal(JxlConformanceVector.Source.FetchedInputs[id], await JxlConformanceData.ComputeSha256Async(path, CancellationToken));
+        Assert.Equal(JxlConformanceVector.Source.FetchedInputs[id], await TestDataDownloads.ComputeSha256Async(path, CancellationToken));
     }
 
     [Fact]

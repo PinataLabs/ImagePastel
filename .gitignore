@@ -222,6 +222,7 @@ artifacts/
 **/Images/ActualOutput
 **/Images/External/Jxl/.cache
 **/Images/External/Jpeg2000/.cache
+**/Images/External/Cr2/.cache
 **/Images/ReferenceOutput
 **/Images/Input/MemoryStress
 .DS_Store
@@ -232,3 +233,6 @@ lfs/**
 
 # Claude Code local state
 .claude/
+
+# Python
+__pycache__/

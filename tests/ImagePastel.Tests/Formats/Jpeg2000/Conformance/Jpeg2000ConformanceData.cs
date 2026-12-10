@@ -4,11 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using PinataLabs.ImagePastel.Tests.Formats.Jxl.Conformance;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Jpeg2000.Conformance;
@@ -26,8 +25,6 @@ internal static class Jpeg2000ConformanceData
     public const string RequiredVariable = "JPEG2000_CONFORMANCE";
 
     private const string Copyright = "input/conformance/COPYRIGHT";
-
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
 
     private static readonly Lazy<Source> Pinned = new(Load);
 
@@ -71,14 +68,7 @@ internal static class Jpeg2000ConformanceData
         }
 
         string url = source.FileUrl.Replace("{commit}", source.Commit).Replace("{path}", path);
-        return await JxlConformanceData.DownloadAsync(cached, sha256, url, (file, token) => FetchAsync(url, file, token), cancellationToken);
-    }
-
-    private static async Task FetchAsync(string url, Stream file, CancellationToken cancellationToken)
-    {
-        using HttpResponseMessage response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        await response.Content.CopyToAsync(file, cancellationToken);
+        return await TestDataDownloads.GetOrDownloadAsync(cached, url, sha256, RequiredVariable, cancellationToken);
     }
 
     private static Source Load()

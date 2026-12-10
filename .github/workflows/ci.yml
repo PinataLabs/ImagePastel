@@ -280,6 +280,69 @@ jobs:
           JXL_CONFORMANCE: '1'
         run: dotnet test tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release --no-build -f net11.0 --filter "Format=Jxl"
 
+  cr2-corpus:
+    name: CR2 corpus
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure Git
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # MinVer computes the version from tags.
+          fetch-depth: 0
+
+      - name: Create LFS file list
+        run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
+
+      - name: Restore LFS cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs
+          key: ${{ runner.os }}-lfs-${{ hashFiles('.lfs-assets-id') }}-v1
+          restore-keys: ${{ runner.os }}-lfs-
+
+      - name: Pull LFS CR2 samples
+        run: git lfs pull --include "tests/Images/Input/Cr2/**"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore NuGet cache
+        id: nuget-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('Directory.Packages.props', 'nuget.config', 'global.json') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: Restore CR2 sample cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tests/Images/External/Cr2/.cache
+          key: cr2-corpus-${{ hashFiles('tests/Images/Input/Cr2/source.json') }}
+
+      - name: Build
+        run: dotnet build tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release -f net11.0
+
+      - name: Save NuGet cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ steps.nuget-cache.outputs.cache-primary-key }}
+
+      - name: Test
+        env:
+          CR2_CORPUS: '1'
+        run: dotnet test tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release --no-build -f net11.0 --filter "Format=Cr2"
+
   # Runs the JPEG 2000 decoder against the T.803 conformance set from openjpeg-data. The files are not committed:
   # their licence allows use for conformance testing only. The other legs skip these tests.
   # See tests/Images/Input/Jpeg2000/Conformance/README.md.
