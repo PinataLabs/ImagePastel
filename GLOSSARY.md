@@ -123,3 +123,25 @@ _Avoid_: sensor RGB, native RGB
 **Lossless JPEG**:
 The lossless process of the original JPEG standard (ITU T.81, process 14, frame marker SOF3). Each sample is predicted from its decoded neighbours and only the difference is coded. Camera raw files such as CR2 and DNG store their raw mosaic this way.
 _Avoid_: JPEG-LS (a different standard), lossless mode
+
+### JPEG 2000
+
+**Codestream**:
+The JPEG 2000 compressed image itself, from the SOC marker (`FF 4F`) to EOC. A JP2 or JPX file wraps one or more codestreams in boxes, and a PDF stream may hold either a bare codestream or a whole JP2 file.
+_Avoid_: J2K file (for the bytes), bitstream
+
+**Raw components**:
+What the raw JPEG 2000 decoder returns: each component's samples after the inverse wavelet and component transforms, before any palette, channel definition or colour conversion. A PDF renderer applies its own colour space to them.
+_Avoid_: raw image, planes, channels (a JP2 channel can be a palette column, not a component)
+
+**Code-block**:
+The rectangle of one sub-band's wavelet coefficients that tier-1 codes on its own, in bit-planes with the MQ arithmetic coder. Packets carry each code-block's coding passes, layer by layer.
+_Avoid_: block, tile (a tile is a region of the whole image)
+
+**Precinct**:
+A rectangle of one resolution level, the same in each of its sub-bands, whose code-blocks travel together in one packet per layer. Precincts let a decoder find a region's data without decoding the rest.
+_Avoid_: partition, region
+
+**Discard levels**:
+How many of the highest resolution levels the decoder skips. Each one halves the decoded width and height, rounding up, so a large image drawn small never decodes at full size.
+_Avoid_: reduce factor, reduction (OpenJPEG's names), downscale
