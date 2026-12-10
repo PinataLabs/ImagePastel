@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using Xunit;
 
@@ -12,6 +13,8 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Jpeg2000;
 [Trait("Format", "Jpeg2000")]
 public class Jpeg2000PacketHeaderCostTests
 {
+    private const int MaxLayers = 65535;
+
     [Fact]
     public void Decode_PacketsThatIncludeNoBlockOfAHugePrecinct_CostTimeInProportionToTheirBytes()
     {
@@ -44,6 +47,38 @@ public class Jpeg2000PacketHeaderCostTests
 
         // Reading each packet across all the precinct's code-blocks took a debug build about 0.2 s per packet.
         Assert.True(elapsed < TimeSpan.FromSeconds(5), $"The decode took {elapsed}.");
+    }
+
+    [Fact]
+    public void Decode_TokenCancelledWhilePacketsAreRead_ThrowsBeforeTheLastPacket()
+    {
+        // 64 components of one sample and 65535 layers give 4 million packets. Each is the empty packet 0x00,
+        // and the last one signals more coding passes than a code-block has. A decode that reads every packet
+        // therefore throws InvalidImageContentException, and one that sees the cancellation first does not.
+        const int Components = 64;
+        const int Packets = (Components * MaxLayers) - 1;
+        byte[] packets = new byte[Packets + 4];
+        new byte[] { 0xFF, 0x7F, 0x7F, 0x00 }.CopyTo(packets, Packets);
+        byte[] codestream =
+        [
+            .. Jpeg2000CodestreamBuilder.StartAndSize(1, 1, Components, 1, 1),
+            .. CodingStyle(codeBlockExponent: 6),
+            .. Quantization(),
+            .. TilePart(packets),
+        ];
+
+        Assert.Throws<InvalidImageContentException>(() => Jpeg2000RawDecoder.DecodeCodestream(codestream, cancellationToken: TestContext.Current.CancellationToken));
+
+        // A thread of its own cancels, because a timer's callback waits for a free thread pool thread.
+        using CancellationTokenSource cancellation = new();
+        Thread canceller = new(() =>
+        {
+            Thread.Sleep(1);
+            cancellation.Cancel();
+        });
+        canceller.Start();
+        Assert.Throws<OperationCanceledException>(() => Jpeg2000RawDecoder.DecodeCodestream(codestream, cancellationToken: cancellation.Token));
+        canceller.Join();
     }
 
     /// <summary>Builds a COD segment: L-R-C-P, 65535 layers, no decomposition, square code-blocks, the 5-3 filter and one precinct.</summary>
