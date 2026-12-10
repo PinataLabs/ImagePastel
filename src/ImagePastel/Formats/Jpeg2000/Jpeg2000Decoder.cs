@@ -143,6 +143,10 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
             colorMetadata = file.ColorMetadata;
             codestream = codestream.Slice(file.CodestreamOffset, file.CodestreamLength);
         }
+        else
+        {
+            CheckIsCodestream(data);
+        }
 
         Jpeg2000CodestreamInfo info = Jpeg2000CodestreamDecoder.Identify(codestream);
         Jpeg2000ColorLayout layout = Jpeg2000ColorLayout.Create(colorMetadata, info.ComponentCount);
@@ -171,6 +175,11 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         };
 
         bool isJp2 = data.AsSpan().StartsWith(Jpeg2000Constants.FileSignature);
+        if (!isJp2)
+        {
+            CheckIsCodestream(data);
+        }
+
         Jpeg2000RawImage image = isJp2
             ? Jpeg2000RawDecoder.DecodeJp2(data, options, cancellationToken)
             : Jpeg2000RawDecoder.DecodeCodestream(data, options, cancellationToken);
@@ -261,6 +270,14 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
             vectors[x] = gray
                 ? new Vector4(p[0] * scale, p[0] * scale, p[0] * scale, a)
                 : new Vector4(p[0] * scale, p[1] * scale, p[2] * scale, a);
+        }
+    }
+
+    private static void CheckIsCodestream(byte[] data)
+    {
+        if (data.Length < 2 || data[0] != 0xFF || data[1] != 0x4F)
+        {
+            throw new InvalidImageContentException("The data is neither a JP2 file nor a JPEG 2000 codestream.");
         }
     }
 
