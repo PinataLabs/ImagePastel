@@ -32,6 +32,11 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000;
 /// The output has an alpha channel when the file defines an opacity channel, or has one channel more than
 /// its colour space needs. Premultiplied opacity is divided out of the colour. Channels beyond that are dropped.
 /// </para>
+/// <para>
+/// The decoder does not go through <c>ImageDecoderUtilities</c>, which wraps <see cref="InvalidMemoryOperationException"/>
+/// in <see cref="InvalidImageContentException"/>. A <see cref="MaxSamples"/> or <see cref="MaxMemoryBytes"/> error
+/// therefore reaches the caller as <see cref="InvalidMemoryOperationException"/>.
+/// </para>
 /// </remarks>
 public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorProfileDecoderOptions
 {
@@ -219,18 +224,28 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         format.EmbeddedIccProfile = profile.DeepClone();
         if (layout.Kind == Jpeg2000ColorKind.Cmyk)
         {
-            if (DecoderColorProfileConversion.TryCreateCmykTransform(this, profile, out cmykTransform))
-            {
-                metadata.IccProfile = DecoderColorProfileConversion.GetConvertedProfile(this);
-            }
-        }
-        else if (layout.Kind is Jpeg2000ColorKind.Gray or Jpeg2000ColorKind.Rgb
-            && DecoderColorProfileConversion.CanBePixelProfile(profile, layout.IsGray))
-        {
-            metadata.IccProfile = profile.DeepClone();
+            DecoderColorProfileConversion.TryCreateCmykTransform(this, profile, out cmykTransform);
         }
 
+        metadata.IccProfile = this.GetPixelProfile(layout, profile, cmykTransform);
         return metadata;
+    }
+
+    /// <summary>
+    /// Gets the profile that describes the decoded pixels: the embedded one when it matches the colour space,
+    /// the conversion target when a CMYK transform will convert the pixels, and otherwise <see langword="null"/>.
+    /// </summary>
+    private IccProfile GetPixelProfile(Jpeg2000ColorLayout layout, IccProfile embedded, IccColorTransform cmykTransform)
+    {
+        if (cmykTransform is not null)
+        {
+            return DecoderColorProfileConversion.GetConvertedProfile(this);
+        }
+
+        return layout.Kind is Jpeg2000ColorKind.Gray or Jpeg2000ColorKind.Rgb
+            && DecoderColorProfileConversion.CanBePixelProfile(embedded, layout.IsGray)
+            ? embedded.DeepClone()
+            : null;
     }
 
     internal static Image<TPixel> CreateImage<TPixel>(Configuration configuration, Jpeg2000ColorConverter converter, ImageMetadata metadata, CancellationToken cancellationToken)
