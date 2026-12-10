@@ -156,7 +156,13 @@ internal sealed class Jpeg2000ColorLayout
             switch (specification.Method)
             {
                 case Jpeg2000ColorMethod.Enumerated:
-                    return (EnumeratedKind(specification.EnumeratedColorSpace), null);
+                    Jpeg2000ColorKind kind = EnumeratedKind(specification.EnumeratedColorSpace);
+                    if (kind != Jpeg2000ColorKind.Unknown)
+                    {
+                        return (kind, null);
+                    }
+
+                    break;
                 case Jpeg2000ColorMethod.RestrictedIcc:
                 case Jpeg2000ColorMethod.AnyIcc:
                     IccProfile profile = new(specification.Data.ToArray());
