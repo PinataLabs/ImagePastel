@@ -22,7 +22,7 @@ internal sealed class CodeBlockDecoder
     private const byte Negative = 2;
     private const byte Refined = 4;
 
-    private const byte Visited = 8;
+    private const byte CodedBySignificancePass = 8;
 
     private const int FirstSignContext = 9;
     private const int FirstRefinementContext = 14;
@@ -252,12 +252,12 @@ internal sealed class CodeBlockDecoder
 
                     if ((raw ? this.ReadRawBit() : this.arithmetic.Decode(context)) == 0)
                     {
-                        this.flags[flag] |= Visited;
+                        this.flags[flag] |= CodedBySignificancePass;
                         continue;
                     }
 
                     bool negative = raw ? this.ReadRawBit() != 0 : this.DecodeSign(flag, seesRowBelow);
-                    this.MakeSignificant(x, y, flag, bitPlane, negative, Visited);
+                    this.MakeSignificant(x, y, flag, bitPlane, negative, CodedBySignificancePass);
                 }
             }
         }
@@ -275,7 +275,7 @@ internal sealed class CodeBlockDecoder
                 {
                     int flag = this.FlagIndex(x, y);
                     byte state = this.flags[flag];
-                    if ((state & (Significant | Visited)) != Significant)
+                    if ((state & (Significant | CodedBySignificancePass)) != Significant)
                     {
                         continue;
                     }
@@ -326,9 +326,9 @@ internal sealed class CodeBlockDecoder
                 {
                     int flag = this.FlagIndex(x, y);
                     byte state = this.flags[flag];
-                    if ((state & (Significant | Visited)) != 0)
+                    if ((state & (Significant | CodedBySignificancePass)) != 0)
                     {
-                        this.flags[flag] = (byte)(state & ~Visited);
+                        this.flags[flag] = (byte)(state & ~CodedBySignificancePass);
                         continue;
                     }
 
@@ -357,7 +357,7 @@ internal sealed class CodeBlockDecoder
         for (int y = stripe; y < stripe + 4; y++)
         {
             int flag = this.FlagIndex(x, y);
-            if ((this.flags[flag] & (Significant | Visited)) != 0 || this.ZeroContext(flag, this.SeesRowBelow(y)) != 0)
+            if ((this.flags[flag] & (Significant | CodedBySignificancePass)) != 0 || this.ZeroContext(flag, this.SeesRowBelow(y)) != 0)
             {
                 return false;
             }
