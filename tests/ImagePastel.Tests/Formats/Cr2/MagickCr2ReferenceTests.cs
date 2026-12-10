@@ -1,8 +1,9 @@
 // Copyright (c) PinataLabs.
 // Licensed under the Apache License, Version 2.0.
 
-using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
@@ -10,17 +11,18 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 [Trait("Format", "Cr2")]
 public class MagickCr2ReferenceTests
 {
-    private static string FirstSample()
-    {
-        string sample = Cr2Samples.Find().FirstOrDefault();
-        Assert.SkipWhen(sample is null, $"No CR2 sample in {Cr2Samples.CommittedDirectory} or ${Cr2Samples.DirectoryVariable}.");
-        return sample;
-    }
+    private const string BayerSampleId = "eos-40d";
+
+    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+
+    public static TheoryData<string> AllIds => Cr2Corpus.Ids();
+
+    private static Task<string> BayerSampleAsync() => Cr2Corpus.GetFileAsync(Cr2Corpus.Get(BayerSampleId), CancellationToken);
 
     [Fact]
-    public void DecodePinned_ComparedWithItselfScoresDeltaEZero()
+    public async Task DecodePinned_ComparedWithItselfScoresDeltaEZero()
     {
-        string sample = FirstSample();
+        string sample = await BayerSampleAsync();
         RgbRaster first = MagickCr2Reference.DecodePinned(sample);
         RgbRaster second = MagickCr2Reference.DecodePinned(sample);
 
@@ -31,9 +33,9 @@ public class MagickCr2ReferenceTests
     }
 
     [Fact]
-    public void Decode_AutoBrighteningChangesTheOutput()
+    public async Task Decode_AutoBrighteningChangesTheOutput()
     {
-        string sample = FirstSample();
+        string sample = await BayerSampleAsync();
         RgbRaster pinned = MagickCr2Reference.Decode(sample, Cr2Development.Pinned);
         RgbRaster brightened = MagickCr2Reference.Decode(sample, Cr2Development.Pinned with { AutoBrighten = true });
 
@@ -42,9 +44,9 @@ public class MagickCr2ReferenceTests
     }
 
     [Fact]
-    public void Decode_CameraWhiteBalanceAndOutputColorChangeTheOutput()
+    public async Task Decode_CameraWhiteBalanceAndOutputColorChangeTheOutput()
     {
-        string sample = FirstSample();
+        string sample = await BayerSampleAsync();
         RgbRaster pinned = MagickCr2Reference.Decode(sample, Cr2Development.Pinned);
         foreach (Cr2Development changed in new[] { Cr2Development.Pinned with { CameraWhiteBalance = false }, Cr2Development.Pinned with { OutputColor = 0 } })
         {
@@ -52,10 +54,12 @@ public class MagickCr2ReferenceTests
         }
     }
 
-    [Fact]
-    public void Decode_ReturnsAThreeChannelSixteenBitImage()
+    [Theory]
+    [MemberData(nameof(AllIds))]
+    public async Task Decode_ReturnsAThreeChannelSixteenBitImage(string id)
     {
-        RgbRaster raster = MagickCr2Reference.DecodePinned(FirstSample());
+        string path = await Cr2Corpus.GetFileAsync(Cr2Corpus.Get(id), CancellationToken);
+        RgbRaster raster = MagickCr2Reference.DecodePinned(path);
         Assert.True(raster.Width > 0 && raster.Height > 0);
         Assert.Equal(raster.Width * raster.Height * 3, raster.Samples.Length);
         Assert.True(raster.Samples.Max() > 255, "Samples are 16-bit, not 8-bit.");
