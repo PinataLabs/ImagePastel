@@ -8,10 +8,7 @@ using PinataLabs.ImagePastel.ColorSpaces.Conversion;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
-/// <summary>
-/// Mean and 95th-percentile CIEDE2000 between two sRGB images, taken after both are box-downscaled so that
-/// single-pixel demosaic differences do not count. The defaults are the limits from issue #391.
-/// </summary>
+/// <summary>The defaults are the limits from issue #391.</summary>
 internal readonly record struct DeltaEResult(double Mean, double P95, double Max)
 {
     public const double DefaultMaxMean = 4;
@@ -39,8 +36,8 @@ internal readonly record struct DeltaEResult(double Mean, double P95, double Max
             throw new ArgumentException($"Size {actual.Width}x{actual.Height} differs from the expected {expected.Width}x{expected.Height}.");
         }
 
-        RgbRaster a = expected.BoxDownscale(downscale);
-        RgbRaster b = actual.BoxDownscale(downscale);
+        RgbRaster a = expected.BoxDownscaleWholeBlocks(downscale);
+        RgbRaster b = actual.BoxDownscaleWholeBlocks(downscale);
         double[] deltas = new double[a.Width * a.Height];
         for (int y = 0; y < a.Height; y++)
         {

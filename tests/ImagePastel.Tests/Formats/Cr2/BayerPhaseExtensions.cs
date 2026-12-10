@@ -9,7 +9,6 @@ internal static class BayerPhaseExtensions
     private const RgbChannel G = RgbChannel.Green;
     private const RgbChannel B = RgbChannel.Blue;
 
-    // Indexed by BayerPhase, then (row & 1) * 2 + (column & 1).
     private static readonly RgbChannel[][] Blocks =
     [
         [R, G, G, B],

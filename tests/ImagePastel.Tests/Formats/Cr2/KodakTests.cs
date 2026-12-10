@@ -55,8 +55,8 @@ public class KodakTests
         double rggb = PsnrResult.Compare(reference, BayerMosaic.FromRgb(reference, BayerPhase.Rggb).DemosaicBilinear()).Overall;
         double actual = PsnrResult.Compare(reference, BayerMosaic.FromRgb(reference, phase).DemosaicBilinear()).Overall;
 
-        // The scene is not symmetric, so phases differ a little, but a wrong phase table would differ by many dB.
-        Assert.InRange(actual, rggb - 1.5, rggb + 1.5);
+        const double phaseToleranceDb = 1.5;
+        Assert.InRange(actual, rggb - phaseToleranceDb, rggb + phaseToleranceDb);
     }
 
     [Fact]

@@ -7,9 +7,8 @@ using System.Text.Json;
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
 /// <summary>
-/// The expected values of one sample, as <c>build/cr2-corpus.py</c> wrote them to
-/// <c>tests/Images/Input/Cr2/Expected/&lt;id&gt;.json</c>. The mosaic is null for sRAW and mRAW files, which
-/// <c>unprocessed_raw</c> refuses; <c>MosaicSkippedReason</c> then holds its message.
+/// The mosaic is null for sRAW and mRAW files, which <c>unprocessed_raw</c> refuses;
+/// <c>MosaicSkippedReason</c> then holds its message.
 /// </summary>
 internal sealed record Cr2Expected(
     string Id,
@@ -27,7 +26,7 @@ internal sealed record Cr2Spot(int X, int Y, int Value);
 
 /// <summary>
 /// The whole-sensor Bayer mosaic that LibRaw's <c>unprocessed_raw</c> writes: black not subtracted, not
-/// cropped. <c>Sha256</c> covers the samples as little-endian 16-bit values in row-major order.
+/// cropped.
 /// </summary>
 internal sealed record Cr2Mosaic(
     int Width,

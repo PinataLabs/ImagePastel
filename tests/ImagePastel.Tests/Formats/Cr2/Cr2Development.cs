@@ -3,9 +3,7 @@
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
-/// <summary>How Magick.NET develops a CR2. The names follow the <c>dng:</c> defines it reads.</summary>
-internal sealed record Cr2Development(bool AutoBrighten, bool CameraWhiteBalance, int OutputColor)
+internal sealed record Cr2Development(bool AutoBrighten, bool CameraWhiteBalance, LibRawOutputColor OutputColor)
 {
-    /// <summary>No auto-brightening, as-shot white balance, sRGB output.</summary>
-    public static Cr2Development Pinned { get; } = new(AutoBrighten: false, CameraWhiteBalance: true, OutputColor: 1);
+    public static Cr2Development Pinned { get; } = new(AutoBrighten: false, CameraWhiteBalance: true, OutputColor: LibRawOutputColor.Srgb);
 }

@@ -5,10 +5,8 @@ using System;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
-/// <summary>A single-channel Bayer mosaic with 16-bit samples.</summary>
 internal sealed record BayerMosaic(int Width, int Height, BayerPhase Phase, ushort[] Samples)
 {
-    /// <summary>Keeps one channel of each pixel of <paramref name="source"/>, as the phase's colour filter would.</summary>
     public static BayerMosaic FromRgb(RgbRaster source, BayerPhase phase)
     {
         var samples = new ushort[source.Width * source.Height];
@@ -23,11 +21,6 @@ internal sealed record BayerMosaic(int Width, int Height, BayerPhase Phase, usho
         return new BayerMosaic(source.Width, source.Height, phase, samples);
     }
 
-    /// <summary>
-    /// Bilinear demosaic, for test baselines only. A channel missing at a pixel is the mean of the pixels
-    /// in its 3x3 neighbourhood that carry that channel, which is the textbook bilinear kernel. A sampled
-    /// channel is kept as it is, since green sites also have green diagonal neighbours.
-    /// </summary>
     public RgbRaster DemosaicBilinear()
     {
         var output = new RgbRaster(this.Width, this.Height, new ushort[this.Width * this.Height * 3]);

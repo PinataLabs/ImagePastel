@@ -48,7 +48,7 @@ public class MagickCr2ReferenceTests
     {
         string sample = await BayerSampleAsync();
         RgbRaster pinned = MagickCr2Reference.Decode(sample, Cr2Development.Pinned);
-        foreach (Cr2Development changed in new[] { Cr2Development.Pinned with { CameraWhiteBalance = false }, Cr2Development.Pinned with { OutputColor = 0 } })
+        foreach (Cr2Development changed in new[] { Cr2Development.Pinned with { CameraWhiteBalance = false }, Cr2Development.Pinned with { OutputColor = LibRawOutputColor.Raw } })
         {
             Assert.False(DeltaEResult.Compare(pinned, MagickCr2Reference.Decode(sample, changed)).IsWithin(maxMean: 0.5, maxP95: 0.5), changed.ToString());
         }

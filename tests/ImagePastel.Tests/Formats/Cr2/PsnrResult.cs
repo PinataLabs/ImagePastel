@@ -7,7 +7,6 @@ using System.Linq;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
-/// <summary>Peak signal-to-noise ratio in decibels, per channel and over all samples.</summary>
 internal readonly record struct PsnrResult(double Red, double Green, double Blue, double Overall)
 {
     public static PsnrResult Mean(IReadOnlyCollection<PsnrResult> results)

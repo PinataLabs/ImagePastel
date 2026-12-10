@@ -90,7 +90,7 @@ public class DeltaEAndPsnrTests
     }
 
     [Fact]
-    public void BoxDownscale_AveragesBlocksAndDropsTheRemainder()
+    public void BoxDownscaleWholeBlocks_AveragesBlocksAndDropsTheRemainder()
     {
         var raster = new RgbRaster(5, 4, new ushort[5 * 4 * 3]);
         for (int y = 0; y < 4; y++)
@@ -101,7 +101,7 @@ public class DeltaEAndPsnrTests
             }
         }
 
-        RgbRaster small = raster.BoxDownscale(2);
+        RgbRaster small = raster.BoxDownscaleWholeBlocks(2);
         Assert.Equal((2, 2), (small.Width, small.Height));
         Assert.Equal(5, small[0, 0, RgbChannel.Red]);
         Assert.Equal(105, small[1, 1, RgbChannel.Red]);
@@ -119,7 +119,6 @@ public class DeltaEAndPsnrTests
             offset.Samples[i] = (ushort)Math.Min(ushort.MaxValue, offset.Samples[i] + 257);
         }
 
-        // Some samples may clip, so use the exact error rather than assuming 257 everywhere.
         double sum = 0;
         for (int i = 0; i < offset.Samples.Length; i++)
         {

@@ -24,6 +24,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+from collections import namedtuple
 from pathlib import Path
 
 LIBRAW_VERSION = "0.22.3"
@@ -40,7 +41,6 @@ ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "Images" / "Input" / "Cr2"
 CACHE = ROOT / "tests" / "Images" / "External" / "Cr2" / ".cache"
 
-# Exiftool keys that describe the file on this machine, not the file's content.
 VOLATILE_EXIF_GROUPS = ("System:", "ExifTool:")
 
 
@@ -121,8 +121,6 @@ def ensure_tools(tools_dir):
     return exiftool, unprocessed_raw
 
 
-# Header dump. A minimal TIFF and JPEG frame-header reader, used to check the facts source.json records.
-
 def read_header(path):
     data = path.read_bytes()
     if data[:2] != b"II" or struct.unpack_from("<H", data, 2)[0] != 42 or data[8:10] != b"CR":
@@ -194,14 +192,14 @@ def header_facts(path):
     }
 
 
-# Reference tools.
-
 def run(command, **kwargs):
     return subprocess.run([str(part) for part in command], capture_output=True, check=True, **kwargs)
 
 
+RawMosaic = namedtuple("RawMosaic", "width height samples values")
+
+
 def raw_mosaic(unprocessed_raw, path, work):
-    """Returns the Bayer mosaic as little-endian bytes plus the sizes and margins the tool prints, or None."""
     copy = work / "input.cr2"
     shutil.copy(path, copy)
     result = subprocess.run([str(unprocessed_raw), str(copy)], capture_output=True, text=True, cwd=work)
@@ -240,7 +238,7 @@ def raw_mosaic(unprocessed_raw, path, work):
         samples.byteswap()
     pgm.unlink()
     copy.unlink()
-    return (width, height, samples, values), output
+    return RawMosaic(width, height, samples, values), output
 
 
 def spot_positions(width, height, active):
@@ -262,7 +260,7 @@ def spot_positions(width, height, active):
 def mosaic_record(result):
     if result is None:
         return None
-    width, height, samples, values = result
+    width, height, samples, values = result.width, result.height, result.samples, result.values
     little = array.array("H", samples)
     if sys.byteorder == "big":
         little.byteswap()

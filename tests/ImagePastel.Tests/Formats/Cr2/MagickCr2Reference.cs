@@ -8,8 +8,7 @@ using ImageMagick;
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
 /// <summary>
-/// Decodes a CR2 in process through Magick.NET into a developed 16-bit sRGB image, for cross-checks with a
-/// tolerance. Magick.NET ignores a <c>dng:</c> define it does not know without saying so, so
+/// Magick.NET ignores a <c>dng:</c> define it does not know without saying so, so
 /// <see cref="DecodePinned"/> first checks that the defines it relies on change the output.
 /// </summary>
 internal static class MagickCr2Reference
@@ -23,7 +22,7 @@ internal static class MagickCr2Reference
         var settings = new MagickReadSettings();
         settings.SetDefine(MagickFormat.Dng, "no-auto-bright", !development.AutoBrighten);
         settings.SetDefine(MagickFormat.Dng, "use-camera-wb", development.CameraWhiteBalance);
-        settings.SetDefine(MagickFormat.Dng, "output-color", development.OutputColor.ToString(CultureInfo.InvariantCulture));
+        settings.SetDefine(MagickFormat.Dng, "output-color", ((int)development.OutputColor).ToString(CultureInfo.InvariantCulture));
 
         using var image = new MagickImage(path, settings);
         using IUnsafePixelCollection<ushort> pixels = image.GetPixelsUnsafe();

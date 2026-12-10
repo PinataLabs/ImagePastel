@@ -6,7 +6,6 @@ using PinataLabs.ImagePastel.PixelFormats;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
-/// <summary>An interleaved RGB image with 16-bit samples. 8-bit sources are widened by 257, so 255 maps to 65535.</summary>
 internal sealed class RgbRaster
 {
     public RgbRaster(int width, int height, ushort[] samples)
@@ -59,8 +58,7 @@ internal sealed class RgbRaster
         return Image.LoadPixelData<Rgb48>(pixels, this.Width, this.Height);
     }
 
-    /// <summary>Averages each factor x factor block. Rows and columns beyond a whole block are dropped.</summary>
-    public RgbRaster BoxDownscale(int factor)
+    public RgbRaster BoxDownscaleWholeBlocks(int factor)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(factor, 1);
         int width = this.Width / factor;
