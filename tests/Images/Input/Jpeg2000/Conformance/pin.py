@@ -19,7 +19,15 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPOSITORY = "uclouvain/openjpeg-data"
 FILE_URL = "https://raw.githubusercontent.com/" + REPOSITORY + "/{commit}/{path}"
 
-WANTED = re.compile(r"^(input/conformance/[^/]+|baseline/conformance/(c[01]p[01]_\w+\.pgx|jp2_\d\.tif|COPYRIGHT))$")
+CONFORMANCE_FILES = re.compile(r"input/conformance/[^/]+")
+REFERENCE_PGX = re.compile(r"baseline/conformance/c[01]p[01]_\w+\.pgx")
+REFERENCE_TIF = re.compile(r"baseline/conformance/jp2_\d\.tif")
+COPYRIGHT = re.compile(r"baseline/conformance/COPYRIGHT")
+WANTED = (CONFORMANCE_FILES, REFERENCE_PGX, REFERENCE_TIF, COPYRIGHT)
+
+
+def is_wanted(path):
+    return any(pattern.fullmatch(path) for pattern in WANTED)
 
 
 def fetch(url):
@@ -38,7 +46,7 @@ def main():
     files = {}
     for entry in tree["tree"]:
         path = entry["path"]
-        if entry["type"] == "blob" and WANTED.match(path):
+        if entry["type"] == "blob" and is_wanted(path):
             files[path] = hashlib.sha256(fetch(FILE_URL.format(commit=commit, path=path))).hexdigest()
             print(path, files[path])
 
