@@ -18,6 +18,7 @@
   <Folder Name="/tests/">
     <File Path="tests/Directory.Build.props" />
     <Project Path="tests/ImagePastel.Benchmarks/ImagePastel.Benchmarks.csproj" />
+    <Project Path="tests/ImagePastel.Fuzz/ImagePastel.Fuzz.csproj" />
     <Project Path="tests/ImagePastel.SourceGenerators.Tests/ImagePastel.SourceGenerators.Tests.csproj" />
     <Project Path="tests/ImagePastel.Tests.ProfilingSandbox/ImagePastel.Tests.ProfilingSandbox.csproj" />
     <Project Path="tests/ImagePastel.Tests/ImagePastel.Tests.csproj" />
