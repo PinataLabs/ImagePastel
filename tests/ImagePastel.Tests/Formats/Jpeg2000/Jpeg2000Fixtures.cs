@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Jpeg2000;
@@ -70,22 +71,25 @@ internal static class Jpeg2000Fixtures
         {
             byte[] bytes = File.ReadAllBytes(path);
             int end = Array.IndexOf(bytes, (byte)'\n');
-            string[] header = Encoding.ASCII.GetString(bytes, 0, end).Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-            // "PG ML + 8 61 47": big-endian, sign, depth, width, height.
-            Assert.Equal("PG", header[0]);
-            Assert.Equal("ML", header[1]);
-            bool signed = header[2] == "-";
-            int depth = int.Parse(header[3]);
-            int width = int.Parse(header[4]);
-            int height = int.Parse(header[5]);
+            // "PG ML + 8 61 47": byte order, sign, depth, width, height. The T.803 references also write
+            // "PG ML 8 61 47" and "PG ML -4 61 47", some with CRLF; an absent sign means unsigned.
+            Match header = Regex.Match(Encoding.ASCII.GetString(bytes, 0, end), @"^PG\s*(ML|LM)\s*([+-]?)\s*(\d+)\s+(\d+)\s+(\d+)\s*$");
+            Assert.True(header.Success, $"{path} has no PGX header");
+            bool bigEndian = header.Groups[1].Value == "ML";
+            bool signed = header.Groups[2].Value == "-";
+            int depth = int.Parse(header.Groups[3].Value);
+            int width = int.Parse(header.Groups[4].Value);
+            int height = int.Parse(header.Groups[5].Value);
             int bytesPerSample = depth <= 8 ? 1 : 2;
             int[] samples = new int[width * height];
             ReadOnlySpan<byte> data = bytes.AsSpan(end + 1);
             Assert.Equal(samples.Length * bytesPerSample, data.Length);
             for (int i = 0; i < samples.Length; i++)
             {
-                int v = bytesPerSample == 1 ? data[i] : (data[2 * i] << 8) | data[(2 * i) + 1];
+                int v = bytesPerSample == 1 ? data[i]
+                    : bigEndian ? (data[2 * i] << 8) | data[(2 * i) + 1]
+                    : data[2 * i] | (data[(2 * i) + 1] << 8);
                 if (signed)
                 {
                     v = bytesPerSample == 1 ? (sbyte)v : (short)v;

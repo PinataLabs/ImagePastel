@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>ImagePastel.Fuzz</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PinataLabs.ImagePastel.Fuzz</RootNamespace>
+    <!-- SharpFuzz instruments one published build, so there is one target framework. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>false</IsTestProject>
+    <Configurations>Debug;Release;Debug-InnerLoop;Release-InnerLoop</Configurations>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SharpFuzz" />
+  </ItemGroup>
+
+</Project>

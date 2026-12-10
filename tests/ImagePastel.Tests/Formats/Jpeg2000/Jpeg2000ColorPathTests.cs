@@ -493,6 +493,22 @@ public class Jpeg2000ColorPathTests
         Assert.Null(layout.Profile);
     }
 
+    // T.803's file5.jp2 and file7.jp2: a restricted ICC profile, and the JPX code for ROMM-RGB (21) or e-sRGB (20)
+    // at a higher precedence.
+    [Theory]
+    [InlineData(20u)]
+    [InlineData(21u)]
+    public void Layout_SkipsAnEnumeratedColourSpaceItCannotUse(uint colorSpace)
+    {
+        byte[] rgb = IccProfileFactory.CreateSrgb().ToByteArray();
+        Jpeg2000ColorMetadata metadata = Metadata([new Jpeg2000ColorSpecification(Jpeg2000ColorMethod.RestrictedIcc, 0, 1, 0, rgb), Enumerated(colorSpace, 1)]);
+
+        Jpeg2000ColorLayout layout = Jpeg2000ColorLayout.Create(metadata, 3);
+
+        Assert.Equal(Jpeg2000ColorKind.Rgb, layout.Kind);
+        Assert.Equal(rgb, layout.Profile.ToByteArray());
+    }
+
     [Fact]
     public void Layout_ReadsTheColourSpaceOfAnIccProfile()
     {
