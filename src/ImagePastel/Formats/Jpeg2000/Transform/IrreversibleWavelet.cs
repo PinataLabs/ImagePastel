@@ -9,7 +9,8 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Transform;
 /// <summary>The inverse of the irreversible 9-7 wavelet transform (T.800 F.3), in single precision.</summary>
 internal static class IrreversibleWavelet
 {
-    // T.800 Table F.4.
+    // T.800 Table F.4. OpenJPEG scales the high-pass samples by 13318 / 8192 where the standard has 2 / K, which
+    // is 0.003% less. That alone is why its output differs from this decoder's, by 1 in a few samples at 8 bits.
     private const float Alpha = -1.586134342059924f;
     private const float Beta = -0.052980118572961f;
     private const float Gamma = 0.882911075530934f;

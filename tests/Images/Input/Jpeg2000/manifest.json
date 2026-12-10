@@ -1058,5 +1058,203 @@
         "gray_jp2_0.pgx"
       ]
     }
+  },
+  {
+    "name": "rgb_one_sample_tiles.j2k",
+    "options": [
+      "-d",
+      "1,1",
+      "-t",
+      "61,47",
+      "-n",
+      "3"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_one_sample_tiles_0.pgx",
+        "rgb_one_sample_tiles_1.pgx",
+        "rgb_one_sample_tiles_2.pgx"
+      ],
+      "1": [
+        "rgb_one_sample_tiles.r1_0.pgx",
+        "rgb_one_sample_tiles.r1_1.pgx",
+        "rgb_one_sample_tiles.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_97_one_sample_tiles.j2k",
+    "options": [
+      "-I",
+      "-d",
+      "1,1",
+      "-t",
+      "61,47",
+      "-n",
+      "3"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "rgb_97_one_sample_tiles_0.pgx",
+        "rgb_97_one_sample_tiles_1.pgx",
+        "rgb_97_one_sample_tiles_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "gray16_97.j2k",
+    "options": [
+      "-I"
+    ],
+    "components": 1,
+    "bitDepth": 16,
+    "signed": false,
+    "tolerance": 2,
+    "references": {
+      "0": [
+        "gray16_97_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "signed16.j2k",
+    "options": [],
+    "components": 1,
+    "bitDepth": 16,
+    "signed": true,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "signed16_0.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_97_mode_all.j2k",
+    "options": [
+      "-I",
+      "-M",
+      "63",
+      "-r",
+      "30,8,1"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 1,
+    "references": {
+      "0": [
+        "rgb_97_mode_all_0.pgx",
+        "rgb_97_mode_all_1.pgx",
+        "rgb_97_mode_all_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_subsampled_rpcl_prec.j2k",
+    "options": [
+      "-mct",
+      "0",
+      "-d",
+      "1,2",
+      "-p",
+      "RPCL",
+      "-c",
+      "[16,16],[8,8]",
+      "-n",
+      "3",
+      "-t",
+      "32,24"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_subsampled_rpcl_prec_0.pgx",
+        "rgb_subsampled_rpcl_prec_1.pgx",
+        "rgb_subsampled_rpcl_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_subsampled_rpcl_prec.r1_0.pgx",
+        "rgb_subsampled_rpcl_prec.r1_1.pgx",
+        "rgb_subsampled_rpcl_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_subsampled_pcrl_prec.j2k",
+    "options": [
+      "-mct",
+      "0",
+      "-d",
+      "1,2",
+      "-p",
+      "PCRL",
+      "-c",
+      "[16,16],[8,8]",
+      "-n",
+      "3",
+      "-t",
+      "32,24"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_subsampled_pcrl_prec_0.pgx",
+        "rgb_subsampled_pcrl_prec_1.pgx",
+        "rgb_subsampled_pcrl_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_subsampled_pcrl_prec.r1_0.pgx",
+        "rgb_subsampled_pcrl_prec.r1_1.pgx",
+        "rgb_subsampled_pcrl_prec.r1_2.pgx"
+      ]
+    }
+  },
+  {
+    "name": "rgb_subsampled_cprl_prec.j2k",
+    "options": [
+      "-mct",
+      "0",
+      "-d",
+      "1,2",
+      "-p",
+      "CPRL",
+      "-c",
+      "[16,16],[8,8]",
+      "-n",
+      "3",
+      "-t",
+      "32,24"
+    ],
+    "components": 3,
+    "bitDepth": 8,
+    "signed": false,
+    "tolerance": 0,
+    "references": {
+      "0": [
+        "rgb_subsampled_cprl_prec_0.pgx",
+        "rgb_subsampled_cprl_prec_1.pgx",
+        "rgb_subsampled_cprl_prec_2.pgx"
+      ],
+      "1": [
+        "rgb_subsampled_cprl_prec.r1_0.pgx",
+        "rgb_subsampled_cprl_prec.r1_1.pgx",
+        "rgb_subsampled_cprl_prec.r1_2.pgx"
+      ]
+    }
   }
 ]

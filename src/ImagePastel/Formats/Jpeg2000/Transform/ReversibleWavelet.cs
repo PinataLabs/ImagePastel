@@ -53,9 +53,11 @@ internal static class ReversibleWavelet
         if (length == 1)
         {
             // T.800 F.3.6: a single sample at an odd coordinate is a high-pass sample that holds twice the value.
+            // The standard gives no meaning to an odd one. OpenJPEG halves it towards zero, and its encoder
+            // writes such values for a tile one sample wide, so the decoder does the same.
             if (firstLow == 1)
             {
-                line[0] >>= 1;
+                line[0] /= 2;
             }
 
             return;
