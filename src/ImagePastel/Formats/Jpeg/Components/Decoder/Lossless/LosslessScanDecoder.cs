@@ -401,12 +401,32 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     /// <summary>
     /// One line of a scan's coding units and how to predict its samples.
     /// </summary>
-    /// <param name="UnitCount">The number of coding units on the line.</param>
-    /// <param name="FirstMcuLine">The line of the MCU that a single-component scan is filling, or 0.</param>
-    /// <param name="IntervalStart">Whether the line starts the scan or a restart interval.</param>
-    /// <param name="Predictor">The predictor of the scan, from 1 to 7.</param>
-    /// <param name="InitialPrediction">The prediction of the first sample of the scan or restart interval.</param>
-    private readonly record struct UnitLine(int UnitCount, int FirstMcuLine, bool IntervalStart, int Predictor, int InitialPrediction);
+    private readonly struct UnitLine
+    {
+        public UnitLine(int unitCount, int firstMcuLine, bool intervalStart, int predictor, int initialPrediction)
+        {
+            this.UnitCount = unitCount;
+            this.FirstMcuLine = firstMcuLine;
+            this.IntervalStart = intervalStart;
+            this.Predictor = predictor;
+            this.InitialPrediction = initialPrediction;
+        }
+
+        /// <summary>Gets the number of coding units on the line.</summary>
+        public int UnitCount { get; }
+
+        /// <summary>Gets the line of the MCU that a single-component scan is filling, or 0.</summary>
+        public int FirstMcuLine { get; }
+
+        /// <summary>Gets a value indicating whether the line starts the scan or a restart interval.</summary>
+        public bool IntervalStart { get; }
+
+        /// <summary>Gets the predictor of the scan, from 1 to 7.</summary>
+        public int Predictor { get; }
+
+        /// <summary>Gets the prediction of the first sample of the scan or restart interval.</summary>
+        public int InitialPrediction { get; }
+    }
 
     private struct ScanComponent
     {
