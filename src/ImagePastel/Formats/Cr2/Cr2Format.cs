@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace PinataLabs.ImagePastel.Formats.Cr2;
 
 /// <summary>
-/// Registers the image decoders and mime type detectors for the Canon CR2 format.
+/// The Canon CR2 camera raw format.
 /// </summary>
 internal sealed class Cr2Format : IImageFormat
 {
