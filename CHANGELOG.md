@@ -12,6 +12,8 @@
 
 - **Lossless JPEG decoding.** `Image.Load` reads lossless JPEG files (ITU T.81 process 14, frame marker SOF3). One component loads as `L8`, or `L16` above 8 bits of precision. Three components load as `Rgb24` or `Rgb48`, with no colour transform unless an Adobe or JFIF marker says YCbCr. Samples are scaled to the full range of the pixel type, and a truncated scan leaves the rest of the image black. `JpegMetadata` gains `Lossless`, `Precision` and `Predictor`. Differential and arithmetic-coded lossless files still throw `NotSupportedException`.
 
+- **Canon CR2 metadata and embedded preview (internal, not yet in the default configuration).** The CR2 reader now fills a `Cr2Metadata` (raw kind, sensor size, active area, CFA pattern, levels, bits per sample and as-shot white balance), reads the Exif and XMP profiles, and decodes the camera's embedded preview JPEG. The as-shot white balance comes from the Canon MakerNote `ColorData` of the EOS 20D, 350D, 450D, 1000D, 40D, 50D, 800D, 1D Mark III, 5D Mark III and IV, 7D Mark II and the PowerShot G12. A file with another `ColorData` version reports `WhiteBalanceSource.Fallback` instead of failing.
+
 ## v3.0.0 - 2026-12-10
 
 ### ⚠️ Breaking Changes

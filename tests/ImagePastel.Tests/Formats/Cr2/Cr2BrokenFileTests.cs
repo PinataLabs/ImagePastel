@@ -240,6 +240,19 @@ public class Cr2BrokenFileTests
         Assert.Equal(3456, info.Width);
     }
 
+    // A broken ExifIFD pointer leaves UCS-2 tags in the first directory with no value, and loses the MakerNote.
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(3u)]
+    [InlineData(8u)]
+    public void Identify_ExifPointerBroken_Throws(uint exifOffset)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load("eos-50d-mraw");
+        file.SetUInt32(file.EntryOffset(file.DirectoryOffset(0), 0x8769) + 8, exifOffset);
+
+        AssertIdentifyThrowsInvalidContent(file);
+    }
+
     // The frame markers the lossless decoder refuses with NotSupportedException: differential (SOF5 to SOF7)
     // and arithmetic (SOF9 to SOF15) coding. A marker that is no frame header at all is invalid as well.
     [Theory]
@@ -349,6 +362,158 @@ public class Cr2BrokenFileTests
                 $"Byte {offset} set to {bytes[offset]} threw {exception}");
         }
     }
+
+    [Fact]
+    public void Decode_SensorInfoOffsetPastTheFile_Throws()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt32(file.EntryOffset(file.MakerNote, 0x00E0) + 8, (uint)file.Bytes.Length - 4);
+
+        AssertInvalidContent(file);
+        AssertIdentifyThrowsInvalidContent(file);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(-100)]
+    public void Decode_ColorDataOffsetPastTheFile_Throws(int distanceFromTheEnd)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt32(file.ColorDataEntry + 8, (uint)(file.Bytes.Length + distanceFromTheEnd));
+
+        AssertInvalidContent(file);
+        AssertIdentifyThrowsInvalidContent(file);
+    }
+
+    // The 350D's 582 values end 1164 bytes after their offset. A count that reaches past the end of the file
+    // is an offset error, whether or not the reader would use the values.
+    [Fact]
+    public void Decode_ColorDataCountReachingPastTheFile_Throws()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt32(file.ColorDataEntry + 4, uint.MaxValue);
+
+        AssertInvalidContent(file);
+        AssertIdentifyThrowsInvalidContent(file);
+    }
+
+    [Theory]
+    [InlineData(1 << 20, true)]
+    [InlineData((1 << 20) + 1, false)]
+    public void Decode_MakerNoteOverOneMiB_Throws(int length, bool decodes)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        int exifDirectory = (int)file.ReadUInt32(file.EntryOffset(file.DirectoryOffset(0), 0x8769) + 8);
+        file.SetUInt32(file.EntryOffset(exifDirectory, 0x927C) + 4, (uint)length);
+
+        if (decodes)
+        {
+            Decode(file).Dispose();
+        }
+        else
+        {
+            AssertInvalidContent(file);
+            AssertIdentifyThrowsInvalidContent(file);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Decode_EmbeddedPreviewOutsideTheFile_ThrowsOnlyForThePreviewTarget(int variant)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        if (variant == 0)
+        {
+            file.SetUInt32(file.PreviewLengthField, (uint)file.Bytes.Length);
+        }
+        else
+        {
+            file.SetUInt32(file.PreviewOffsetField, uint.MaxValue);
+        }
+
+        Assert.Throws<InvalidImageContentException>(() => DecodePreview(file).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview }.Identify(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken));
+        Decode(file).Dispose();
+    }
+
+    [Fact]
+    public void Decode_NoEmbeddedPreview_ThrowsOnlyForThePreviewTarget()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt32(file.PreviewLengthField, 0);
+
+        Assert.Throws<InvalidImageContentException>(() => DecodePreview(file).Dispose());
+        Decode(file).Dispose();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(64)]
+    public void Decode_EmbeddedPreviewIsNotAJpeg_Throws(int corruptedOffset)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt16(file.PreviewOffset + corruptedOffset, 0x1234);
+
+        Assert.Throws<InvalidImageContentException>(() => DecodePreview(file).Dispose());
+    }
+
+    [Fact]
+    public void Decode_EmbeddedPreviewCutBeforeItsFrameHeader_Throws()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt32(file.PreviewLengthField, 100);
+
+        Assert.Throws<InvalidImageContentException>(() => DecodePreview(file).Dispose());
+    }
+
+    // The regions are the MakerNote directory, its ColorData and SensorInfo values, the start of the preview
+    // JPEG (its tables and frame header) and the first directory.
+    [Fact]
+    public void Decode_ByteChangedInTheMakerNoteOrThePreview_DecodesOrThrowsOnlyTheAllowedExceptions()
+    {
+        Cr2FileEditor original = Cr2FileEditor.Load(SampleId);
+        int makerNote = original.MakerNote;
+        int makerNoteLength = original.NextDirectoryField(makerNote) + 4 - makerNote;
+        (int Start, int Length)[] regions =
+        {
+            (makerNote, makerNoteLength),
+            (original.ColorData, 200),
+            (original.SensorInfo, 26),
+            (original.PreviewOffset, 700),
+            (original.DirectoryOffset(0), original.NextDirectoryField(original.DirectoryOffset(0)) + 4 - original.DirectoryOffset(0)),
+        };
+
+        var random = new Random(408);
+        for (int i = 0; i < 400; i++)
+        {
+            (int start, int length) = regions[i % regions.Length];
+            int offset = start + random.Next(length);
+            byte[] bytes = (byte[])original.Bytes.Clone();
+            bytes[offset] = (byte)random.Next(256);
+
+            foreach (Cr2DecodeTarget target in new[] { Cr2DecodeTarget.EmbeddedPreview, Cr2DecodeTarget.RawMosaic })
+            {
+                Exception exception = Record.Exception(() =>
+                {
+                    var decoder = new Cr2Decoder { Target = target };
+                    decoder.Identify(Configuration.Default, new MemoryStream(bytes), CancellationToken);
+                    if (target == Cr2DecodeTarget.EmbeddedPreview)
+                    {
+                        decoder.Decode<Rgb24>(Configuration.Default, new MemoryStream(bytes), CancellationToken).Dispose();
+                    }
+                });
+
+                Assert.True(
+                    exception is null or InvalidImageContentException or InvalidMemoryOperationException or OperationCanceledException,
+                    $"Byte {offset} set to {bytes[offset]} threw {exception} for {target}");
+            }
+        }
+    }
+
+    private static Image<Rgb24> DecodePreview(Cr2FileEditor file)
+        => new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview }.Decode<Rgb24>(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
 
     private static Image<L16> Decode(Cr2FileEditor file)
         => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);

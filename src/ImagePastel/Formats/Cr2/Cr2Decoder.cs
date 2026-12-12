@@ -12,12 +12,15 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 /// <summary>
 /// Image decoder for Canon CR2 files.
 /// </summary>
-internal sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector
+internal sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector, ICr2DecoderOptions
 {
     /// <summary>
     /// Gets or sets what the decoder returns.
     /// </summary>
     public Cr2DecodeTarget Target { get; set; } = Cr2DecodeTarget.RawMosaic;
+
+    /// <inheritdoc/>
+    public bool IgnoreMetadata { get; set; }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -30,7 +33,7 @@ internal sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector
 
         // The limit stays InvalidMemoryOperationException because this bypasses ImageDecoderUtilities, which
         // would turn it into an InvalidImageContentException.
-        var decoder = new Cr2DecoderCore(configuration);
+        var decoder = new Cr2DecoderCore(configuration, this);
         BufferedReadStream bufferedReadStream = stream as BufferedReadStream ?? new BufferedReadStream(decoder.Configuration, stream);
         try
         {
@@ -47,14 +50,16 @@ internal sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector
 
     /// <inheritdoc/>
     public Image Decode(Configuration configuration, Stream stream, CancellationToken cancellationToken)
-        => this.Decode<L16>(configuration, stream, cancellationToken);
+        => this.Target == Cr2DecodeTarget.EmbeddedPreview
+            ? this.Decode<Rgb24>(configuration, stream, cancellationToken)
+            : this.Decode<L16>(configuration, stream, cancellationToken);
 
     /// <inheritdoc/>
     public IImageInfo Identify(Configuration configuration, Stream stream, CancellationToken cancellationToken)
     {
         Guard.NotNull(stream, nameof(stream));
 
-        var decoder = new Cr2DecoderCore(configuration);
+        var decoder = new Cr2DecoderCore(configuration, this);
         using var bufferedReadStream = new BufferedReadStream(decoder.Configuration, stream);
         return decoder.Identify(bufferedReadStream, cancellationToken);
     }

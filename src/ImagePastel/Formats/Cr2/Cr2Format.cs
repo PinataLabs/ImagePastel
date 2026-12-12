@@ -8,7 +8,7 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 /// <summary>
 /// The Canon CR2 camera raw format.
 /// </summary>
-internal sealed class Cr2Format : IImageFormat
+internal sealed class Cr2Format : IImageFormat<Cr2Metadata>
 {
     private Cr2Format()
     {
@@ -30,4 +30,7 @@ internal sealed class Cr2Format : IImageFormat
 
     /// <inheritdoc/>
     public IEnumerable<string> FileExtensions => Cr2Constants.FileExtensions;
+
+    /// <inheritdoc/>
+    public Cr2Metadata CreateDefaultFormatMetadata() => new Cr2Metadata();
 }
