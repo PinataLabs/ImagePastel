@@ -1,0 +1,86 @@
+{
+  "EOS 400D": {
+    "file": "Canon_Digital_Rebel_XTi_380_780_5.json",
+    "mean": 0.9428,
+    "p95": 2.2196,
+    "max": 4.2349
+  },
+  "EOS 5D": {
+    "file": "Canon_EOS_5D_380_780_5.json",
+    "mean": 1.4727,
+    "p95": 3.3123,
+    "max": 4.5984
+  },
+  "EOS 5D Mark II": {
+    "file": "Canon_EOS_5D_Mark_II_380_780_5.json",
+    "mean": 0.9881,
+    "p95": 2.1942,
+    "max": 3.6795
+  },
+  "EOS 5D Mark III": {
+    "file": "Canon_EOS_5D_Mark_III_380_780_5.json",
+    "mean": 0.9249,
+    "p95": 2.2381,
+    "max": 4.1802
+  },
+  "EOS 5D Mark IV": {
+    "file": "Canon_EOS_5D_Mark_IV_380_780_5.json",
+    "mean": 1.023,
+    "p95": 2.3518,
+    "max": 3.9796
+  },
+  "EOS 5DS": {
+    "file": "Canon_EOS_5DS_380_780_5.json",
+    "mean": 1.126,
+    "p95": 2.5083,
+    "max": 3.5684
+  },
+  "EOS-1Ds Mark II": {
+    "file": "Canon_EOS-1Ds_Mark_II_380_780_5.json",
+    "mean": 0.9064,
+    "p95": 2.0548,
+    "max": 3.4272
+  },
+  "EOS-1Ds Mark III": {
+    "file": "Canon_EOS-1Ds_Mark_III_380_780_5.json",
+    "mean": 1.0567,
+    "p95": 2.3468,
+    "max": 3.6706
+  },
+  "EOS-1D X Mark II": {
+    "file": "Canon_EOS-1D_X_Mark_II_380_780_5.json",
+    "mean": 0.899,
+    "p95": 2.1329,
+    "max": 3.7307
+  },
+  "EOS 600D": {
+    "file": "Canon_EOS_600D_380_780_5.json",
+    "mean": 0.9692,
+    "p95": 2.1855,
+    "max": 3.7822
+  },
+  "EOS 100D": {
+    "file": "Canon_EOS_100D_380_780_5.json",
+    "mean": 1.0198,
+    "p95": 2.2436,
+    "max": 3.4043
+  },
+  "EOS 200D": {
+    "file": "Canon_EOS_200D_380_780_5.json",
+    "mean": 1.1355,
+    "p95": 2.3763,
+    "max": 3.438
+  },
+  "EOS M": {
+    "file": "Canon_EOS_M_380_780_5.json",
+    "mean": 1.0551,
+    "p95": 2.4014,
+    "max": 3.562
+  },
+  "PowerShot S90": {
+    "file": "Canon_PowerShot_S90_380_780_5.json",
+    "mean": 1.935,
+    "p95": 4.6329,
+    "max": 6.7451
+  }
+}
