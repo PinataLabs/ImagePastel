@@ -49,7 +49,37 @@ public sealed class JpegDecoder : IImageDecoder, IJpegDecoderOptions, IImageInfo
 
     /// <inheritdoc />
     public Image Decode(Configuration configuration, Stream stream, CancellationToken cancellationToken)
-        => this.Decode<Rgb24>(configuration, stream, cancellationToken);
+    {
+        Guard.NotNull(stream, nameof(stream));
+
+        // A lossless JPEG decodes to the pixel type that holds its samples. Reading the headers first,
+        // without metadata, tells whether the file is one. The stream is seekable, as the decoders require.
+        long startPosition = stream.Position;
+        IImageInfo info = null;
+        try
+        {
+            info = new JpegDecoder { IgnoreMetadata = true }.Identify(configuration, stream, cancellationToken);
+        }
+        catch (InvalidImageContentException)
+        {
+            // The decode below reads the same headers and reports the error.
+        }
+
+        stream.Position = startPosition;
+
+        if (info?.Metadata.GetJpegMetadata().Lossless != true)
+        {
+            return this.Decode<Rgb24>(configuration, stream, cancellationToken);
+        }
+
+        return info.PixelType.BitsPerPixel switch
+        {
+            8 => this.Decode<L8>(configuration, stream, cancellationToken),
+            16 => this.Decode<L16>(configuration, stream, cancellationToken),
+            48 => this.Decode<Rgb48>(configuration, stream, cancellationToken),
+            _ => this.Decode<Rgb24>(configuration, stream, cancellationToken),
+        };
+    }
 
     /// <inheritdoc/>
     public IImageInfo Identify(Configuration configuration, Stream stream, CancellationToken cancellationToken)

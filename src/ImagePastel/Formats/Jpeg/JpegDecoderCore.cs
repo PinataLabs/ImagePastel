@@ -219,11 +219,17 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     public Image<TPixel> Decode<TPixel>(BufferedReadStream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        long startPosition = stream.Position;
         using var spectralConverter = new SpectralConverter<TPixel>(this.Configuration);
 
         var scanDecoder = new HuffmanScanDecoder(stream, spectralConverter, cancellationToken);
 
         this.ParseStream(stream, scanDecoder, cancellationToken);
+        if (this.Frame is { Lossless: true })
+        {
+            return this.DecodeLossless<TPixel>(stream, startPosition, cancellationToken);
+        }
+
         this.InitExifProfile();
         this.InitIccProfile();
         this.InitIptcProfile();
@@ -245,6 +251,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         this.InitIptcProfile();
         this.InitXmpProfile();
         this.InitDerivedMetadataProperties();
+
+        if (this.Frame is null)
+        {
+            JpegThrowHelper.ThrowInvalidImageContentException("No readable SOFn (Start Of Frame) marker found.");
+        }
 
         Size pixelSize = this.Frame.PixelSize;
         return new ImageInfo(new PixelTypeInfo(this.Frame.BitsPerPixel), pixelSize.Width, pixelSize.Height, this.Metadata);
@@ -398,8 +409,14 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                         break;
 
                     case JpegConstants.Markers.SOF3:
+                        // The frame header and the markers up to the first scan are read here, as Identify does.
+                        // The samples are decoded in a second pass, by DecodeLossless.
+                        this.ProcessStartOfFrameMarker(stream, markerContentByteSize, fileMarker, metadataOnly);
+                        metadataOnly = true;
+                        break;
+
                     case JpegConstants.Markers.SOF7:
-                        JpegThrowHelper.ThrowNotSupportedException("Decoding lossless jpeg files is not supported.");
+                        JpegThrowHelper.ThrowNotSupportedException("Decoding differential lossless jpeg files is not supported.");
                         break;
 
                     case JpegConstants.Markers.SOF9:
@@ -421,6 +438,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                         {
                             // It's highly unlikely that APPn related data will be found after the SOS marker
                             // We should have gathered everything we need by now.
+                            if (this.Frame is { Lossless: true })
+                            {
+                                this.ProcessLosslessScanHeader(stream, markerContentByteSize);
+                            }
+
                             return;
                         }
 
@@ -1188,6 +1210,72 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     }
 
     /// <summary>
+    /// Decodes a lossless frame in a second pass over the stream, after <see cref="ParseStream"/> has read the
+    /// frame header and the metadata in front of the first scan.
+    /// </summary>
+    private Image<TPixel> DecodeLossless<TPixel>(BufferedReadStream stream, long startPosition, CancellationToken cancellationToken)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        this.InitExifProfile();
+        this.InitIccProfile();
+        this.InitIptcProfile();
+        this.InitXmpProfile();
+        this.InitDerivedMetadataProperties();
+
+        stream.Position = startPosition;
+        using LosslessJpegFrame frame = LosslessScanDecoder.DecodeFrame(this.Configuration, stream, cancellationToken);
+        Buffer2D<TPixel> pixels = LosslessJpegConverter.ToPixels<TPixel>(this.Configuration, frame, this.ColorSpace, cancellationToken);
+        return new Image<TPixel>(this.Configuration, pixels, this.Metadata);
+    }
+
+    /// <summary>
+    /// Chooses the colour space of a lossless frame. Unlike a DCT frame it has no component id convention:
+    /// three components are RGB unless a marker says YCbCr. An Adobe marker overrides a JFIF one, as for DCT frames.
+    /// </summary>
+    private JpegColorSpace DeduceLosslessColorSpace(byte componentCount)
+    {
+        switch (componentCount)
+        {
+            case 0:
+                JpegThrowHelper.ThrowInvalidImageContentException("The frame has no components.");
+                return default;
+            case 1:
+                return JpegColorSpace.Grayscale;
+            case 3:
+                // Adobe's transform 1 is YCbCr. A JFIF segment (APP0) implies it too, per the JFIF specification.
+                bool yCbCr = this.adobe.Equals(default)
+                    ? this.hasJFif
+                    : this.adobe.ColorTransform == JpegConstants.Adobe.ColorTransformYCbCr;
+                return yCbCr ? JpegColorSpace.YCbCr : JpegColorSpace.RGB;
+            default:
+                JpegThrowHelper.ThrowNotSupportedComponentCount(componentCount);
+                return default;
+        }
+    }
+
+    /// <summary>
+    /// Reads the predictor from the header of the first scan of a lossless frame, for the metadata.
+    /// ITU T.81 B.2.3 gives the layout: the component count, two bytes per component, then the predictor.
+    /// </summary>
+    private void ProcessLosslessScanHeader(BufferedReadStream stream, int remaining)
+    {
+        int selectorsCount = stream.ReadByte();
+        if (selectorsCount < 1 || selectorsCount > this.Frame.ComponentCount || remaining != 4 + (selectorsCount * 2))
+        {
+            JpegThrowHelper.ThrowBadMarker(nameof(JpegConstants.Markers.SOS), remaining);
+        }
+
+        stream.Skip(selectorsCount * 2);
+        int predictor = stream.ReadByte();
+        if (predictor is < 1 or > 7)
+        {
+            JpegThrowHelper.ThrowInvalidImageContentException($"Invalid lossless JPEG predictor: {predictor}.");
+        }
+
+        this.Metadata.GetJpegMetadata().Predictor = predictor;
+    }
+
+    /// <summary>
     /// Processes the Start of Frame marker. Specified in section B.2.2.
     /// </summary>
     /// <param name="stream">The input stream.</param>
@@ -1328,13 +1416,25 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
         if (lossless)
         {
-            // Lossless samples carry no colour handling here, and the frame has no DCT blocks to set up.
-            this.scanDecoder.InjectFrameData(this.Frame, this);
+            // The frame has no DCT blocks to set up.
+            if (this.scanDecoder is LosslessScanDecoder)
+            {
+                this.scanDecoder.InjectFrameData(this.Frame, this);
+                return;
+            }
+
+            this.ColorSpace = this.DeduceLosslessColorSpace(componentCount);
+            JpegMetadata jpegMetadata = this.Metadata.GetJpegMetadata();
+            jpegMetadata.ColorType = this.DeduceJpegColorType();
+            jpegMetadata.Lossless = true;
+            jpegMetadata.Precision = precision;
             return;
         }
 
         this.ColorSpace = this.DeduceJpegColorSpace(componentCount);
-        this.Metadata.GetJpegMetadata().ColorType = this.DeduceJpegColorType();
+        JpegMetadata metadata = this.Metadata.GetJpegMetadata();
+        metadata.ColorType = this.DeduceJpegColorType();
+        metadata.Precision = precision;
 
         if (!metadataOnly)
         {
