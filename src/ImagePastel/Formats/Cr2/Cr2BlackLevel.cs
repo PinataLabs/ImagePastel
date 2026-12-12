@@ -26,7 +26,6 @@ internal static class Cr2BlackLevel
         Rectangle activeArea = sensorInfo.ActiveArea;
         Rectangle masked = GetMaskedArea(sensorInfo);
 
-        // One sum per masked column for each of the two rows of the CFA block.
         long[][] sums = { new long[masked.Width], new long[masked.Width] };
         int[] rowCounts = new int[2];
         for (int y = masked.Top; y < masked.Bottom; y++)

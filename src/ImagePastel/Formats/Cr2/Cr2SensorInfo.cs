@@ -79,7 +79,6 @@ internal readonly struct Cr2SensorInfo
             throw new InvalidImageContentException("CR2 SensorInfo gives an empty sensor.");
         }
 
-        // A CFA block is 2x2, so a smaller active area has no complete block.
         if (!TryGetArea(values.Slice(LeftIndex), width, height, out Rectangle activeArea) || activeArea.Width < 2 || activeArea.Height < 2)
         {
             throw new InvalidImageContentException(

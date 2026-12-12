@@ -112,7 +112,6 @@ public class Cr2MosaicTests
         using var stream = new StripGuardStream(File.OpenRead(path), RawStripOffset(exif));
         IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, stream, CancellationToken);
 
-        // The right and bottom borders are the last column and row of the active area.
         Assert.Equal(SensorInfo(exif, "SensorRightBorder") - SensorInfo(exif, "SensorLeftBorder") + 1, info.Width);
         Assert.Equal(SensorInfo(exif, "SensorBottomBorder") - SensorInfo(exif, "SensorTopBorder") + 1, info.Height);
     }

@@ -18,7 +18,6 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 /// </summary>
 internal sealed class Cr2DecoderCore : IImageDecoderInternals
 {
-    // The raw mosaic is one 16-bit value per photosite.
     private const int MosaicBitsPerPixel = 16;
 
     public Cr2DecoderCore(Configuration configuration)
@@ -119,9 +118,7 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
             throw new InvalidImageContentException("CR2 raw strip is not a Huffman-coded lossless JPEG (SOF3).", ex);
         }
 
-        // A mosaic padded with zeros would develop into a plausible but wrong image, so a short strip is an
-        // error. The decoder stops reading at the end-of-image marker, so reading past the strip means the
-        // strip ended first.
+        // #392: a short strip is an error. The decoder stops at the end-of-image marker, so a read past the strip means the strip ended first.
         if (frame is null || !frame.IsComplete || stream.Position > container.RawStripOffset + container.RawStripLength)
         {
             frame?.Dispose();
