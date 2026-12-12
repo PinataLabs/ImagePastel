@@ -23,6 +23,7 @@ public class HamiltonAdamsDemosaicerTests
         WhiteBalance = RawWhiteBalance.Custom,
         CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1),
         HighlightMode = RawHighlightMode.Preserve,
+        DemosaicQuality = RawDemosaicQuality.Fast,
     };
 
     // A 2x2 mosaic is all edge: every neighbour a filter asks for beyond it is a reflection. With R 0.2, the
