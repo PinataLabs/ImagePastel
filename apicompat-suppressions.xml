@@ -72,4 +72,29 @@
     <DiagnosticId>CP0001</DiagnosticId>
     <Target>T:PinataLabs.ImagePastel.Formats.Jpeg2000.Jpeg2000RawImage</Target>
   </Suppression>
+  <!-- Additions: lossless JPEG metadata, #406. -->
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegMetadata.get_Lossless</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegMetadata.set_Lossless(System.Boolean)</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegMetadata.get_Precision</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegMetadata.set_Precision(System.Nullable{System.Int32})</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegMetadata.get_Predictor</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegMetadata.set_Predictor(System.Nullable{System.Int32})</Target>
+  </Suppression>
 </Suppressions>

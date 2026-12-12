@@ -36,6 +36,9 @@ public class JpegMetadata : IDeepCloneable
     private JpegMetadata(JpegMetadata other)
     {
         this.ColorType = other.ColorType;
+        this.Lossless = other.Lossless;
+        this.Precision = other.Precision;
+        this.Predictor = other.Predictor;
         this.EmbeddedIccProfile = other.EmbeddedIccProfile?.DeepClone();
 
         this.luminanceQuality = other.luminanceQuality;
@@ -111,6 +114,24 @@ public class JpegMetadata : IDeepCloneable
     /// Gets or sets the color type.
     /// </summary>
     public JpegColorType? ColorType { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the file is a lossless JPEG (ITU T.81 process 14, frame
+    /// marker SOF3), which has no DCT and no quantization, so <see cref="Quality"/> does not describe it.
+    /// </summary>
+    public bool Lossless { get; set; }
+
+    /// <summary>
+    /// Gets or sets the sample precision in bits from the frame header: 8 or 12 for a DCT JPEG, 2 to 16
+    /// for a lossless one. <see langword="null"/> when the metadata did not come from a decoder.
+    /// </summary>
+    public int? Precision { get; set; }
+
+    /// <summary>
+    /// Gets or sets the predictor (1 to 7, ITU T.81 Table H.1) of the first scan of a lossless JPEG, which is
+    /// the scan header's start of spectral selection. <see langword="null"/> for a DCT JPEG.
+    /// </summary>
+    public int? Predictor { get; set; }
 
     /// <summary>
     /// Gets or sets the embedded ICC profile, exactly as the file stores it, or <see langword="null"/>
