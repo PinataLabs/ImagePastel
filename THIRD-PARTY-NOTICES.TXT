@@ -152,3 +152,21 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+License notice for rawtoaces-data
+-----
+
+The camera colour matrices in src/ImagePastel/Formats/Cr2/Cr2ColorMatrixTable.Data.cs, and the training
+patch table in tests/Images/Input/Cr2/ColourMatrices, are fitted by build/cr2-colour-matrices.py from the
+camera spectral sensitivities and the 190 training reflectances of rawtoaces-data (commit
+e9b8503cf8a0641f40e5345d9757bde60c15f423). Only the fitted numbers are committed, not the data.
+Licensed under the Apache License, Version 2.0.
+https://github.com/AcademySoftwareFoundation/rawtoaces-data
+
+The fit also uses the CIE 1931 2 degree colour-matching functions and the CIE standard illuminant D65, fetched
+from the International Commission on Illumination (CIE) by that script and not committed:
+CIE 2019, "Colour-matching functions of CIE 1931 standard colorimetric observer", DOI 10.25039/CIE.DS.xvudnb9b,
+and CIE 2019, "CIE standard illuminant D65", DOI 10.25039/CIE.DS.hjfjmt59.
+CIE publishes both under the Creative Commons Attribution-ShareAlike 4.0 International licence.
+https://cie.co.at/datatables
