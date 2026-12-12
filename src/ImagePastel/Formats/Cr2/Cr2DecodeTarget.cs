@@ -13,4 +13,9 @@ internal enum Cr2DecodeTarget
     /// unscaled raw counts.
     /// </summary>
     RawMosaic,
+
+    /// <summary>
+    /// The JPEG the camera embedded in the file, decoded by the JPEG decoder.
+    /// </summary>
+    EmbeddedPreview,
 }

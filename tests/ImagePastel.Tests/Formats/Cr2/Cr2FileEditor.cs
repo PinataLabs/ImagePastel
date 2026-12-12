@@ -44,6 +44,33 @@ internal sealed class Cr2FileEditor
         }
     }
 
+    public int MakerNote
+    {
+        get
+        {
+            int exifDirectory = (int)this.ReadUInt32(this.ValueOffset(this.DirectoryOffset(0), 0x8769));
+            return (int)this.ReadUInt32(this.EntryOffset(exifDirectory, 0x927C) + 8);
+        }
+    }
+
+    /// <summary>
+    /// Gets the offset of the MakerNote's ColorData entry (tag 0x4001): tag, type, count, then the offset of the values.
+    /// </summary>
+    public int ColorDataEntry => this.EntryOffset(this.MakerNote, 0x4001);
+
+    /// <summary>
+    /// Gets the offset of the ColorData values: 16-bit, with the version first.
+    /// </summary>
+    public int ColorData => (int)this.ReadUInt32(this.ColorDataEntry + 8);
+
+    public int PreviewOffsetField => this.ValueOffset(this.DirectoryOffset(0), 0x0111);
+
+    public int PreviewLengthField => this.ValueOffset(this.DirectoryOffset(0), 0x0117);
+
+    public int PreviewOffset => (int)this.ReadUInt32(this.PreviewOffsetField);
+
+    public int PreviewLength => (int)this.ReadUInt32(this.PreviewLengthField);
+
     /// <summary>
     /// Gets the offset of the lossless JPEG's frame header marker (FF C3) in the raw strip.
     /// </summary>

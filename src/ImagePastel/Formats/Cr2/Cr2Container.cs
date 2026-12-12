@@ -2,10 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Memory;
@@ -29,17 +29,21 @@ internal sealed class Cr2Container
     // ExifTool Canon tags: 0x00E0 SensorInfo.
     private const ushort SensorInfoTag = 0x00E0;
 
-    private const int MaxMakerNoteLength = 1 << 20;
+    private const long MaxExifLength = 64L << 20;
 
-    private const int IfdEntrySize = 12;
-
-    private const ushort ShortType = 3;
-
-    private Cr2Container(long rawStripOffset, long rawStripLength, Cr2Slices slices, Cr2SensorInfo sensorInfo, CfaPattern cfaPattern, int leadingSampleCount)
+    private Cr2Container(
+        long rawStripOffset,
+        long rawStripLength,
+        Cr2FrameHeader frameHeader,
+        Cr2Slices slices,
+        Cr2SensorInfo sensorInfo,
+        CfaPattern cfaPattern,
+        int leadingSampleCount)
     {
         this.LeadingSampleCount = leadingSampleCount;
         this.RawStripOffset = rawStripOffset;
         this.RawStripLength = rawStripLength;
+        this.FrameHeader = frameHeader;
         this.Slices = slices;
         this.SensorInfo = sensorInfo;
         this.CfaPattern = cfaPattern;
@@ -54,6 +58,39 @@ internal sealed class Cr2Container
     /// Gets the length in bytes of the raw strip. The strip lies inside the file.
     /// </summary>
     public long RawStripLength { get; }
+
+    /// <summary>
+    /// Gets the frame header of the raw strip's lossless JPEG.
+    /// </summary>
+    public Cr2FrameHeader FrameHeader { get; }
+
+    /// <summary>
+    /// Gets the first directory of the file with the values of its Exif sub-directory, which include the
+    /// MakerNote. It is at most 64 MiB.
+    /// </summary>
+    public ExifProfile ExifProfile { get; private set; }
+
+    /// <summary>
+    /// Gets the as-shot white balance as red, green and blue multipliers with green as 1, or all 1 when
+    /// <see cref="WhiteBalanceSource"/> is <see cref="Cr2WhiteBalanceSource.Fallback"/>.
+    /// </summary>
+    public Vector3 AsShotWhiteBalance { get; private set; } = Vector3.One;
+
+    /// <summary>
+    /// Gets where <see cref="AsShotWhiteBalance"/> comes from.
+    /// </summary>
+    public Cr2WhiteBalanceSource WhiteBalanceSource { get; private set; } = Cr2WhiteBalanceSource.Fallback;
+
+    /// <summary>
+    /// Gets the offset in the file of the embedded preview JPEG, or 0 when the first directory names none.
+    /// Neither it nor <see cref="PreviewLength"/> is checked against the file until the preview is read.
+    /// </summary>
+    public long PreviewOffset { get; private set; }
+
+    /// <summary>
+    /// Gets the length in bytes of the embedded preview JPEG, or 0 when the first directory names none.
+    /// </summary>
+    public long PreviewLength { get; private set; }
 
     /// <summary>
     /// Gets the slices of the raw image. Whether they tile the image depends on the lossless JPEG frame,
@@ -108,13 +145,81 @@ internal sealed class Cr2Container
             throw new InvalidImageContentException("CR2 file has no raw image directory.");
         }
 
+        ExifProfile firstDirectory = directories[0];
         ExifProfile rawDirectory = directories[RawIfdIndex];
+        CheckExifLength(firstDirectory);
         (long stripOffset, long stripLength) = ReadRawStrip(rawDirectory, stream.Length);
-        Cr2SensorInfo sensorInfo = ReadSensorInfo(directories[0], stream);
+        Cr2FrameHeader frameHeader = Cr2FrameHeader.Read(stream, stripOffset, stripLength);
+        var makerNote = CanonMakerNote.Read(firstDirectory, stream);
+        Cr2SensorInfo sensorInfo = ReadSensorInfo(makerNote);
         Cr2Slices slices = ReadSlices(rawDirectory, sensorInfo.SensorSize.Width);
         CfaPattern cfaPattern = ReadCfaPattern(rawDirectory, sensorInfo.ActiveArea);
 
-        return new Cr2Container(stripOffset, stripLength, slices, sensorInfo, cfaPattern, GetLeadingSampleCount(directories[0]));
+        var container = new Cr2Container(stripOffset, stripLength, frameHeader, slices, sensorInfo, cfaPattern, GetLeadingSampleCount(firstDirectory))
+        {
+            ExifProfile = firstDirectory,
+        };
+
+        if (Cr2ColorData.TryReadAsShot(makerNote, out Vector3 whiteBalance))
+        {
+            container.AsShotWhiteBalance = whiteBalance;
+            container.WhiteBalanceSource = Cr2WhiteBalanceSource.AsShot;
+        }
+
+        // ExifTool names the first directory's strip PreviewImageStart and PreviewImageLength: the sample
+        // files' preview JPEG lies there, and its bytes hash to what ExifTool's -b -PreviewImage writes.
+        if (TryGetIntegers(firstDirectory, (ushort)ExifTagValue.StripOffsets, out uint[] previewOffsets) && previewOffsets.Length == 1
+            && TryGetIntegers(firstDirectory, (ushort)ExifTagValue.StripByteCounts, out uint[] previewLengths) && previewLengths.Length == 1)
+        {
+            container.PreviewOffset = previewOffsets[0];
+            container.PreviewLength = previewLengths[0];
+        }
+
+        return container;
+    }
+
+    /// <summary>
+    /// Reads the bytes of the embedded preview JPEG.
+    /// </summary>
+    /// <param name="stream">The stream of the file.</param>
+    /// <returns>The preview JPEG, which is not decoded.</returns>
+    /// <exception cref="InvalidImageContentException">The file has no preview, or the preview is not inside the file.</exception>
+    public byte[] ReadPreview(Stream stream)
+    {
+        if (this.PreviewLength == 0 || this.PreviewOffset + this.PreviewLength > stream.Length)
+        {
+            throw new InvalidImageContentException(
+                $"CR2 preview of {this.PreviewLength} bytes at offset {this.PreviewOffset} does not lie inside the {stream.Length} byte file.");
+        }
+
+        byte[] bytes = new byte[this.PreviewLength];
+        stream.Position = this.PreviewOffset;
+        int read = 0;
+        while (read < bytes.Length)
+        {
+            int count = stream.Read(bytes, read, bytes.Length - read);
+            if (count == 0)
+            {
+                throw new InvalidImageContentException("CR2 preview ends before the file does.");
+            }
+
+            read += count;
+        }
+
+        return bytes;
+    }
+
+    private static void CheckExifLength(ExifProfile exifProfile)
+    {
+        long length = 0;
+        foreach (IExifValue value in exifProfile.Values)
+        {
+            length += ExifWriter.GetLength(value);
+            if (length > MaxExifLength)
+            {
+                throw new InvalidImageContentException("CR2 Exif data is longer than 64 MiB.");
+            }
+        }
     }
 
     /// <summary>
@@ -185,60 +290,15 @@ internal sealed class Cr2Container
         return stored.Shift(activeArea.Y, activeArea.X);
     }
 
-    private static Cr2SensorInfo ReadSensorInfo(ExifProfile firstDirectory, Stream stream)
+    private static Cr2SensorInfo ReadSensorInfo(CanonMakerNote makerNote)
     {
-        // DirectoryReader reads the Exif sub-directory, which holds the MakerNote, into its parent's values.
-        byte[] makerNote = firstDirectory.GetValue(ExifTag.MakerNote)?.Value;
-        if (makerNote is null || makerNote.Length > MaxMakerNoteLength)
+        Span<ushort> values = stackalloc ushort[Cr2SensorInfo.MaxValueCount];
+        if (!makerNote.TryReadShorts(SensorInfoTag, values, out int count) || count < Cr2SensorInfo.MinValueCount)
         {
-            throw new InvalidImageContentException("CR2 file has no Canon MakerNote of at most 1 MiB.");
+            throw new InvalidImageContentException("CR2 MakerNote has no valid SensorInfo.");
         }
 
-        // The Canon MakerNote is a TIFF directory with no header of its own. A value longer than four
-        // bytes lies at an offset from the start of the file: every sample's SensorInfo, read there, matches
-        // what ExifTool reports for it.
-        ReadOnlySpan<byte> note = makerNote;
-        int entryCount = note.Length >= 2 ? BinaryPrimitives.ReadUInt16LittleEndian(note) : 0;
-        entryCount = Math.Min(entryCount, (note.Length - 2) / IfdEntrySize);
-        for (int i = 0; i < entryCount; i++)
-        {
-            ReadOnlySpan<byte> entry = note.Slice(2 + (i * IfdEntrySize), IfdEntrySize);
-            if (BinaryPrimitives.ReadUInt16LittleEndian(entry) != SensorInfoTag)
-            {
-                continue;
-            }
-
-            ushort type = BinaryPrimitives.ReadUInt16LittleEndian(entry.Slice(2));
-            uint count = BinaryPrimitives.ReadUInt32LittleEndian(entry.Slice(4));
-            long offset = BinaryPrimitives.ReadUInt32LittleEndian(entry.Slice(8));
-            if (type != ShortType || count < Cr2SensorInfo.MinValueCount)
-            {
-                break;
-            }
-
-            int valueCount = count < Cr2SensorInfo.MaxValueCount ? Cr2SensorInfo.MinValueCount : Cr2SensorInfo.MaxValueCount;
-            Span<byte> bytes = stackalloc byte[valueCount * sizeof(ushort)];
-            if (offset + bytes.Length > stream.Length)
-            {
-                break;
-            }
-
-            stream.Position = offset;
-            if (stream.Read(bytes) != bytes.Length)
-            {
-                break;
-            }
-
-            Span<ushort> values = stackalloc ushort[valueCount];
-            for (int v = 0; v < values.Length; v++)
-            {
-                values[v] = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(v * sizeof(ushort)));
-            }
-
-            return Cr2SensorInfo.Parse(values);
-        }
-
-        throw new InvalidImageContentException("CR2 MakerNote has no valid SensorInfo.");
+        return Cr2SensorInfo.Parse(values.Slice(0, count < Cr2SensorInfo.MaxValueCount ? Cr2SensorInfo.MinValueCount : Cr2SensorInfo.MaxValueCount));
     }
 
     private static bool TryGetIntegers(ExifProfile directory, ushort tag, out uint[] values)
