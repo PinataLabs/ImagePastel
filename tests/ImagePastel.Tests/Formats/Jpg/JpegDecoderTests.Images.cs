@@ -74,10 +74,7 @@ public partial class JpegDecoderTests
 
         // Arithmetic coding
         TestImages.Jpeg.Baseline.ArithmeticCoding,
-        TestImages.Jpeg.Baseline.ArithmeticCodingProgressive,
-
-        // Lossless jpeg
-        TestImages.Jpeg.Baseline.Lossless
+        TestImages.Jpeg.Baseline.ArithmeticCodingProgressive
     };
 
     public static string[] UnrecoverableTestJpegs =

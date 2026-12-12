@@ -8,6 +8,10 @@
 
 ## Unreleased
 
+### ✨ New Features
+
+- **Lossless JPEG decoding.** `Image.Load` reads lossless JPEG files (ITU T.81 process 14, frame marker SOF3). One component loads as `L8`, or `L16` above 8 bits of precision. Three components load as `Rgb24` or `Rgb48`, with no colour transform unless an Adobe or JFIF marker says YCbCr. Samples are scaled to the full range of the pixel type, and a truncated scan leaves the rest of the image black. `JpegMetadata` gains `Lossless`, `Precision` and `Predictor`. Differential and arithmetic-coded lossless files still throw `NotSupportedException`.
+
 ## v3.0.0 - 2026-12-10
 
 ### ⚠️ Breaking Changes

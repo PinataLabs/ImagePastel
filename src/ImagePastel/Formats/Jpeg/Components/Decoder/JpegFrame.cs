@@ -14,6 +14,7 @@ internal sealed class JpegFrame : IDisposable
     {
         this.Extended = sofMarker.Marker == JpegConstants.Markers.SOF1;
         this.Progressive = sofMarker.Marker == JpegConstants.Markers.SOF2;
+        this.Lossless = sofMarker.Marker == JpegConstants.Markers.SOF3;
 
         this.Precision = precision;
         this.MaxColorChannelValue = MathF.Pow(2, precision) - 1;
@@ -33,6 +34,11 @@ internal sealed class JpegFrame : IDisposable
     /// Gets a value indicating whether the frame uses the progressive specification.
     /// </summary>
     public bool Progressive { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the frame is a lossless one (SOF3).
+    /// </summary>
+    public bool Lossless { get; private set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the frame is encoded using multiple scans (SOS markers).
@@ -104,9 +110,10 @@ internal sealed class JpegFrame : IDisposable
     public Size McuSize => new Size(this.McusPerLine, this.McusPerColumn);
 
     /// <summary>
-    /// Gets the color depth, in number of bits per pixel.
+    /// Gets the color depth, in number of bits per pixel. A lossless frame decodes to 8 or 16 bits per
+    /// component, whatever its precision (<see cref="LosslessJpegConverter"/>).
     /// </summary>
-    public int BitsPerPixel => this.ComponentCount * this.Precision;
+    public int BitsPerPixel => this.ComponentCount * (this.Lossless ? LosslessJpegConverter.OutputBitsPerComponent(this.Precision) : this.Precision);
 
     /// <inheritdoc/>
     public void Dispose()
