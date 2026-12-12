@@ -1,0 +1,137 @@
+// Copyright (c) PinataLabs.
+// Licensed under the Apache License, Version 2.0.
+
+using System;
+using System.Buffers.Binary;
+using System.IO;
+
+namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
+
+/// <summary>
+/// Finds the fields of a CR2 file that the broken-file tests overwrite. It trusts the file, so it is only
+/// for the committed samples.
+/// </summary>
+internal sealed class Cr2FileEditor
+{
+    private const int EntrySize = 12;
+
+    private Cr2FileEditor(byte[] bytes) => this.Bytes = bytes;
+
+    public byte[] Bytes { get; private set; }
+
+    public int RawDirectory => this.DirectoryOffset(3);
+
+    public int RawStripOffset => (int)this.ReadUInt32(this.ValueOffset(this.RawDirectory, 0x0111));
+
+    public int RawStripLengthField => this.ValueOffset(this.RawDirectory, 0x0117);
+
+    public int RawStripLength => (int)this.ReadUInt32(this.RawStripLengthField);
+
+    public int Slices => this.ValueOffset(this.RawDirectory, 0xC640);
+
+    public int CfaPattern => this.ValueOffset(this.RawDirectory, 0xC5E0);
+
+    /// <summary>
+    /// Gets the offset of the SensorInfo values: 16-bit, with the sensor width at index 1.
+    /// </summary>
+    public int SensorInfo
+    {
+        get
+        {
+            int exifDirectory = (int)this.ReadUInt32(this.ValueOffset(this.DirectoryOffset(0), 0x8769));
+            int makerNote = (int)this.ReadUInt32(this.EntryOffset(exifDirectory, 0x927C) + 8);
+            return this.ValueOffset(makerNote, 0x00E0);
+        }
+    }
+
+    /// <summary>
+    /// Gets the offset of the lossless JPEG's frame header marker (FF C3) in the raw strip.
+    /// </summary>
+    public int FrameHeader
+    {
+        get
+        {
+            int offset = this.RawStripOffset;
+            while (this.Bytes[offset] != 0xFF || this.Bytes[offset + 1] != 0xC3)
+            {
+                offset++;
+            }
+
+            return offset;
+        }
+    }
+
+    public static Cr2FileEditor Load(string id) => new(File.ReadAllBytes(Cr2Corpus.GetCommittedPath(Cr2Corpus.Get(id))));
+
+    public int DirectoryOffset(int index)
+    {
+        int offset = (int)this.ReadUInt32(4);
+        for (int i = 0; i < index; i++)
+        {
+            offset = (int)this.ReadUInt32(this.NextDirectoryField(offset));
+        }
+
+        return offset;
+    }
+
+    public int NextDirectoryField(int directory) => directory + 2 + (this.ReadUInt16(directory) * EntrySize);
+
+    public int EntryOffset(int directory, ushort tag)
+    {
+        int count = this.ReadUInt16(directory);
+        for (int i = 0; i < count; i++)
+        {
+            int entry = directory + 2 + (i * EntrySize);
+            if (this.ReadUInt16(entry) == tag)
+            {
+                return entry;
+            }
+        }
+
+        throw new InvalidOperationException($"The directory at {directory} has no tag {tag:X4}.");
+    }
+
+    public ushort ReadUInt16(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(this.Bytes.AsSpan(offset));
+
+    public uint ReadUInt32(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(this.Bytes.AsSpan(offset));
+
+    public Cr2FileEditor SetByte(int offset, byte value)
+    {
+        this.Bytes[offset] = value;
+        return this;
+    }
+
+    public Cr2FileEditor SetUInt16(int offset, ushort value)
+    {
+        BinaryPrimitives.WriteUInt16LittleEndian(this.Bytes.AsSpan(offset), value);
+        return this;
+    }
+
+    public Cr2FileEditor SetUInt32(int offset, uint value)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(this.Bytes.AsSpan(offset), value);
+        return this;
+    }
+
+    public Cr2FileEditor Truncate(int length)
+    {
+        this.Bytes = this.Bytes.AsSpan(0, length).ToArray();
+        return this;
+    }
+
+    /// <summary>
+    /// Gets the offset of a tag's value: in the entry when it fits in four bytes, or else where the entry points.
+    /// </summary>
+    private int ValueOffset(int directory, ushort tag)
+    {
+        int entry = this.EntryOffset(directory, tag);
+        int size = this.ReadUInt16(entry + 2) switch
+        {
+            3 => 2,
+            4 => 4,
+            _ => 1,
+        };
+
+        return size * this.ReadUInt32(entry + 4) <= 4 ? entry + 8 : (int)this.ReadUInt32(entry + 8);
+    }
+}
