@@ -12,6 +12,7 @@ using PinataLabs.ImagePastel.ColorManagement;
 using PinataLabs.ImagePastel.Common.Helpers;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
+using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder.Lossless;
 using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata;
@@ -114,7 +115,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// <summary>
     /// Scan decoder.
     /// </summary>
-    private HuffmanScanDecoder scanDecoder;
+    private IJpegScanDecoder scanDecoder;
 
     /// <summary>
     /// Whether a start of scan segment has been decoded.
@@ -331,9 +332,10 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// <param name="stream">The input stream.</param>
     /// <param name="scanDecoder">Scan decoder used exclusively to decode SOS marker.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
-    internal void ParseStream(BufferedReadStream stream, HuffmanScanDecoder scanDecoder, CancellationToken cancellationToken)
+    internal void ParseStream(BufferedReadStream stream, IJpegScanDecoder scanDecoder, CancellationToken cancellationToken)
     {
         bool metadataOnly = scanDecoder == null;
+        bool lossless = scanDecoder is LosslessScanDecoder;
 
         this.scanDecoder = scanDecoder;
 
@@ -375,6 +377,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                     case JpegConstants.Markers.SOF0:
                     case JpegConstants.Markers.SOF1:
                     case JpegConstants.Markers.SOF2:
+                        if (lossless)
+                        {
+                            JpegThrowHelper.ThrowInvalidImageContentException("Expected a lossless JPEG frame (SOF3).");
+                        }
+
                         this.ProcessStartOfFrameMarker(stream, markerContentByteSize, fileMarker, metadataOnly);
                         break;
 
@@ -384,6 +391,10 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
                     case JpegConstants.Markers.SOF6:
                         JpegThrowHelper.ThrowNotSupportedException("Decoding jpeg files with differential progressive DCT is not supported.");
+                        break;
+
+                    case JpegConstants.Markers.SOF3 when lossless:
+                        this.ProcessStartOfFrameMarker(stream, markerContentByteSize, fileMarker, metadataOnly);
                         break;
 
                     case JpegConstants.Markers.SOF3:
@@ -1202,8 +1213,16 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         // 1 byte: Bits/sample precision
         byte precision = this.temp[0];
 
-        // Validate: only 8-bit and 12-bit precisions are supported
-        if (Array.IndexOf(this.supportedPrecisions, precision) == -1)
+        bool lossless = frameMarker.Marker == JpegConstants.Markers.SOF3;
+        if (lossless)
+        {
+            // ITU T.81 H.1.1: lossless precision is 2 to 16 bits.
+            if (precision is < 2 or > 16)
+            {
+                JpegThrowHelper.ThrowInvalidImageContentException($"Invalid lossless JPEG precision: {precision}.");
+            }
+        }
+        else if (Array.IndexOf(this.supportedPrecisions, precision) == -1)
         {
             JpegThrowHelper.ThrowInvalidImageContentException("Only 8-Bit and 12-Bit precision supported.");
         }
@@ -1228,6 +1247,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         // We do not support jpeg images with more than 4 components anyway
         if (componentCount > 4)
         {
+            if (lossless)
+            {
+                JpegThrowHelper.ThrowInvalidImageContentException($"Lossless JPEG frames with {componentCount} components are not supported.");
+            }
+
             JpegThrowHelper.ThrowNotSupportedComponentCount(componentCount);
         }
 
@@ -1300,6 +1324,13 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             this.Frame.ComponentIds[i] = componentId;
 
             index += componentBytes;
+        }
+
+        if (lossless)
+        {
+            // Lossless samples carry no colour handling here, and the frame has no DCT blocks to set up.
+            this.scanDecoder.InjectFrameData(this.Frame, this);
+            return;
         }
 
         this.ColorSpace = this.DeduceJpegColorSpace(componentCount);

@@ -14,7 +14,7 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
 /// Originally ported from <see href="https://github.com/t0rakka/mango"/>
 /// with additional fixes for both performance and common encoding errors.
 /// </summary>
-internal class HuffmanScanDecoder
+internal class HuffmanScanDecoder : IJpegScanDecoder
 {
     private readonly BufferedReadStream stream;
 

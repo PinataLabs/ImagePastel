@@ -123,6 +123,41 @@ internal struct HuffmanScanBuffer
         return h.Values[(h.ValOffset[size] + (int)(x >> (JpegConstants.Huffman.RegisterSize - size))) & 0xFF];
     }
 
+    /// <summary>
+    /// Decodes one symbol like <see cref="DecodeHuffman"/>, but reports bits that match no code of the table.
+    /// </summary>
+    /// <param name="h">The table.</param>
+    /// <returns>The symbol, or -1 when the next 16 bits do not start with a code of the table.</returns>
+    [MethodImpl(InliningOptions.ShortMethod)]
+    public unsafe int DecodeHuffmanOrInvalid(ref HuffmanTable h)
+    {
+        this.CheckBits();
+        int index = this.PeekBits(JpegConstants.Huffman.LookupBits);
+        int size = h.LookaheadSize[index];
+
+        if (size < JpegConstants.Huffman.SlowBits)
+        {
+            this.remainingBits -= size;
+            return h.LookaheadValue[index];
+        }
+
+        // MaxCode is 0 for a length that has no codes, and all-zero bits must not match such a length.
+        ulong x = this.data << (JpegConstants.Huffman.RegisterSize - this.remainingBits);
+        while (size <= 16 && (h.MaxCode[size] == 0 || x > h.MaxCode[size]))
+        {
+            size++;
+        }
+
+        if (size > 16)
+        {
+            return -1;
+        }
+
+        this.remainingBits -= size;
+
+        return h.Values[(h.ValOffset[size] + (int)(x >> (JpegConstants.Huffman.RegisterSize - size))) & 0xFF];
+    }
+
     [MethodImpl(InliningOptions.ShortMethod)]
     public int Receive(int nbits)
     {
