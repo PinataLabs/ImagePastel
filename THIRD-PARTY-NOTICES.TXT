@@ -169,4 +169,4 @@ from the International Commission on Illumination (CIE) by that script and not c
 CIE 2019, "Colour-matching functions of CIE 1931 standard colorimetric observer", DOI 10.25039/CIE.DS.xvudnb9b,
 and CIE 2019, "CIE standard illuminant D65", DOI 10.25039/CIE.DS.hjfjmt59.
 CIE publishes both under the Creative Commons Attribution-ShareAlike 4.0 International licence.
-https://cie.co.at/datatables
+https://doi.org/10.25039/CIE.DS.xvudnb9b and https://doi.org/10.25039/CIE.DS.hjfjmt59

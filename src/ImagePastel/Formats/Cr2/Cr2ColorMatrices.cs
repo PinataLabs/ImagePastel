@@ -35,7 +35,7 @@ internal static class Cr2ColorMatrices
     private static readonly (string Model, string Sibling, string Source)[] Siblings =
     {
         ("EOS 5DS R", "EOS 5DS", "Adorama, \"Canon 5Ds vs 5DsR\": \"The Canon 5DS and 5DS-R offer the same 50.6 Megapixel full-frame sensor\". https://www.adorama.com/alc/canon-5ds-vs-5dsr-canon-cancels-low-pass-filter-effect-with-second-low-pass-filter"),
-        ("EOS 550D", "EOS 600D", "DxOMark, \"Canon EOS 600D in depth review\": \"The EOS 600D uses the same 18-megapixel sensor already seen in the EOS 550D.\" https://www.dxomark.com/Reviews/Canon-EOS-600D-in-depth-review"),
+        ("EOS 550D", "EOS 600D", "DxOMark, \"Canon EOS 600D in depth review\": \"The EOS 600D uses the same 18-megapixel sensor already seen in the EOS 550D.\" https://www.dxomark.com/canon-eos-600d-in-depth-review/"),
         ("EOS REBEL T2i", "EOS 600D", "The EOS 550D under its North American name."),
         ("EOS 800D", "EOS 200D", "TechRadar, \"Canon EOS Rebel SL2 / EOS 200D review\": the sensor is \"the same sensor we've seen recently in both the EOS Rebel T7i / EOS 800D and EOS 77D\". https://www.techradar.com/reviews/canon-eos-rebel-sl2-eos-200d-review"),
         ("EOS REBEL T7i", "EOS 200D", "The EOS 800D under its North American name."),
