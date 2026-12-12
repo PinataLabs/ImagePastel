@@ -404,13 +404,13 @@ internal abstract class BaseExifReader
             return;
         }
 
-        uint size = numberOfComponents * ExifDataTypes.GetSize(dataType);
+        ulong size = (ulong)numberOfComponents * ExifDataTypes.GetSize(dataType);
         if (size > 4)
         {
             uint newOffset = this.ConvertToUInt32(offsetBuffer);
 
             // Ensure that the new index does not overrun the data.
-            if (newOffset > int.MaxValue || (newOffset + size) > this.data.Length)
+            if (newOffset > int.MaxValue || (newOffset + size) > (ulong)this.data.Length)
             {
                 this.AddInvalidTag(new UnkownExifTag(tag));
                 return;
@@ -480,11 +480,18 @@ internal abstract class BaseExifReader
             return;
         }
 
-        ulong size = numberOfComponents * ExifDataTypes.GetSize(dataType);
+        uint typeSize = ExifDataTypes.GetSize(dataType);
+        if (numberOfComponents > (ulong)this.data.Length / typeSize)
+        {
+            this.AddInvalidTag(new UnkownExifTag(tag));
+            return;
+        }
+
+        ulong size = numberOfComponents * typeSize;
         if (size > 8)
         {
             ulong newOffset = this.ConvertToUInt64(offsetBuffer);
-            if (newOffset > ulong.MaxValue || newOffset > ((ulong)this.data.Length - size))
+            if (newOffset > ((ulong)this.data.Length - size))
             {
                 this.AddInvalidTag(new UnkownExifTag(tag));
                 return;
