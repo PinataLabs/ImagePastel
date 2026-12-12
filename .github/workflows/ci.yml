@@ -307,7 +307,7 @@ jobs:
           restore-keys: ${{ runner.os }}-lfs-
 
       - name: Pull LFS CR2 samples
-        run: git lfs pull --include "tests/Images/Input/Cr2/**"
+        run: git lfs pull --include "tests/Images/Input/Cr2/**,tests/Images/Input/Tiff/rgb_uncompressed.tiff,tests/Images/Input/Tiff/little_endian.tiff,tests/Images/Input/Tiff/grayscale_uncompressed.tiff"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0

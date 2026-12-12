@@ -125,6 +125,13 @@ internal sealed class LosslessJpegFrame : IDisposable
     public Buffer2D<ushort> Samples { get; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the scans coded every sample of every component. When it is
+    /// false, the entropy-coded data ended early or a component has no scan, and the samples that were not
+    /// coded are zero.
+    /// </summary>
+    public bool IsComplete { get; internal set; }
+
+    /// <summary>
     /// Copies one line of a component out of <see cref="Samples"/>.
     /// </summary>
     /// <param name="componentIndex">The index of the component in <see cref="Components"/>.</param>
