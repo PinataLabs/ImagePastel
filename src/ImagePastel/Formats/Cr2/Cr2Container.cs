@@ -214,6 +214,12 @@ internal sealed class Cr2Container
         long length = 0;
         foreach (IExifValue value in exifProfile.Values)
         {
+            // The Exif writer skips valueless tags too, and GetLength cannot measure them.
+            if (value.GetValue() is null)
+            {
+                continue;
+            }
+
             length += ExifWriter.GetLength(value);
             if (length > MaxExifLength)
             {

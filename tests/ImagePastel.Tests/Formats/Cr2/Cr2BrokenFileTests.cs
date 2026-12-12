@@ -240,6 +240,19 @@ public class Cr2BrokenFileTests
         Assert.Equal(3456, info.Width);
     }
 
+    // A broken ExifIFD pointer leaves UCS-2 tags in the first directory with no value, and loses the MakerNote.
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(3u)]
+    [InlineData(8u)]
+    public void Identify_ExifPointerBroken_Throws(uint exifOffset)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load("eos-50d-mraw");
+        file.SetUInt32(file.EntryOffset(file.DirectoryOffset(0), 0x8769) + 8, exifOffset);
+
+        AssertIdentifyThrowsInvalidContent(file);
+    }
+
     // The frame markers the lossless decoder refuses with NotSupportedException: differential (SOF5 to SOF7)
     // and arithmetic (SOF9 to SOF15) coding. A marker that is no frame header at all is invalid as well.
     [Theory]
