@@ -25,6 +25,10 @@ internal struct HuffmanScanBuffer
     // How many times have we hit the eof.
     private int eofHitCount;
 
+    // The number of bits in the buffer that did not come from entropy-coded data: the bits that stand in
+    // for input after a marker or the end of the stream. They are always the last bits added.
+    private long fillBits;
+
     public HuffmanScanBuffer(BufferedReadStream stream)
     {
         this.stream = stream;
@@ -35,6 +39,7 @@ internal struct HuffmanScanBuffer
         this.badData = false;
         this.NoData = false;
         this.eofHitCount = 0;
+        this.fillBits = 0;
     }
 
     /// <summary>
@@ -51,6 +56,12 @@ internal struct HuffmanScanBuffer
     /// Gets a value indicating whether to continue reading the input stream.
     /// </summary>
     public bool NoData { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the decoder has consumed bits that were not in the entropy-coded
+    /// data, which means the data ended before the decoder stopped reading.
+    /// </summary>
+    public readonly bool HasConsumedFillBits => this.fillBits > this.remainingBits;
 
     [MethodImpl(InliningOptions.ShortMethod)]
     public void CheckBits()
@@ -70,6 +81,7 @@ internal struct HuffmanScanBuffer
         this.MarkerPosition = 0;
         this.badData = false;
         this.NoData = false;
+        this.fillBits = 0;
     }
 
     /// <summary>
@@ -207,6 +219,9 @@ internal struct HuffmanScanBuffer
                     this.Marker = (byte)c;
                     this.badData = true;
                     this.MarkerPosition = this.stream.Position - 2;
+
+                    // The marker's FF byte is added to the buffer below, and it is not data.
+                    this.fillBits += 8;
                 }
             }
 
@@ -255,7 +270,20 @@ internal struct HuffmanScanBuffer
     [MethodImpl(InliningOptions.AlwaysInline)]
     private int ReadStream()
     {
-        int value = this.badData ? 0 : this.stream.ReadByte();
+        int value;
+        if (this.badData)
+        {
+            value = 0;
+            this.fillBits += 8;
+        }
+        else
+        {
+            value = this.stream.ReadByte();
+            if (value == -1)
+            {
+                this.fillBits += 8;
+            }
+        }
 
         // We've encountered the end of the file stream which means there's no EOI marker or the marker has been read
         // during decoding of the SOS marker.

@@ -44,6 +44,12 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
 
     private int restartInterval;
 
+    // One bit per frame component that a scan has coded in full.
+    private uint codedComponents;
+
+    // Whether the entropy-coded data of a scan ended before the scan did.
+    private bool truncated;
+
     private LosslessScanDecoder(MemoryAllocator allocator, BufferedReadStream stream, CancellationToken cancellationToken)
     {
         this.allocator = allocator;
@@ -86,7 +92,14 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
         try
         {
             decoder.ParseStream(stream, scanDecoder, cancellationToken);
-            return scanDecoder.frame;
+
+            LosslessJpegFrame frame = scanDecoder.frame;
+            if (frame is not null)
+            {
+                frame.IsComplete = !scanDecoder.truncated && scanDecoder.codedComponents == (1u << frame.Components.Length) - 1;
+            }
+
+            return frame;
         }
         catch
         {
@@ -162,7 +175,8 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
         this.scanBuffer = new HuffmanScanBuffer(this.stream);
         Buffer2D<ushort> samples = this.frame.Samples;
 
-        for (int unitLine = 0; unitLine < unitLines; unitLine++)
+        int unitLine = 0;
+        for (; unitLine < unitLines; unitLine++)
         {
             this.cancellationToken.ThrowIfCancellationRequested();
 
@@ -201,6 +215,16 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
 
                 break;
             }
+        }
+
+        if (unitLine < unitLines || this.scanBuffer.HasConsumedFillBits)
+        {
+            this.truncated = true;
+        }
+
+        for (int i = 0; i < scanComponentCount; i++)
+        {
+            this.codedComponents |= 1u << this.header.ComponentOrder[i];
         }
 
         if (this.scanBuffer.HasBadMarker())
@@ -354,6 +378,11 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     /// <returns>False when the stream ended before the marker.</returns>
     private bool ReadRestartMarker(int interval)
     {
+        if (this.scanBuffer.HasConsumedFillBits)
+        {
+            this.truncated = true;
+        }
+
         if (this.scanBuffer.Marker == JpegConstants.Markers.XFF && !this.scanBuffer.FindNextMarker())
         {
             return false;

@@ -157,6 +157,51 @@ public partial class LosslessScanDecoderTests
 
         Assert.Equal(source.Samples.AsSpan(0, source.Width).ToArray(), frame.Samples.DangerousGetRowSpan(0).ToArray());
         Assert.All(frame.Samples.DangerousGetRowSpan(source.Height - 1).ToArray(), sample => Assert.Equal(0, sample));
+        Assert.False(frame.IsComplete);
+    }
+
+    [Theory]
+    [MemberData(nameof(CjpegImages))]
+    public void IsComplete_WholeFile_IsTrue(string name)
+    {
+        using LosslessJpegFrame frame = Decode(ReadImage(name), TestContext.Current.CancellationToken);
+
+        Assert.True(frame.IsComplete);
+    }
+
+    // The file codes its three components in three scans. Ending it at the last scan's header leaves the
+    // first two scans whole, so no scan is cut short. Entropy-coded data cannot hold FF DA.
+    [Fact]
+    public void IsComplete_ComponentWithNoScan_IsFalse()
+    {
+        byte[] jpeg = ReadImage("rgb8-noninterleaved");
+        int lastScan = jpeg.AsSpan().LastIndexOf(new byte[] { JpegConstants.Markers.XFF, JpegConstants.Markers.SOS });
+
+        using LosslessJpegFrame frame = Decode(jpeg.AsSpan(0, lastScan).ToArray(), TestContext.Current.CancellationToken);
+
+        Assert.False(frame.IsComplete);
+    }
+
+    // The end-of-image marker is two bytes, so every shorter cut loses entropy-coded data or a whole scan.
+    [Theory]
+    [InlineData("gray8-psv1")]
+    [InlineData(RestartImage)]
+    [InlineData("gray16-psv7-pt15")]
+    [InlineData("rgb8-noninterleaved")]
+    [InlineData("h2v2-psv6-restart1")]
+    public void IsComplete_FileCutAtAnyLength_IsFalseOrTheDecodeThrows(string name)
+    {
+        byte[] jpeg = ReadImage(name);
+        for (int length = 0; length < jpeg.Length - 2; length++)
+        {
+            LosslessJpegFrame frame = null;
+            byte[] cut = jpeg.AsSpan(0, length).ToArray();
+            Exception exception = Record.Exception(() => frame = Decode(cut, TestContext.Current.CancellationToken));
+            using (frame)
+            {
+                Assert.True(exception is InvalidImageContentException || frame is { IsComplete: false }, $"Length {length}: {exception}");
+            }
+        }
     }
 
     [Theory]
