@@ -68,10 +68,7 @@ internal static class LosslessJpegConverter
             widestComponent = Math.Max(widestComponent, component.Width);
         }
 
-        // The sample scaling is the one the Netpbm decoder uses for any maxval: round to nearest, with 0 and
-        // the largest sample at the ends of the output range. It is bit replication for 2, 4 and 8 bit samples
-        // (x * 85, x * 17, x), and the identity at 8 and 16 bits. Samples above the precision (a corrupt scan
-        // wraps modulo 2^16) count as the largest sample.
+        // Round to nearest, so 0 and 2^P - 1 map to the ends of the output range. Corrupt samples above 2^P - 1 clamp.
         using IMemoryOwner<ushort> scaleMemory = allocator.Allocate<ushort>(maxSample + 1);
         Span<ushort> scale = scaleMemory.GetSpan();
         for (int sample = 0; sample < scale.Length; sample++)
@@ -106,7 +103,6 @@ internal static class LosslessJpegConverter
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // Subsampled components are upsampled by repeating each sample over the pixels it covers.
                 for (int c = 0; c < componentCount; c++)
                 {
                     LosslessJpegComponent component = frame.Components[c];
@@ -171,7 +167,6 @@ internal static class LosslessJpegConverter
             floats.Slice(2 * paddedWidth, paddedWidth),
             default));
 
-        // The converter returns each channel as a fraction of the largest sample.
         for (int x = 0; x < width; x++)
         {
             for (int c = 0; c < 3; c++)
@@ -195,7 +190,6 @@ internal static class LosslessJpegConverter
         int width = destination.Length;
         if (wide)
         {
-            // The samples have the memory layout of L16 and Rgb48.
             ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(scaled);
             if (componentCount == 1)
             {

@@ -101,7 +101,6 @@ public partial class LosslessScanDecoderTests
     [Fact]
     public void ImageLoad_TheOlderLosslessFixtureLoadsAsSixteenBitGray()
     {
-        // A 512x512, 16-bit, predictor 1 file that the decoder rejected before lossless support.
         using Image image = Image.Load(TestFile.Create(TestImages.Jpeg.Baseline.Lossless).Bytes);
 
         Assert.IsType<Image<L16>>(image);
@@ -403,7 +402,6 @@ public partial class LosslessScanDecoderTests
                 _ => typeof(Rgb48),
             };
 
-            // The subsampled files are 37x29, the size the README gives for the frame.
             return new Expected
             {
                 sources = sources,
@@ -434,7 +432,6 @@ public partial class LosslessScanDecoderTests
                 }
                 else
                 {
-                    // Subsampled components are repeated over the pixels they cover.
                     int maxH = this.horizontalFactors.Max();
                     int maxV = this.verticalFactors.Max();
                     Pnm source = this.sources[c];

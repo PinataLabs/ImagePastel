@@ -52,8 +52,6 @@ public sealed class JpegDecoder : IImageDecoder, IJpegDecoderOptions, IImageInfo
     {
         Guard.NotNull(stream, nameof(stream));
 
-        // A lossless JPEG decodes to the pixel type that holds its samples. Reading the headers first,
-        // without metadata, tells whether the file is one. The stream is seekable, as the decoders require.
         long startPosition = stream.Position;
         IImageInfo info = null;
         try

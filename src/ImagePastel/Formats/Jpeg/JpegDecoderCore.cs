@@ -1242,7 +1242,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             case 1:
                 return JpegColorSpace.Grayscale;
             case 3:
-                // Adobe's transform 1 is YCbCr. A JFIF segment (APP0) implies it too, per the JFIF specification.
+                // Adobe TN 5116: transform 1 is YCbCr. JFIF 1.02: a JFIF file is YCbCr.
                 bool yCbCr = this.adobe.Equals(default)
                     ? this.hasJFif
                     : this.adobe.ColorTransform == JpegConstants.Adobe.ColorTransformYCbCr;
@@ -1416,7 +1416,6 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
         if (lossless)
         {
-            // The frame has no DCT blocks to set up.
             if (this.scanDecoder is LosslessScanDecoder)
             {
                 this.scanDecoder.InjectFrameData(this.Frame, this);
