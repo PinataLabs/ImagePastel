@@ -2,7 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using PinataLabs.ImagePastel.Memory;
 
@@ -28,8 +27,9 @@ internal sealed class HamiltonAdamsDemosaicer : IRawDemosaicer
     public static HamiltonAdamsDemosaicer Instance { get; } = new();
 
     /// <inheritdoc/>
-    public void Demosaic(RawRgbPlanes planes, CfaPattern pattern, CancellationToken cancellationToken)
+    public void Demosaic(RawRgbPlanes planes, CfaPattern pattern, MemoryAllocator allocator, CancellationToken cancellationToken)
     {
+        RawEdge.RequireBayerBlock(planes);
         InterpolateGreen(planes, pattern, cancellationToken);
         InterpolateChromaAtGreen(planes, pattern, cancellationToken);
         InterpolateChromaAtChroma(planes, pattern, cancellationToken);
@@ -53,18 +53,18 @@ internal sealed class HamiltonAdamsDemosaicer : IRawDemosaicer
             Buffer2D<float> chroma = planes.Plane(color == CfaColor.Red ? Red : Blue);
 
             Span<float> g = green.DangerousGetRowSpan(y);
-            ReadOnlySpan<float> gAbove = green.DangerousGetRowSpan(Mirror(y - 1, height));
-            ReadOnlySpan<float> gBelow = green.DangerousGetRowSpan(Mirror(y + 1, height));
+            ReadOnlySpan<float> gAbove = green.DangerousGetRowSpan(RawEdge.Mirror(y - 1, height));
+            ReadOnlySpan<float> gBelow = green.DangerousGetRowSpan(RawEdge.Mirror(y + 1, height));
             ReadOnlySpan<float> a = chroma.DangerousGetRowSpan(y);
-            ReadOnlySpan<float> aAbove = chroma.DangerousGetRowSpan(Mirror(y - 2, height));
-            ReadOnlySpan<float> aBelow = chroma.DangerousGetRowSpan(Mirror(y + 2, height));
+            ReadOnlySpan<float> aAbove = chroma.DangerousGetRowSpan(RawEdge.Mirror(y - 2, height));
+            ReadOnlySpan<float> aBelow = chroma.DangerousGetRowSpan(RawEdge.Mirror(y + 2, height));
 
             for (int x = first; x < width; x += 2)
             {
-                int left = Mirror(x - 1, width);
-                int right = Mirror(x + 1, width);
+                int left = RawEdge.Mirror(x - 1, width);
+                int right = RawEdge.Mirror(x + 1, width);
                 float a5 = a[x];
-                float horizontal = (-a[Mirror(x - 2, width)]) + (2 * a5) - a[Mirror(x + 2, width)];
+                float horizontal = (-a[RawEdge.Mirror(x - 2, width)]) + (2 * a5) - a[RawEdge.Mirror(x + 2, width)];
                 float vertical = (-aAbove[x]) + (2 * a5) - aBelow[x];
                 float g4 = g[left];
                 float g6 = g[right];
@@ -101,8 +101,8 @@ internal sealed class HamiltonAdamsDemosaicer : IRawDemosaicer
             ThrowIfCancelled(y, cancellationToken);
 
             int first = pattern.ColorAt(y, 0) == CfaColor.Green ? 0 : 1;
-            int above = Mirror(y - 1, height);
-            int below = Mirror(y + 1, height);
+            int above = RawEdge.Mirror(y - 1, height);
+            int below = RawEdge.Mirror(y + 1, height);
             CfaColor inRow = pattern.ColorAt(y, first + 1);
             Buffer2D<float> rowChroma = planes.Plane(inRow == CfaColor.Red ? Red : Blue);
             Buffer2D<float> columnChroma = planes.Plane(inRow == CfaColor.Red ? Blue : Red);
@@ -117,8 +117,8 @@ internal sealed class HamiltonAdamsDemosaicer : IRawDemosaicer
 
             for (int x = first; x < width; x += 2)
             {
-                int left = Mirror(x - 1, width);
-                int right = Mirror(x + 1, width);
+                int left = RawEdge.Mirror(x - 1, width);
+                int right = RawEdge.Mirror(x + 1, width);
                 float g5 = g[x];
                 inRowPlane[x] = ((inRowPlane[left] + inRowPlane[right]) / 2) + (((2 * g5) - g[left] - g[right]) / 2);
                 inColumnPlane[x] = ((columnAbove[x] + columnBelow[x]) / 2) + (((2 * g5) - gAbove[x] - gBelow[x]) / 2);
@@ -141,8 +141,8 @@ internal sealed class HamiltonAdamsDemosaicer : IRawDemosaicer
             CfaColor here = pattern.ColorAt(y, first);
             Buffer2D<float> other = planes.Plane(here == CfaColor.Red ? Blue : Red);
 
-            int above = Mirror(y - 1, height);
-            int below = Mirror(y + 1, height);
+            int above = RawEdge.Mirror(y - 1, height);
+            int below = RawEdge.Mirror(y + 1, height);
             ReadOnlySpan<float> g = green.DangerousGetRowSpan(y);
             ReadOnlySpan<float> gAbove = green.DangerousGetRowSpan(above);
             ReadOnlySpan<float> gBelow = green.DangerousGetRowSpan(below);
@@ -152,8 +152,8 @@ internal sealed class HamiltonAdamsDemosaicer : IRawDemosaicer
 
             for (int x = first; x < width; x += 2)
             {
-                int left = Mirror(x - 1, width);
-                int right = Mirror(x + 1, width);
+                int left = RawEdge.Mirror(x - 1, width);
+                int right = RawEdge.Mirror(x + 1, width);
                 float g5 = g[x];
 
                 // Positions 1, 3, 7 and 9 of the patent's 3x3 neighbourhood: upper left, upper right,
@@ -183,26 +183,6 @@ internal sealed class HamiltonAdamsDemosaicer : IRawDemosaicer
                 }
             }
         }
-    }
-
-    /// <summary>
-    /// Reflects an index about the first and last pixel of a row or column. A reflection keeps the index's
-    /// parity, so the mirrored photosite has the colour the unmirrored one would have had.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int Mirror(int index, int length)
-    {
-        if ((uint)index < (uint)length)
-        {
-            return index;
-        }
-
-        while ((uint)index >= (uint)length)
-        {
-            index = index < 0 ? -index : (2 * (length - 1)) - index;
-        }
-
-        return index;
     }
 
     private static void ThrowIfCancelled(int row, CancellationToken cancellationToken)

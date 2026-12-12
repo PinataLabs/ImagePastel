@@ -10,4 +10,7 @@ internal enum RawDemosaicQuality
 {
     /// <summary>The cheap algorithm: Hamilton-Adams.</summary>
     Fast,
+
+    /// <summary>The best algorithm: directional linear minimum mean square-error estimation (Zhang and Wu).</summary>
+    Quality,
 }

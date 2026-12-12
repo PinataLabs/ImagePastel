@@ -57,7 +57,7 @@ internal sealed class RawDevelopmentOptions
     public RawHighlightMode HighlightMode { get; set; } = RawHighlightMode.Clip;
 
     /// <summary>
-    /// Gets or sets the demosaicing algorithm.
+    /// Gets or sets the demosaicing algorithm. The default is <see cref="RawDemosaicQuality.Quality"/>.
     /// </summary>
-    public RawDemosaicQuality DemosaicQuality { get; set; } = RawDemosaicQuality.Fast;
+    public RawDemosaicQuality DemosaicQuality { get; set; } = RawDemosaicQuality.Quality;
 }

@@ -56,7 +56,7 @@ internal static class RawDeveloper
 
         using RawRgbPlanes planes = RawRgbPlanes.Allocate(configuration.MemoryAllocator, area.Width, area.Height);
         FillPlanes(mosaic, gains, planes, cancellationToken);
-        demosaicer.Demosaic(planes, mosaic.Pattern, cancellationToken);
+        demosaicer.Demosaic(planes, mosaic.Pattern, configuration.MemoryAllocator, cancellationToken);
         return Finish<TPixel>(planes, parameters, options, gains.ClipLevel, configuration, cancellationToken);
     }
 
@@ -109,6 +109,7 @@ internal static class RawDeveloper
         => quality switch
         {
             RawDemosaicQuality.Fast => HamiltonAdamsDemosaicer.Instance,
+            RawDemosaicQuality.Quality => DlmmseDemosaicer.Instance,
             _ => throw new ArgumentOutOfRangeException(nameof(quality), quality, "Unknown demosaicing quality."),
         };
 
