@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -133,7 +134,7 @@ internal sealed class Cr2Container
         List<ExifProfile> directories;
         try
         {
-            directories = new DirectoryReader(stream, allocator).Read().ToList();
+            directories = new DirectoryReader(stream, allocator, MaxExifLength).Read().ToList();
         }
         catch (ImageFormatException ex) when (ex is not InvalidImageContentException)
         {
@@ -182,9 +183,10 @@ internal sealed class Cr2Container
     /// Reads the bytes of the embedded preview JPEG.
     /// </summary>
     /// <param name="stream">The stream of the file.</param>
-    /// <returns>The preview JPEG, which is not decoded.</returns>
+    /// <param name="allocator">The allocator for the preview's buffer.</param>
+    /// <returns>The preview JPEG, which is not decoded. The caller disposes it.</returns>
     /// <exception cref="InvalidImageContentException">The file has no preview, or the preview is not inside the file.</exception>
-    public byte[] ReadPreview(Stream stream)
+    public IMemoryOwner<byte> ReadPreview(Stream stream, MemoryAllocator allocator)
     {
         if (this.PreviewLength == 0 || this.PreviewOffset + this.PreviewLength > stream.Length)
         {
@@ -192,23 +194,35 @@ internal sealed class Cr2Container
                 $"CR2 preview of {this.PreviewLength} bytes at offset {this.PreviewOffset} does not lie inside the {stream.Length} byte file.");
         }
 
-        byte[] bytes = new byte[this.PreviewLength];
-        stream.Position = this.PreviewOffset;
-        int read = 0;
-        while (read < bytes.Length)
+        IMemoryOwner<byte> owner = allocator.Allocate<byte>((int)this.PreviewLength);
+        try
         {
-            int count = stream.Read(bytes, read, bytes.Length - read);
-            if (count == 0)
+            Memory<byte> bytes = owner.Memory;
+            stream.Position = this.PreviewOffset;
+            int read = 0;
+            while (read < bytes.Length)
             {
-                throw new InvalidImageContentException("CR2 preview ends before the file does.");
+                int count = stream.Read(bytes.Span.Slice(read));
+                if (count == 0)
+                {
+                    throw new InvalidImageContentException("CR2 preview ends before the file does.");
+                }
+
+                read += count;
             }
 
-            read += count;
+            return owner;
         }
-
-        return bytes;
+        catch
+        {
+            owner.Dispose();
+            throw;
+        }
     }
 
+    // The read budget counts the bytes in the file, but the writer's output differs: an ASCII value that is
+    // not valid UTF-8 grows to three bytes per byte. This bounds the length of Exif as it would be written,
+    // after the budgeted read, so its cost is bounded too.
     private static void CheckExifLength(ExifProfile exifProfile)
     {
         long length = 0;

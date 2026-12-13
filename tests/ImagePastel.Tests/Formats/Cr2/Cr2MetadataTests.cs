@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -360,7 +361,7 @@ public class Cr2MetadataTests
 
         // The 1000D samples 12 bits, and the 1023 that exiftool reports for it is the 14-bit scale of the camera's
         // table: the masked photosites measure 256, which is 1023 divided by 4.
-        float level = expected.Split(' ').Select(float.Parse).Average() / (id == "eos-1000d" ? 4 : 1);
+        float level = expected.Split(' ').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).Average() / (id == "eos-1000d" ? 4 : 1);
         Assert.All(new[] { measured.X, measured.Y, measured.Z, measured.W }, value => Assert.InRange(value, level - BlackLevelTolerance, level + BlackLevelTolerance));
     }
 
@@ -372,8 +373,10 @@ public class Cr2MetadataTests
 
         using FileStream file = File.OpenRead(path);
         using var stream = new BufferedReadStream(Configuration.Default, file);
-        byte[] jpeg = Cr2Container.Read(stream, Configuration.Default.MemoryAllocator).ReadPreview(stream);
-        Assert.Equal(expected.PreviewSha256, Convert.ToHexStringLower(SHA256.HashData(jpeg)));
+        using (IMemoryOwner<byte> jpeg = Cr2Container.Read(stream, Configuration.Default.MemoryAllocator).ReadPreview(stream, Configuration.Default.MemoryAllocator))
+        {
+            Assert.Equal(expected.PreviewSha256, Convert.ToHexStringLower(SHA256.HashData(jpeg.Memory.Span)));
+        }
 
         var decoder = new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview };
         file.Position = 0;

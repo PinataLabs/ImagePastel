@@ -18,7 +18,9 @@ internal static class Cr2ColorData
 
     // ExifTool Canon tags, the ColorData table of 582 values: it has no version, and
     // WB_RGGBLevelsAsShot starts at index 0x19. The 20D and 350D samples have 582 values, and the four
-    // levels at index 25 equal ExifTool's WB_RGGBLevelsAsShot for both.
+    // levels at index 25 equal ExifTool's WB_RGGBLevelsAsShot for both. Their first value is 1164 (the table's
+    // size in bytes), which names no version below, so a known version decides first and 582 values are
+    // the unversioned layout only when it does not.
     private const int UnversionedCount = 582;
     private const int UnversionedAsShotIndex = 0x19;
 
@@ -69,16 +71,13 @@ internal static class Cr2ColorData
 
     private static int GetAsShotIndex(short firstValue, int count)
     {
-        if (count == UnversionedCount)
-        {
-            return UnversionedAsShotIndex;
-        }
-
-        return firstValue switch
+        int index = firstValue switch
         {
             2 or 3 or 5 or 6 or 10 or 11 or 13 or 15 => AsShotIndex,
             -3 => AsShotIndexOfVersionMinus3,
             _ => -1,
         };
+
+        return index < 0 && count == UnversionedCount ? UnversionedAsShotIndex : index;
     }
 }

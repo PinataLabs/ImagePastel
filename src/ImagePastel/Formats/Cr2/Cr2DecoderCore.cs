@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -63,7 +64,8 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         Cr2Container container = Cr2Container.Read(stream, this.Configuration.MemoryAllocator);
         if (this.target == Cr2DecodeTarget.EmbeddedPreview)
         {
-            IImageInfo previewInfo = IdentifyJpeg(this.Configuration, container.ReadPreview(stream), cancellationToken);
+            using IMemoryOwner<byte> preview = container.ReadPreview(stream, this.Configuration.MemoryAllocator);
+            IImageInfo previewInfo = IdentifyJpeg(this.Configuration, preview.Memory, cancellationToken);
             this.Dimensions = new Size(previewInfo.Width, previewInfo.Height);
             return new ImageInfo(previewInfo.PixelType, previewInfo.Width, previewInfo.Height, this.CreateMetadata(container, null, null));
         }
@@ -87,11 +89,11 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
     public RawMosaic DecodeMosaic(BufferedReadStream stream, CancellationToken cancellationToken)
         => this.DecodeMosaic(Cr2Container.Read(stream, this.Configuration.MemoryAllocator), stream, cancellationToken);
 
-    private static IImageInfo IdentifyJpeg(Configuration configuration, byte[] jpeg, CancellationToken cancellationToken)
+    private static IImageInfo IdentifyJpeg(Configuration configuration, ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken)
     {
         try
         {
-            using var stream = new MemoryStream(jpeg, writable: false);
+            using var stream = new ReadOnlyMemoryStream(jpeg);
             return new JpegDecoder { IgnoreMetadata = true }.Identify(configuration, stream, cancellationToken);
         }
         catch (Exception ex) when (ex is NotSupportedException or (ImageFormatException and not InvalidImageContentException))
@@ -103,12 +105,15 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
     private Image<TPixel> DecodePreview<TPixel>(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        byte[] jpeg = container.ReadPreview(stream);
+        using IMemoryOwner<byte> jpeg = container.ReadPreview(stream, this.Configuration.MemoryAllocator);
         Image<TPixel> image;
         try
         {
-            using var jpegStream = new MemoryStream(jpeg, writable: false);
-            image = new JpegDecoder { IgnoreMetadata = this.ignoreMetadata }.Decode<TPixel>(this.Configuration, jpegStream, cancellationToken);
+            using var jpegStream = new ReadOnlyMemoryStream(jpeg.Memory);
+
+            // The preview's own metadata is not read: its Exif is replaced by the container's below, and an
+            // Exif of any size would be parsed without a budget.
+            image = new JpegDecoder { IgnoreMetadata = true }.Decode<TPixel>(this.Configuration, jpegStream, cancellationToken);
         }
         catch (Exception ex) when (ex is NotSupportedException or (ImageFormatException and not InvalidImageContentException))
         {
