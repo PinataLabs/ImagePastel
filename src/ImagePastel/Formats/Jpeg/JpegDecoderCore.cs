@@ -59,7 +59,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// <summary>
     /// Contains exif data.
     /// </summary>
-    private byte[] exifData;
+    private readonly JpegProfileSegments exifData = new();
 
     /// <summary>
     /// Whether the image has an ICC marker.
@@ -69,7 +69,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// <summary>
     /// Contains ICC data.
     /// </summary>
-    private byte[] iccData;
+    private readonly JpegProfileSegments iccData = new();
 
     /// <summary>
     /// The profile parsed from <see cref="iccData"/>, and the array it was parsed from (a later APP2
@@ -95,7 +95,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// <summary>
     /// Contains XMP data.
     /// </summary>
-    private byte[] xmpData;
+    private readonly JpegProfileSegments xmpData = new();
 
     /// <summary>
     /// Contains information about the JFIF marker.
@@ -720,7 +720,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     {
         if (this.hasExif)
         {
-            this.Metadata.ExifProfile = new ExifProfile(this.exifData);
+            this.Metadata.ExifProfile = new ExifProfile(this.exifData.ToArray());
         }
     }
 
@@ -781,9 +781,10 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
     private IccProfile GetIccProfile()
     {
-        if (!ReferenceEquals(this.parsedIcc.Data, this.iccData))
+        byte[] data = this.iccData.ToArray();
+        if (!ReferenceEquals(this.parsedIcc.Data, data))
         {
-            this.parsedIcc = (this.iccData, new IccProfile(this.iccData));
+            this.parsedIcc = (data, new IccProfile(data));
         }
 
         return this.parsedIcc.Profile;
@@ -808,7 +809,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     {
         if (this.hasXmp)
         {
-            var profile = new XmpProfile(this.xmpData);
+            var profile = new XmpProfile(this.xmpData.ToArray());
             this.Metadata.XmpProfile = profile;
         }
     }
@@ -843,19 +844,6 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         IExifValue<Rational> resolution = this.Metadata.ExifProfile.GetValue(tag);
 
         return resolution is null ? 0 : resolution.Value.ToDouble();
-    }
-
-    /// <summary>
-    /// Extends the profile with additional data.
-    /// </summary>
-    /// <param name="profile">The profile data array.</param>
-    /// <param name="extension">The array containing addition profile data.</param>
-    private void ExtendProfile(ref byte[] profile, byte[] extension)
-    {
-        int currentLength = profile.Length;
-
-        Array.Resize(ref profile, currentLength + extension.Length);
-        Buffer.BlockCopy(extension, 0, profile, currentLength, extension.Length);
     }
 
     /// <summary>
@@ -925,15 +913,8 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             byte[] profile = new byte[remaining];
             stream.Read(profile, 0, remaining);
 
-            if (this.exifData is null)
-            {
-                this.exifData = profile;
-            }
-            else
-            {
-                // If the EXIF information exceeds 64K, it will be split over multiple APP1 markers.
-                this.ExtendProfile(ref this.exifData, profile);
-            }
+            // If the EXIF information exceeds 64K, it will be split over multiple APP1 markers.
+            this.exifData.Add(profile);
 
             remaining = 0;
         }
@@ -956,15 +937,8 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                 byte[] profile = new byte[remaining];
                 stream.Read(profile, 0, remaining);
 
-                if (this.xmpData is null)
-                {
-                    this.xmpData = profile;
-                }
-                else
-                {
-                    // If the XMP information exceeds 64K, it will be split over multiple APP1 markers.
-                    this.ExtendProfile(ref this.xmpData, profile);
-                }
+                // If the XMP information exceeds 64K, it will be split over multiple APP1 markers.
+                this.xmpData.Add(profile);
 
                 remaining = 0;
             }
@@ -999,15 +973,8 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             byte[] profile = new byte[remaining];
             stream.Read(profile, 0, remaining);
 
-            if (this.iccData is null)
-            {
-                this.iccData = profile;
-            }
-            else
-            {
-                // If the ICC information exceeds 64K, it will be split over multiple APP2 markers
-                this.ExtendProfile(ref this.iccData, profile);
-            }
+            // If the ICC information exceeds 64K, it will be split over multiple APP2 markers
+            this.iccData.Add(profile);
         }
         else
         {
