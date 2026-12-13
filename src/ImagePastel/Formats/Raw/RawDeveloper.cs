@@ -16,7 +16,8 @@ namespace PinataLabs.ImagePastel.Formats.Raw;
 /// </summary>
 /// <remarks>
 /// The stages run in this order: black and white levels, white balance and exposure (one gain per channel),
-/// demosaicing, clipping at the lowest white-balanced saturation level, the colour matrix, clamping, the output
+/// demosaicing, clipping at the lowest white-balanced saturation level (the white level's place in the encoding
+/// range, so a frame that clips is no brighter than one that does not), the colour matrix, clamping, the output
 /// transfer curve. The clip comes before the matrix because only then is a saturated pixel still neutral: a pixel
 /// that one channel clipped would otherwise leave the matrix tinted.
 /// </remarks>
@@ -55,9 +56,9 @@ internal static class RawDeveloper
         Rectangle area = mosaic.ActiveArea;
 
         using RawRgbPlanes planes = RawRgbPlanes.Allocate(configuration.MemoryAllocator, area.Width, area.Height);
-        FillPlanes(mosaic, gains, planes, cancellationToken);
+        float clipLevel = FillPlanes(mosaic, gains, planes, cancellationToken);
         demosaicer.Demosaic(planes, mosaic.Pattern, configuration.MemoryAllocator, cancellationToken);
-        return Finish<TPixel>(planes, parameters, options, gains.ClipLevel, configuration, cancellationToken);
+        return Finish<TPixel>(planes, parameters, options, clipLevel, configuration, cancellationToken);
     }
 
     /// <summary>
@@ -114,25 +115,36 @@ internal static class RawDeveloper
         };
 
     /// <summary>
-    /// Applies the levels and the gains. Each photosite's value goes to the plane of its colour.
+    /// Applies the levels and the gains. Each photosite's value goes to the plane of its colour. Samples are
+    /// scaled by the whole encoding range above black, so that brightness does not depend on where the
+    /// sensor clips.
     /// </summary>
-    private static void FillPlanes(RawMosaic mosaic, Gains gains, RawRgbPlanes planes, CancellationToken cancellationToken)
+    /// <returns>
+    /// The level at which a saturated photosite lies once the gains are applied: the lowest gain times the
+    /// saturation <c>(white - black) / (maximum - black)</c>, the lowest over the CFA places. It is the lowest
+    /// gain when the sensor saturates at the maximum.
+    /// </returns>
+    private static float FillPlanes(RawMosaic mosaic, Gains gains, RawRgbPlanes planes, CancellationToken cancellationToken)
     {
         Rectangle area = mosaic.ActiveArea;
         CfaPattern pattern = mosaic.Pattern;
 
         Span<float> black = stackalloc float[CfaPosition.Count];
         Span<float> scale = stackalloc float[CfaPosition.Count];
+        float saturation = 1;
         for (int position = 0; position < CfaPosition.Count; position++)
         {
             int row = position >> 1;
             int column = position & 1;
             float blackLevel = mosaic.BlackLevel.At(row, column);
-            float range = mosaic.WhiteLevel - blackLevel;
-            if (!(range > 0) || float.IsInfinity(range))
+            float range = mosaic.SampleMaximum - blackLevel;
+            float clipRange = mosaic.WhiteLevel - blackLevel;
+            if (!(clipRange > 0) || !(range >= clipRange) || float.IsInfinity(range))
             {
-                throw new InvalidImageContentException($"The white level {mosaic.WhiteLevel} is not above the black level {blackLevel}.");
+                throw new InvalidImageContentException($"The white level {mosaic.WhiteLevel} is not above the black level {blackLevel}, or the sample maximum {mosaic.SampleMaximum} is below it.");
             }
+
+            saturation = Math.Min(saturation, clipRange / range);
 
             black[position] = blackLevel;
             scale[position] = gains.Channel((int)pattern.ColorAt(row, column)) / range;
@@ -155,6 +167,8 @@ internal static class RawDeveloper
                 }
             }
         }
+
+        return saturation * gains.ClipLevel;
     }
 
     private static Gains ResolveGains(RawDevelopmentParameters parameters, RawDevelopmentOptions options)

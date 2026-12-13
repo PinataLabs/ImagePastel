@@ -167,6 +167,45 @@ public class RawDeveloperTests
     }
 
     [Fact]
+    public void Develop_ClippedNeutralHighlightWithTheDetectedWhiteLevel_IsNeutralInClipMode()
+    {
+        // The sensor clips at 9000 in every channel, short of the 10000 the bit depth allows.
+        using RawMosaic clipped = RawTestMosaic.Flat(16, 16, CfaPattern.Rggb, 9000, 9000, 9000);
+        int detected = RawWhiteLevel.Detect(clipped.Samples, clipped.ActiveArea, clipped.BlackLevel, RawTestMosaic.White, Configuration.Default.MemoryAllocator, Token);
+        using RawMosaic detectedMosaic = RawTestMosaic.Flat(16, 16, CfaPattern.Rggb, 9000, 9000, 9000, white: detected, maximum: RawTestMosaic.White);
+        RawDevelopmentOptions options = CameraRgb(new RawWhiteBalanceMultipliers(2, 1, 1.5F));
+        options.HighlightMode = RawHighlightMode.Clip;
+
+        using Image<RgbaVector> withBitDepth = Develop(clipped, options);
+        using Image<RgbaVector> withDetected = Develop(detectedMosaic, options);
+
+        Assert.Equal(9000, detected);
+
+        // Treated as unclipped, the highlight stays below white and the balance tints it. With the detected
+        // level every channel clips at the saturation, 0.9 of the encoding range, and the highlight is neutral.
+        AssertPixel(withBitDepth, 8, 8, 1F, 0.9F, 1F);
+        AssertPixel(withDetected, 8, 8, 0.9F, 0.9F, 0.9F);
+    }
+
+    [Fact]
+    public void Develop_ClippedAndUnclippedFrameWithTheSameMidtones_DevelopToTheSameMidtones()
+    {
+        // The left half is a mid-tone. The right half is highlight: the sensor clips at 9000 in one frame
+        // and reaches the 10000 limit in the other.
+        using RawMosaic unclipped = RawTestMosaic.Create(24, 24, CfaPattern.Rggb, (_, x) => x < 12 ? (ushort)3000 : (ushort)10000, black: new CfaBlackLevel(100, 100, 100, 100));
+        using RawMosaic clipped = RawTestMosaic.Create(24, 24, CfaPattern.Rggb, (_, x) => x < 12 ? (ushort)3000 : (ushort)9000, black: new CfaBlackLevel(100, 100, 100, 100), white: 9000, maximum: 10000);
+        RawDevelopmentOptions options = CameraRgb(new RawWhiteBalanceMultipliers(2, 1, 1.5F));
+        options.HighlightMode = RawHighlightMode.Clip;
+
+        using Image<RgbaVector> a = Develop(unclipped, options);
+        using Image<RgbaVector> b = Develop(clipped, options);
+
+        (float r, float g, float bl) = RawTestMosaic.At(a, 3, 12);
+        AssertPixel(b, 3, 12, r, g, bl);
+        Assert.Equal(2900 / 9900F, g, 4);
+    }
+
+    [Fact]
     public void Develop_PreserveMode_KeepsBalancedValuesAboveOne()
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 8000, 10000, 4000);
