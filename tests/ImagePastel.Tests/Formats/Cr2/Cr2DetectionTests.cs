@@ -40,9 +40,6 @@ public class Cr2DetectionTests
         Assert.Same(TiffFormat.Instance, Image.DetectFormat(CreateConfiguration(), bytes));
     }
 
-    // A CR2 header is a TIFF header too, so the order of the two modules decides which format a CR2 file
-    // is. These two tests pin that order. If the second one fails, the format manager has changed the order
-    // it offers its detectors in, and the CR2 module must move to the other side of the TIFF module.
     [Fact]
     public void DetectFormat_Cr2ModuleConfiguredBeforeTiff_WinsOverTiff()
     {
@@ -52,11 +49,11 @@ public class Cr2DetectionTests
     }
 
     [Fact]
-    public void DetectFormat_Cr2ModuleConfiguredAfterTiff_LosesToTiff()
+    public void DetectFormat_Cr2ModuleConfiguredAfterTiff_WinsOverTiff()
     {
         var configuration = new Configuration(new TiffConfigurationModule(), new Cr2ConfigurationModule());
 
-        Assert.Same(TiffFormat.Instance, Image.DetectFormat(configuration, Cr2Header));
+        Assert.Same(Cr2Format.Instance, Image.DetectFormat(configuration, Cr2Header));
     }
 
     [Fact]

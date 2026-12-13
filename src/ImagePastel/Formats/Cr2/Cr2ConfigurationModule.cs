@@ -4,10 +4,8 @@
 namespace PinataLabs.ImagePastel.Formats.Cr2;
 
 /// <summary>
-/// Registers the image decoders and mime type detectors for the Canon CR2 format. Configure it before
-/// <see cref="Tiff.TiffConfigurationModule"/>, so that a CR2 file is not taken for a TIFF file:
-/// <see cref="ImageFormatManager"/> offers its detectors newest first and the last one that knows a header
-/// wins, so the module configured first does.
+/// Registers the image decoders and mime type detectors for the Canon CR2 format. A CR2 header is a TIFF
+/// header too, so the CR2 detector is placed ahead of any TIFF detector.
 /// </summary>
 internal sealed class Cr2ConfigurationModule : IConfigurationModule
 {
@@ -15,6 +13,6 @@ internal sealed class Cr2ConfigurationModule : IConfigurationModule
     public void Configure(Configuration configuration)
     {
         configuration.ImageFormatsManager.SetDecoder(Cr2Format.Instance, new Cr2Decoder());
-        configuration.ImageFormatsManager.AddImageFormatDetector(new Cr2ImageFormatDetector());
+        configuration.ImageFormatsManager.AddImageFormatDetectorBefore<Tiff.TiffImageFormatDetector>(new Cr2ImageFormatDetector());
     }
 }
