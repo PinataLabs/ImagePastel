@@ -36,8 +36,9 @@ internal class DirectoryReader
     /// <param name="stream">The stream.</param>
     /// <param name="allocator">The allocator.</param>
     /// <param name="maxValueBytes">
-    /// The most bytes the values of all directories may total, counted each time a range is read, or a
-    /// negative number for no limit. Reading past it throws <see cref="InvalidImageContentException"/>.
+    /// The most bytes the values of all directories may total, counted each time a range is read, with a
+    /// fixed cost for each entry, or a negative number for no limit. Reading past it throws
+    /// <see cref="InvalidImageContentException"/>.
     /// </param>
     public DirectoryReader(Stream stream, MemoryAllocator allocator, long maxValueBytes)
     {
