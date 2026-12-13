@@ -31,6 +31,10 @@ namespace PinataLabs.ImagePastel.Formats.Png;
 /// </summary>
 internal sealed class PngDecoderCore : IImageDecoderInternals
 {
+    // The JPEG XL decoder's cap on an Exif or XMP box (JxlContainer.BlockSizeLimit). Deflate expands data
+    // up to about a thousand times, so without a cap a 1 MB file of text chunks inflated to gigabytes.
+    private const int MaxInflatedMetadataBytes = 64 << 20;
+
     /// <summary>
     /// Reusable buffer.
     /// </summary>
@@ -50,6 +54,12 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// Used the manage memory allocations.
     /// </summary>
     private readonly MemoryAllocator memoryAllocator;
+
+    /// <summary>
+    /// The bytes the zTXt, iTXt and iCCP chunks of one file may still inflate to, kept or not (#455). A chunk
+    /// whose data would exceed it is dropped.
+    /// </summary>
+    private long inflatedMetadataBudget = MaxInflatedMetadataBytes;
 
     /// <summary>
     /// The cICP, sRGB, cHRM and gAMA chunks read before the image data.
@@ -1402,14 +1412,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         }
         else
         {
-            // Try to merge existing keys with the ones from the new profile
-            foreach (IExifValue newKey in newProfile.Values)
-            {
-                if (replaceExistingKeys || metadata.ExifProfile.GetValueInternal(newKey.Tag) is null)
-                {
-                    metadata.ExifProfile.SetValueInternal(newKey.Tag, newKey.GetValue());
-                }
-            }
+            metadata.ExifProfile.MergeValues(newProfile, replaceExistingKeys);
         }
     }
 
@@ -1558,48 +1561,23 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         const int MaxProfileSize = 50_000_000;
 
         profileBytes = null;
-        using var memoryStream = new MemoryStream(compressedData.ToArray());
-        using var bufferedStream = new BufferedReadStream(this.Configuration, memoryStream);
-        using var inflateStream = new ZlibInflateStream(bufferedStream);
-        if (!inflateStream.AllocateNewBytes(compressedData.Length, false))
+        if (!this.TryInflateMetadata(compressedData, MaxProfileSize, out ArraySegment<byte> uncompressed))
         {
             return false;
         }
 
-        try
+        // The profile starts with its size.
+        if (uncompressed.Count >= 4)
         {
-            using var uncompressed = new MemoryStream();
-            byte[] readBuffer = new byte[4096];
-            int bytesRead;
-            while ((bytesRead = inflateStream.CompressedStream.Read(readBuffer, 0, readBuffer.Length)) > 0)
+            uint declaredSize = BinaryPrimitives.ReadUInt32BigEndian(uncompressed);
+            if (declaredSize is < MinProfileSize or >= MaxProfileSize)
             {
-                if (uncompressed.Length + bytesRead > MaxProfileSize)
-                {
-                    return false;
-                }
-
-                long previousLength = uncompressed.Length;
-                uncompressed.Write(readBuffer, 0, bytesRead);
-
-                // The profile starts with its size, so stop as soon as that size cannot be valid.
-                if (previousLength < 4 && uncompressed.Length >= 4)
-                {
-                    uint declaredSize = BinaryPrimitives.ReadUInt32BigEndian(uncompressed.GetBuffer());
-                    if (declaredSize is < MinProfileSize or >= MaxProfileSize)
-                    {
-                        return false;
-                    }
-                }
+                return false;
             }
+        }
 
-            profileBytes = uncompressed.ToArray();
-            return true;
-        }
-        catch (InvalidDataException)
-        {
-            // The deflate stream reports corrupt compressed data with a generic exception.
-            return false;
-        }
+        profileBytes = uncompressed.ToArray();
+        return true;
     }
 
     /// <summary>
@@ -1611,29 +1589,60 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// <returns>The <see cref="bool"/>.</returns>
     private bool TryUncompressTextData(ReadOnlySpan<byte> compressedData, Encoding encoding, out string value)
     {
-        using (var memoryStream = new MemoryStream(compressedData.ToArray()))
-        using (var bufferedStream = new BufferedReadStream(this.Configuration, memoryStream))
-        using (var inflateStream = new ZlibInflateStream(bufferedStream))
+        if (!this.TryInflateMetadata(compressedData, MaxInflatedMetadataBytes, out ArraySegment<byte> uncompressed))
         {
-            if (!inflateStream.AllocateNewBytes(compressedData.Length, false))
-            {
-                value = null;
-                return false;
-            }
-
-            var uncompressedBytes = new List<byte>();
-
-            // Note: this uses a buffer which is only 4 bytes long to read the stream, maybe allocating a larger buffer makes sense here.
-            int bytesRead = inflateStream.CompressedStream.Read(this.buffer, 0, this.buffer.Length);
-            while (bytesRead != 0)
-            {
-                uncompressedBytes.AddRange(this.buffer.AsSpan(0, bytesRead).ToArray());
-                bytesRead = inflateStream.CompressedStream.Read(this.buffer, 0, this.buffer.Length);
-            }
-
-            value = encoding.GetString(uncompressedBytes.ToArray());
-            return true;
+            value = null;
+            return false;
         }
+
+        value = encoding.GetString(uncompressed.Array, uncompressed.Offset, uncompressed.Count);
+        return true;
+    }
+
+    /// <summary>
+    /// Inflates the zlib data of a metadata chunk. Every byte inflated counts against
+    /// <see cref="inflatedMetadataBudget"/>, so the chunks of a file inflate a bounded amount in all.
+    /// </summary>
+    /// <param name="compressedData">The zlib data.</param>
+    /// <param name="maxLength">The most bytes the chunk may inflate to.</param>
+    /// <param name="uncompressed">The inflated bytes.</param>
+    /// <returns>False if the data is corrupt, or inflates to more than <paramref name="maxLength"/> or the budget.</returns>
+    private bool TryInflateMetadata(ReadOnlySpan<byte> compressedData, int maxLength, out ArraySegment<byte> uncompressed)
+    {
+        uncompressed = default;
+        using var memoryStream = new MemoryStream(compressedData.ToArray());
+        using var bufferedStream = new BufferedReadStream(this.Configuration, memoryStream);
+        using var inflateStream = new ZlibInflateStream(bufferedStream);
+        if (!inflateStream.AllocateNewBytes(compressedData.Length, false))
+        {
+            return false;
+        }
+
+        var output = new MemoryStream();
+        byte[] readBuffer = new byte[4096];
+        try
+        {
+            int bytesRead;
+            while ((bytesRead = inflateStream.CompressedStream.Read(readBuffer, 0, readBuffer.Length)) > 0)
+            {
+                this.inflatedMetadataBudget -= bytesRead;
+                if (this.inflatedMetadataBudget < 0 || output.Length + bytesRead > maxLength)
+                {
+                    this.inflatedMetadataBudget = Math.Max(this.inflatedMetadataBudget, 0);
+                    return false;
+                }
+
+                output.Write(readBuffer, 0, bytesRead);
+            }
+        }
+        catch (InvalidDataException)
+        {
+            // The deflate stream reports corrupt compressed data with a generic exception.
+            return false;
+        }
+
+        uncompressed = new ArraySegment<byte>(output.GetBuffer(), 0, (int)output.Length);
+        return true;
     }
 
     /// <summary>
