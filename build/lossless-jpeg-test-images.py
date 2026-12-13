@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 OUT = Path(__file__).resolve().parent.parent / "tests" / "Images" / "Input" / "Jpg" / "lossless"
 
@@ -82,14 +83,22 @@ def read_pnm(data):
     return maxval, list(body)
 
 
-# name, width, height, channels, precision, seed
+class Source(NamedTuple):
+    name: str
+    width: int
+    height: int
+    channels: int
+    precision: int
+    seed: int
+
+
 SOURCES = [
-    ("gray2", 37, 29, 1, 2, 1),
-    ("gray8", 37, 29, 1, 8, 2),
-    ("gray12", 37, 29, 1, 12, 3),
-    ("gray16", 37, 29, 1, 16, 4),
-    ("rgb8", 35, 27, 3, 8, 5),
-    ("rgb16", 35, 27, 3, 16, 6),
+    Source("gray2", width=37, height=29, channels=1, precision=2, seed=1),
+    Source("gray8", width=37, height=29, channels=1, precision=8, seed=2),
+    Source("gray12", width=37, height=29, channels=1, precision=12, seed=3),
+    Source("gray16", width=37, height=29, channels=1, precision=16, seed=4),
+    Source("rgb8", width=35, height=27, channels=3, precision=8, seed=5),
+    Source("rgb16", width=35, height=27, channels=3, precision=16, seed=6),
 ]
 
 SCANS = {
@@ -100,11 +109,22 @@ SCANS = {
 }
 
 
-# name, predictor, restart interval in MCU rows, then (H, V) per component
+class Sampling(NamedTuple):
+    h: int
+    v: int
+
+
+class Subsampled(NamedTuple):
+    name: str
+    predictor: int
+    restart_rows: int  # restart interval in MCU rows, 0 for none
+    factors: list  # one Sampling per component
+
+
 SUBSAMPLED = [
-    ("h2v1-psv4", 4, 0, [(2, 1), (1, 1), (1, 1)]),
-    ("h2v2-psv6-restart1", 6, 1, [(2, 2), (1, 1), (1, 1)]),
-    ("h1v2-h2v1-h1v1-psv7", 7, 0, [(1, 2), (2, 1), (1, 1)]),
+    Subsampled("h2v1-psv4", predictor=4, restart_rows=0, factors=[Sampling(2, 1), Sampling(1, 1), Sampling(1, 1)]),
+    Subsampled("h2v2-psv6-restart1", predictor=6, restart_rows=1, factors=[Sampling(2, 2), Sampling(1, 1), Sampling(1, 1)]),
+    Subsampled("h1v2-h2v1-h1v1-psv7", predictor=7, restart_rows=0, factors=[Sampling(1, 2), Sampling(2, 1), Sampling(1, 1)]),
 ]
 SUBSAMPLED_SIZE = (37, 29)
 
@@ -161,8 +181,8 @@ def predict(psv, ra, rb, rc):
 
 def encode_subsampled(width, height, precision, psv, restart_rows, factors, planes):
     """A single interleaved scan (ITU T.81 A.2.3, H.1.2). planes[i] is (width, height, samples)."""
-    hmax = max(h for h, _ in factors)
-    vmax = max(v for _, v in factors)
+    hmax = max(f.h for f in factors)
+    vmax = max(f.v for f in factors)
     mcus_per_line = -(-width // hmax)
     mcu_rows = -(-height // vmax)
 
@@ -171,8 +191,8 @@ def encode_subsampled(width, height, precision, psv, restart_rows, factors, plan
 
     out = bytearray(b"\xff\xd8")
     sof = struct.pack(">BHHB", precision, height, width, len(factors))
-    for i, (h, v) in enumerate(factors):
-        sof += bytes([COMPONENT_IDS[i], (h << 4) | v, 0])
+    for i, f in enumerate(factors):
+        sof += bytes([COMPONENT_IDS[i], (f.h << 4) | f.v, 0])
     out += segment(0xC3, sof)
     tables = []
     for i, (counts, symbols) in enumerate(SUBSAMPLED_TABLES):
@@ -200,11 +220,11 @@ def encode_subsampled(width, height, precision, psv, restart_rows, factors, plan
             restarts += 1
         first_mcu_row = mcu_y % restart_rows == 0 if restart_rows else mcu_y == 0
         for mcu_x in range(mcus_per_line):
-            for i, (h, v) in enumerate(factors):
-                for dy in range(v):
-                    for dx in range(h):
-                        x = mcu_x * h + dx
-                        y = mcu_y * v + dy
+            for i, f in enumerate(factors):
+                for dy in range(f.v):
+                    for dx in range(f.h):
+                        x = mcu_x * f.h + dx
+                        y = mcu_y * f.v + dy
                         if first_mcu_row and dy == 0:
                             prediction = sample(i, x - 1, y) if x else 1 << (precision - 1)
                         elif x == 0:
@@ -232,19 +252,20 @@ def write_subsampled(djpeg):
     """Writes the subsampled files and their per-component sources. Returns README rows."""
     width, height = SUBSAMPLED_SIZE
     rows = []
-    for name, psv, restart_rows, factors in SUBSAMPLED:
-        hmax = max(h for h, _ in factors)
-        vmax = max(v for _, v in factors)
+    for case in SUBSAMPLED:
+        name, psv, restart_rows, factors = case.name, case.predictor, case.restart_rows, case.factors
+        hmax = max(f.h for f in factors)
+        vmax = max(f.v for f in factors)
         planes = []
-        for i, (h, v) in enumerate(factors):
+        for i, f in enumerate(factors):
             # Component dimensions: ITU T.81 A.1.1.
-            plane_width = -(-width * h // hmax)
-            plane_height = -(-height * v // vmax)
+            plane_width = -(-width * f.h // hmax)
+            plane_height = -(-height * f.v // vmax)
             samples = synthesise(plane_width, plane_height, 1, 255, 20 + i)
             write_pnm(OUT / f"{name}-c{i}.pgm", plane_width, plane_height, 1, 255, samples)
             planes.append((plane_width, plane_height, samples))
         (OUT / f"{name}.jpg").write_bytes(encode_subsampled(width, height, 8, psv, restart_rows, factors, planes))
-        sampling = ", ".join(f"{h}x{v}" for h, v in factors)
+        sampling = ", ".join(f"{f.h}x{f.v}" for f in factors)
         restart = f"{restart_rows} MCU row" if restart_rows else "none"
         rows.append(f"| `{name}.jpg` | {sampling} | {psv} | {restart} | `{name}-c<i>.pgm` |")
         check_subsampled(djpeg, name, factors, planes)
@@ -254,15 +275,15 @@ def write_subsampled(djpeg):
 def check_subsampled(djpeg, name, factors, planes):
     """djpeg upsamples a lossless component by repeating samples, so its output maps back to each plane."""
     width, height = SUBSAMPLED_SIZE
-    hmax = max(h for h, _ in factors)
-    vmax = max(v for _, v in factors)
+    hmax = max(f.h for f in factors)
+    vmax = max(f.v for f in factors)
     decoded = subprocess.run([djpeg, "-pnm", f"{name}.jpg"], cwd=OUT, check=True, capture_output=True).stdout
     _, actual = read_pnm(decoded)
-    for i, (h, v) in enumerate(factors):
+    for i, f in enumerate(factors):
         plane_width, _, samples = planes[i]
         for y in range(height):
             for x in range(width):
-                expected = samples[(y * v // vmax) * plane_width + x * h // hmax]
+                expected = samples[(y * f.v // vmax) * plane_width + x * f.h // hmax]
                 if actual[(y * width + x) * len(factors) + i] != expected:
                     sys.exit(f"{name}.jpg: djpeg output differs from component {i} at {x},{y}")
 
@@ -296,12 +317,12 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
 
     sources = {}
-    for name, width, height, channels, precision, seed in SOURCES:
-        maxval = (1 << precision) - 1
-        samples = synthesise(width, height, channels, maxval, seed)
-        extension = "pgm" if channels == 1 else "ppm"
-        write_pnm(OUT / f"{name}.{extension}", width, height, channels, maxval, samples)
-        sources[name] = (f"{name}.{extension}", precision, samples)
+    for source in SOURCES:
+        maxval = (1 << source.precision) - 1
+        samples = synthesise(source.width, source.height, source.channels, maxval, source.seed)
+        extension = "pgm" if source.channels == 1 else "ppm"
+        write_pnm(OUT / f"{source.name}.{extension}", source.width, source.height, source.channels, maxval, samples)
+        sources[source.name] = (f"{source.name}.{extension}", source.precision, samples)
 
     for name, script in SCANS.items():
         (OUT / f"{name}.scans").write_text(script, encoding="ascii", newline="\n")
@@ -360,9 +381,9 @@ def write_readme(version, commands, subsampled):
         "| File | Size | Components | Precision |",
         "|---|---|---|---|",
     ]
-    for name, width, height, channels, precision, _ in SOURCES:
-        extension = "pgm" if channels == 1 else "ppm"
-        lines.append(f"| `{name}.{extension}` | {width}×{height} | {channels} | {precision} |")
+    for source in SOURCES:
+        extension = "pgm" if source.channels == 1 else "ppm"
+        lines.append(f"| `{source.name}.{extension}` | {source.width}×{source.height} | {source.channels} | {source.precision} |")
     lines += [
         "",
         "Each source has four bands: a gradient, noise, a noisy diagonal gradient, and full-range jumps.",

@@ -85,6 +85,9 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
         this.acHuffmanTables = new HuffmanTable[maxTables];
     }
 
+    /// <inheritdoc/>
+    public JpegFrameTypes AcceptedFrameTypes => JpegFrameTypes.Dct;
+
     /// <summary>
     /// Sets reset interval determined by RST markers.
     /// </summary>
@@ -777,15 +780,15 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
     /// <summary>
     /// Build the huffman table using code lengths and code values.
     /// </summary>
-    /// <param name="type">Table type.</param>
+    /// <param name="tableClass">Table class.</param>
     /// <param name="index">Table index.</param>
     /// <param name="codeLengths">Code lengths.</param>
     /// <param name="values">Code values.</param>
     /// <param name="workspace">The provided spare workspace memory, can be dirty.</param>
     [MethodImpl(InliningOptions.ShortMethod)]
-    public void BuildHuffmanTable(int type, int index, ReadOnlySpan<byte> codeLengths, ReadOnlySpan<byte> values, Span<uint> workspace)
+    public void BuildHuffmanTable(HuffmanTableClass tableClass, int index, ReadOnlySpan<byte> codeLengths, ReadOnlySpan<byte> values, Span<uint> workspace)
     {
-        HuffmanTable[] tables = type == 0 ? this.dcHuffmanTables : this.acHuffmanTables;
+        HuffmanTable[] tables = tableClass == HuffmanTableClass.Dc ? this.dcHuffmanTables : this.acHuffmanTables;
         tables[index] = new HuffmanTable(codeLengths, values, workspace);
     }
 }

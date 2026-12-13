@@ -11,6 +11,11 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
 internal interface IJpegScanDecoder
 {
     /// <summary>
+    /// Gets the kinds of frame this decoder decodes. A frame of another kind is not read past its header.
+    /// </summary>
+    JpegFrameTypes AcceptedFrameTypes { get; }
+
+    /// <summary>
     /// Sets the restart interval from the DRI marker, in MCUs. Zero means no restart markers.
     /// </summary>
     int ResetInterval { set; }
@@ -46,12 +51,12 @@ internal interface IJpegScanDecoder
     /// <summary>
     /// Builds the Huffman table of a DHT marker.
     /// </summary>
-    /// <param name="type">The table class: 0 for DC and lossless tables, 1 for AC tables.</param>
+    /// <param name="tableClass">The table class.</param>
     /// <param name="index">The table destination.</param>
     /// <param name="codeLengths">The number of codes of each length, at indices 1 to 16.</param>
     /// <param name="values">The symbols in order of increasing code length.</param>
     /// <param name="workspace">Spare memory of <see cref="HuffmanTable.WorkspaceByteSize"/> bytes.</param>
-    void BuildHuffmanTable(int type, int index, ReadOnlySpan<byte> codeLengths, ReadOnlySpan<byte> values, Span<uint> workspace);
+    void BuildHuffmanTable(HuffmanTableClass tableClass, int index, ReadOnlySpan<byte> codeLengths, ReadOnlySpan<byte> values, Span<uint> workspace);
 
     /// <summary>
     /// Decodes the entropy-coded data of one scan.
