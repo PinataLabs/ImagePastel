@@ -201,7 +201,8 @@ internal static class RawDeveloper
         }
 
         // The lowest multiplier belongs to the channel that saturates first once balanced. Scaling it to 1 makes
-        // that saturation level, and so a clipped highlight, white.
+        // every channel clip at that level, so a clipped highlight is neutral at s · exposure, where
+        // s = (white - black) / (maximum - black): grey, not white, when the sensor clips below the maximum.
         float lowest = Math.Min(multipliers.Red, Math.Min(multipliers.Green, multipliers.Blue));
         float exposure = (float)Math.Pow(2, options.ExposureEv);
         return new Gains(

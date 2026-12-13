@@ -21,14 +21,24 @@ namespace PinataLabs.ImagePastel.Formats.Raw;
 /// </para>
 /// <para>
 /// Each of the four places of the CFA block is read on its own, inside the active area only: the masked
-/// border holds values, such as the top of the range, that no light produced. A place has a saturation
-/// when the highest value with at least <see cref="MinimumCount"/> photosites has a spike: that value and
-/// the one below hold at least <see cref="SpikeRatio"/> times the most that any of the next
-/// <see cref="NeighbourWidth"/> values holds. The committed and fetched CR2 samples that clip hold 13 to
-/// 17,000 photosites at their one clipped value and nothing at the values around it, while the highest
-/// values of a scene that does not clip are isolated photosites or a thin falling tail, so neither
-/// threshold is close to a sample. The value must also lie in the top quarter of the range from the black
-/// level to <c>2^bits - 1</c>, so that a dark frame cannot supply one.
+/// border holds values, such as the top of the range, that no light produced. A spike is a run of at most
+/// <see cref="SpikeWidth"/> adjacent values whose top value holds at least <see cref="MinimumCount"/>
+/// photosites. The run must hold at least <see cref="SpikeRatio"/> times as many photosites as the fullest
+/// of the <see cref="NeighbourWidth"/> values below it, and as all the photosites above it: a clipped
+/// highlight is the top of what its place holds, while a noisy area, a sky or a quantisation comb that
+/// does not clip keeps a tail above any value that piles up. Photosites at <c>2^bits - 1</c> are stuck or
+/// saturate on their own, so they do not count above a lower spike. A place's saturation is the lowest
+/// value of its strongest spike, so that a few stray photosites above the clip do not hide it. The value
+/// must lie in the top quarter of the range from the black level to <c>2^bits - 1</c>, so that a dark
+/// frame cannot supply one. Many hot photosites at one shared value, and a quantisation comb whose period
+/// exceeds <see cref="NeighbourWidth"/>, can still pass for a clip; a wider window would miss sparse real
+/// clips, which cost more: their highlights keep a tint.
+/// </para>
+/// <para>
+/// The committed and fetched CR2 samples that clip hold 13 to 17,400 photosites at one value, none above
+/// it, and at most 15 at any of the 40 values below it. No sample that does not clip reaches the top
+/// quarter, so the corpus cannot show a false level: <c>RawWhiteLevelSyntheticTests</c> draws the scenes
+/// that can, from seeded noise.
 /// </para>
 /// <para>
 /// The white level is the lowest saturation found, so that every colour clips together and a clipped
@@ -39,12 +49,13 @@ namespace PinataLabs.ImagePastel.Formats.Raw;
 internal static class RawWhiteLevel
 {
     /// <summary>
-    /// The fewest photosites that a saturation value holds.
+    /// The fewest photosites that the top value of a spike holds.
     /// </summary>
     public const int MinimumCount = 8;
 
     /// <summary>
-    /// How many times the count at a saturation must exceed the largest count among the values below it.
+    /// How many times a spike's photosites must exceed the largest count among the values below it, and the
+    /// photosites above it.
     /// </summary>
     public const int SpikeRatio = 4;
 
@@ -53,13 +64,15 @@ internal static class RawWhiteLevel
     /// </summary>
     public const int NeighbourWidth = 4;
 
+    /// <summary>
+    /// The most adjacent values that one spike spans.
+    /// </summary>
+    public const int SpikeWidth = 4;
+
     // The saturation is in the top quarter of the range above black: from black + 3/4 of the range.
     private const int HeadroomNumerator = 3;
 
     private const int HeadroomDenominator = 4;
-
-    // The spike's band is the value and the one below it, then the neighbours.
-    private const int Reach = 1 + NeighbourWidth;
 
     /// <summary>
     /// Detects the white level of a raw mosaic.
@@ -79,6 +92,11 @@ internal static class RawWhiteLevel
         MemoryAllocator allocator,
         CancellationToken cancellationToken)
     {
+        if (maxLevel <= 0)
+        {
+            return maxLevel;
+        }
+
         Span<int> floor = stackalloc int[CfaPosition.Count];
         Span<int> lowestSaturation = stackalloc int[CfaPosition.Count];
         float highestBlack = 0;
@@ -87,13 +105,15 @@ internal static class RawWhiteLevel
             float black = blackLevel.At(position >> 1, position & 1);
             highestBlack = Math.Max(highestBlack, black);
 
-            // The lowest value a saturation can take, less the neighbours that it must stand clear of.
-            int lowest = (int)Math.Ceiling(black + ((maxLevel - black) * HeadroomNumerator / HeadroomDenominator));
+            // The lowest value a saturation can take, less the values that it must stand clear of. A black
+            // level far below zero puts the top quarter's start below zero too.
+            double quarter = black + ((maxLevel - (double)black) * HeadroomNumerator / HeadroomDenominator);
+            int lowest = quarter > 0 ? (int)Math.Min(Math.Ceiling(quarter), maxLevel + 1) : 0;
             lowestSaturation[position] = lowest;
-            floor[position] = Math.Max(0, lowest - Reach);
+            floor[position] = Math.Max(0, lowest - NeighbourWidth);
         }
 
-        if (!(highestBlack < maxLevel) || maxLevel <= 0)
+        if (!(highestBlack < maxLevel))
         {
             return maxLevel;
         }
@@ -104,7 +124,7 @@ internal static class RawWhiteLevel
         for (int position = 0; position < CfaPosition.Count; position++)
         {
             start[position] = (int)Math.Min(total, int.MaxValue);
-            total += Math.Max(0, length - floor[position]);
+            total += length - floor[position];
         }
 
         if (total > int.MaxValue)
@@ -140,49 +160,71 @@ internal static class RawWhiteLevel
         }
 
         int white = maxLevel;
-        bool found = false;
         for (int position = 0; position < CfaPosition.Count; position++)
         {
             ReadOnlySpan<int> histogram = counts.Slice(start[position], length - floor[position]);
-            if (TryFindSaturation(histogram, floor[position], lowestSaturation[position], out int saturation))
+            if (TryFindSpike(histogram, lowestSaturation[position] - floor[position], out int low))
             {
-                white = Math.Min(white, saturation);
-                found = true;
+                white = Math.Min(white, low + floor[position]);
             }
         }
 
         // Every place's black level is far below a saturation in the top quarter. This holds the invariant
         // that the developer relies on, whatever the black levels are.
-        return found && white > highestBlack ? white : maxLevel;
+        return white > highestBlack ? white : maxLevel;
     }
 
-    private static bool TryFindSaturation(ReadOnlySpan<int> histogram, int offset, int lowest, out int saturation)
+    /// <summary>
+    /// Finds the strongest spike of a place's histogram at or above <paramref name="lowest"/>. A spike is a run
+    /// of at most <see cref="SpikeWidth"/> values whose top value holds at least <see cref="MinimumCount"/>
+    /// photosites, and whose photosites number at least <see cref="SpikeRatio"/> times both the largest count
+    /// among the <see cref="NeighbourWidth"/> values below the run and the photosites above it.
+    /// </summary>
+    private static bool TryFindSpike(ReadOnlySpan<int> histogram, int lowest, out int low)
     {
-        saturation = 0;
-        for (int value = histogram.Length - 1; value >= lowest - offset; value--)
+        low = 0;
+        long mass = 0;
+        long above = 0;
+        int maximum = histogram.Length - 1;
+        for (int top = maximum; top >= lowest; top--)
         {
-            if (histogram[value] < MinimumCount)
+            // Photosites at the encoding maximum are stuck, or saturate on their own, so they are not the
+            // tail of a scene above a lower spike.
+            if (top + 1 < maximum)
+            {
+                above += histogram[top + 1];
+            }
+
+            if (histogram[top] < MinimumCount)
             {
                 continue;
             }
 
-            // The highest value that holds enough photosites is the candidate, and decides alone.
-            long mass = histogram[value] + (value > 0 ? histogram[value - 1] : 0);
-            int neighbours = 0;
-            for (int step = 2; step <= Reach && value - step >= 0; step++)
+            // The narrowest run that stands clear of the values below it.
+            long run = 0;
+            for (int width = 1; width <= SpikeWidth && top - width + 1 >= lowest; width++)
             {
-                neighbours = Math.Max(neighbours, histogram[value - step]);
-            }
+                int bottom = top - width + 1;
+                run += histogram[bottom];
+                int neighbours = 0;
+                for (int value = Math.Max(0, bottom - NeighbourWidth); value < bottom; value++)
+                {
+                    neighbours = Math.Max(neighbours, histogram[value]);
+                }
 
-            if (mass >= (long)SpikeRatio * neighbours)
-            {
-                saturation = value + offset;
-                return true;
-            }
+                if (run >= (long)SpikeRatio * neighbours)
+                {
+                    if (run >= (long)SpikeRatio * above && run > mass)
+                    {
+                        low = bottom;
+                        mass = run;
+                    }
 
-            return false;
+                    break;
+                }
+            }
         }
 
-        return false;
+        return mass > 0;
     }
 }
