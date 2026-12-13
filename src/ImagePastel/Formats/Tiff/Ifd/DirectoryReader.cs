@@ -70,6 +70,14 @@ internal class DirectoryReader
         return this.ReadIfds(headerReader.IsBigTiff);
     }
 
+    /// <summary>
+    /// Gets the MakerNote of a directory this reader read. The MakerNote is a tag of the Exif sub-directory,
+    /// and the reader puts the values of a sub-directory in the profile of the directory that points to it.
+    /// </summary>
+    /// <param name="directory">The directory.</param>
+    /// <returns>The bytes of the MakerNote, or null when the directory has none.</returns>
+    public static byte[] GetMakerNote(ExifProfile directory) => directory.GetValue(ExifTag.MakerNote)?.Value;
+
     private static ByteOrder ReadByteOrder(Stream stream)
     {
         Span<byte> headerBytes = stackalloc byte[2];
