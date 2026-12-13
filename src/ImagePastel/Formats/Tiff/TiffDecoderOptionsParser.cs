@@ -23,6 +23,108 @@ internal static class TiffDecoderOptionsParser
     private const ushort InkSetCmyk = 1;
 
     /// <summary>
+    /// The entries that say how the pixels are laid out. When the reader cannot read one of them, because its value
+    /// lies past the end of the file, the decoder would fall back to a default the file does not mean.
+    /// </summary>
+    private static readonly ExifTagValue[] LayoutTags =
+    {
+        ExifTagValue.ImageWidth, ExifTagValue.ImageLength, ExifTagValue.BitsPerSample, ExifTagValue.Compression,
+        ExifTagValue.PhotometricInterpretation, ExifTagValue.FillOrder, ExifTagValue.StripOffsets, ExifTagValue.SamplesPerPixel,
+        ExifTagValue.RowsPerStrip, ExifTagValue.StripByteCounts, ExifTagValue.PlanarConfiguration, ExifTagValue.T4Options,
+        ExifTagValue.T6Options, ExifTagValue.Predictor, ExifTagValue.ColorMap, ExifTagValue.TileWidth, ExifTagValue.TileLength,
+        ExifTagValue.TileOffsets, ExifTagValue.TileByteCounts, ExifTagValue.InkSet, ExifTagValue.NumberOfInks,
+        ExifTagValue.ExtraSamples, ExifTagValue.SampleFormat, ExifTagValue.JPEGTables, ExifTagValue.YCbCrCoefficients,
+        ExifTagValue.YCbCrSubsampling, ExifTagValue.ReferenceBlackWhite
+    };
+
+    /// <summary>
+    /// Checks that the entries describing the pixel layout can be read and agree with each other. Run before
+    /// <see cref="TiffFrameMetadata.Parse(ExifProfile)"/>, which removes BitsPerSample from the profile.
+    /// </summary>
+    /// <param name="exifProfile">The exif profile of the frame.</param>
+    public static void VerifyLayout(ExifProfile exifProfile)
+    {
+        // The invalid tags include those of the Exif and GPS sub-directories, so a tag the profile holds a value
+        // for was read from this directory.
+        foreach (ExifTag tag in exifProfile.InvalidTags)
+        {
+            if (Array.IndexOf(LayoutTags, (ExifTagValue)(ushort)tag) >= 0 && exifProfile.GetValueInternal(tag) is null)
+            {
+                TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF {(ExifTagValue)(ushort)tag} entry cannot be read.");
+            }
+        }
+
+        ushort[] bitsPerSample = exifProfile.GetValue(ExifTag.BitsPerSample)?.Value;
+        ushort? samplesPerPixel = exifProfile.GetValue(ExifTag.SamplesPerPixel)?.Value;
+        if (samplesPerPixel == 0)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF SamplesPerPixel value must be greater than zero.");
+        }
+
+        int samples = samplesPerPixel ?? bitsPerSample?.Length ?? 1;
+        if (bitsPerSample is not null && bitsPerSample.Length != samples)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF BitsPerSample entry has {bitsPerSample.Length} values for {samples} samples per pixel.");
+        }
+
+        // TIFF 6.0 defines extra samples 0, 1 and 2. Each one follows the color samples.
+        ushort[] extraSamples = exifProfile.GetValue(ExifTag.ExtraSamples)?.Value;
+        if (extraSamples is not null)
+        {
+            if (extraSamples.Length >= samples)
+            {
+                TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF image has {extraSamples.Length} extra samples but only {samples} samples per pixel.");
+            }
+
+            foreach (ushort extraSample in extraSamples)
+            {
+                if (extraSample > (ushort)TiffExtraSampleType.UnassociatedAlphaData)
+                {
+                    TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF ExtraSamples value {extraSample} is not valid.");
+                }
+            }
+        }
+
+        var photometric = (TiffPhotometricInterpretation?)exifProfile.GetValue(ExifTag.PhotometricInterpretation)?.Value;
+        if (GetColorSamples(photometric, exifProfile) is int color)
+        {
+            // RGB with a fourth sample and no ExtraSamples entry is read as RGBA, as it always was.
+            bool fits = extraSamples is not null
+                ? samples - extraSamples.Length == color
+                : samples == color || (photometric == TiffPhotometricInterpretation.Rgb && samples == 4);
+            if (!fits)
+            {
+                TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF image has {samples} samples per pixel, which does not fit its PhotometricInterpretation and ExtraSamples.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the number of color samples that the PhotometricInterpretation defines, or null where it is unknown.
+    /// </summary>
+    private static int? GetColorSamples(TiffPhotometricInterpretation? photometric, ExifProfile exifProfile)
+    {
+        switch (photometric)
+        {
+            case TiffPhotometricInterpretation.WhiteIsZero:
+            case TiffPhotometricInterpretation.BlackIsZero:
+            case TiffPhotometricInterpretation.PaletteColor:
+            case TiffPhotometricInterpretation.TransparencyMask:
+                return 1;
+            case TiffPhotometricInterpretation.Rgb:
+            case TiffPhotometricInterpretation.YCbCr:
+            case TiffPhotometricInterpretation.CieLab:
+            case TiffPhotometricInterpretation.IccLab:
+            case TiffPhotometricInterpretation.ItuLab:
+                return 3;
+            case TiffPhotometricInterpretation.Separated:
+                return exifProfile.GetValue(ExifTag.NumberOfInks)?.Value ?? 4;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
     /// Determines the TIFF compression and color types, and reads any associated parameters.
     /// </summary>
     /// <param name="options">The options.</param>
@@ -53,6 +155,11 @@ internal static class TiffDecoderOptionsParser
         }
 
         TiffFillOrder fillOrder = (TiffFillOrder?)exifProfile.GetValue(ExifTag.FillOrder)?.Value ?? TiffFillOrder.MostSignificantBitFirst;
+        if (fillOrder is not (TiffFillOrder.MostSignificantBitFirst or TiffFillOrder.LeastSignificantBitFirst))
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF FillOrder {(int)fillOrder} is not a valid value.");
+        }
+
         if (fillOrder == TiffFillOrder.LeastSignificantBitFirst && frameMetadata.BitsPerPixel != TiffBitsPerPixel.Bit1)
         {
             TiffThrowHelper.ThrowNotSupported("The lower-order bits of the byte FillOrder is only supported in combination with 1bit per pixel bicolor tiff's.");
@@ -65,6 +172,12 @@ internal static class TiffDecoderOptionsParser
             sampleFormat = sampleFormats[0];
             foreach (TiffSampleFormat format in sampleFormats)
             {
+                // TIFF 6.0 defines SampleFormat 1 to 4.
+                if ((ushort)format is 0 or > 4)
+                {
+                    TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF SampleFormat {(int)format} is not a valid value.");
+                }
+
                 if (format is not TiffSampleFormat.UnsignedInteger and not TiffSampleFormat.Float)
                 {
                     TiffThrowHelper.ThrowNotSupported("ImageSharp only supports the UnsignedInteger and Float SampleFormat.");
@@ -129,13 +242,35 @@ internal static class TiffDecoderOptionsParser
             options.Predictor = TiffPredictor.None;
         }
 
+        if (options.Predictor is not (TiffPredictor.None or TiffPredictor.Horizontal or TiffPredictor.FloatingPoint))
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF Predictor {(int)options.Predictor} is not a valid value.");
+        }
+
         if (options.Predictor == TiffPredictor.FloatingPoint)
         {
+            // TIFF Technical Note 3 defines this predictor for floating point data only.
+            if (options.SampleFormat != TiffSampleFormat.Float)
+            {
+                TiffThrowHelper.ThrowInvalidImageContentException("The TIFF FloatingPoint predictor needs floating point samples.");
+            }
+
             TiffThrowHelper.ThrowNotSupported("TIFF images with FloatingPoint horizontal predictor are not supported.");
         }
     }
 
     private static bool IsYCbCrSubsampling(ushort value) => value is 1 or 2 or 4;
+
+    private static FaxCompressionOptions GetFaxOptions(ExifProfile exifProfile, ExifTag<uint> tag, FaxCompressionOptions defined)
+    {
+        var options = (FaxCompressionOptions)(exifProfile.GetValue(tag)?.Value ?? 0);
+        if ((options & ~defined) != 0)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF {tag} value {(uint)options} sets bits that are not defined.");
+        }
+
+        return options;
+    }
 
     private static void VerifyRequiredFieldsArePresent(ExifProfile exifProfile, TiffFrameMetadata frameMetadata)
     {
@@ -429,8 +564,8 @@ internal static class TiffDecoderOptionsParser
                     TiffThrowHelper.ThrowNotSupported("The number of samples in the TIFF BitsPerSample entry is not supported.");
                 }
 
-                ushort bitsPerChannel = options.BitsPerSample.Channel0;
-                if (bitsPerChannel != 8)
+                TiffBitsPerSample bits = options.BitsPerSample;
+                if (bits.Channel0 != 8 || bits.Channel1 != 8 || bits.Channel2 != 8)
                 {
                     TiffThrowHelper.ThrowNotSupported("Only 8 bits per channel is supported for YCbCr images.");
                 }
@@ -535,7 +670,9 @@ internal static class TiffDecoderOptionsParser
             case TiffCompression.CcittGroup3Fax:
             {
                 options.CompressionType = TiffDecoderCompressionType.T4;
-                options.FaxCompressionOptions = exifProfile.GetValue(ExifTag.T4Options) != null ? (FaxCompressionOptions)exifProfile.GetValue(ExifTag.T4Options).Value : FaxCompressionOptions.None;
+
+                // TIFF 6.0 defines T4Options bits 0 to 2: 2D coding, uncompressed mode and fill bits.
+                options.FaxCompressionOptions = GetFaxOptions(exifProfile, ExifTag.T4Options, FaxCompressionOptions.TwoDimensionalCoding | FaxCompressionOptions.UncompressedMode | FaxCompressionOptions.EolPadding);
 
                 break;
             }
@@ -543,7 +680,9 @@ internal static class TiffDecoderOptionsParser
             case TiffCompression.CcittGroup4Fax:
             {
                 options.CompressionType = TiffDecoderCompressionType.T6;
-                options.FaxCompressionOptions = exifProfile.GetValue(ExifTag.T4Options) != null ? (FaxCompressionOptions)exifProfile.GetValue(ExifTag.T4Options).Value : FaxCompressionOptions.None;
+
+                // TIFF 6.0 defines T6Options bit 1 only: uncompressed mode, the same bit as in T4Options.
+                options.FaxCompressionOptions = GetFaxOptions(exifProfile, ExifTag.T6Options, FaxCompressionOptions.UncompressedMode);
 
                 break;
             }

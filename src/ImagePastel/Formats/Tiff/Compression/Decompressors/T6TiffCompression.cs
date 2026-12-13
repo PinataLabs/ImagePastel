@@ -21,6 +21,8 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
     private readonly int width;
 
+    private readonly bool uncompressedMode;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="T6TiffCompression" /> class.
     /// </summary>
@@ -28,17 +30,20 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
     /// <param name="fillOrder">The logical order of bits within a byte.</param>
     /// <param name="width">The image width.</param>
     /// <param name="bitsPerPixel">The number of bits per pixel.</param>
+    /// <param name="faxOptions">The T6Options, which may allow uncompressed mode.</param>
     /// <param name="photometricInterpretation">The photometric interpretation.</param>
     public T6TiffCompression(
         MemoryAllocator allocator,
         TiffFillOrder fillOrder,
         int width,
         int bitsPerPixel,
+        FaxCompressionOptions faxOptions,
         TiffPhotometricInterpretation photometricInterpretation)
         : base(allocator, width, bitsPerPixel)
     {
         this.FillOrder = fillOrder;
         this.width = width;
+        this.uncompressedMode = faxOptions.HasFlag(FaxCompressionOptions.UncompressedMode);
         this.isWhiteZero = photometricInterpretation == TiffPhotometricInterpretation.WhiteIsZero;
         this.whiteValue = (byte)(this.isWhiteZero ? 0 : 1);
         this.blackValue = (byte)(this.isWhiteZero ? 1 : 0);
@@ -65,7 +70,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
         for (int y = 0; y < height; y++)
         {
             scanLine.Clear();
-            Decode2DScanline(bitReader, this.isWhiteZero, referenceScanLine, scanLine);
+            Decode2DScanline(bitReader, this.isWhiteZero, this.uncompressedMode, referenceScanLine, scanLine);
 
             bitsWritten = this.WriteScanLine(buffer, scanLine, bitsWritten);
 
@@ -95,7 +100,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
         return bitsWritten;
     }
 
-    private static void Decode2DScanline(T6BitReader bitReader, bool whiteIsZero, CcittReferenceScanline referenceScanline, Span<byte> scanline)
+    private static void Decode2DScanline(T6BitReader bitReader, bool whiteIsZero, bool uncompressedMode, CcittReferenceScanline referenceScanline, Span<byte> scanline)
     {
         int width = scanline.Length;
         bitReader.StartNewRow();
@@ -238,8 +243,13 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
                     break;
 
                 default:
-                    // Extension codes switch to modes the T6Options tag does not allow. In a strip they are corrupt data.
-                    TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, extension codes are not supported.");
+                    // An extension code switches to uncompressed mode. T6Options says whether the file may use it.
+                    if (uncompressedMode)
+                    {
+                        TiffThrowHelper.ThrowNotSupported("TIFF CCITT T6 uncompressed mode is not supported.");
+                    }
+
+                    TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, an extension code where T6Options does not allow uncompressed mode.");
                     break;
             }
 

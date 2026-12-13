@@ -243,6 +243,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         IEnumerable<ExifProfile> directories = reader.Read();
 
         ExifProfile rootFrameExifProfile = directories.First();
+        TiffDecoderOptionsParser.VerifyLayout(rootFrameExifProfile);
         var rootMetadata = TiffFrameMetadata.Parse(rootFrameExifProfile);
         if (rootMetadata.BitsPerPixel is null)
         {
@@ -288,6 +289,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
             imageFrameMetaData.ExifProfile = tags;
         }
 
+        TiffDecoderOptionsParser.VerifyLayout(tags);
         TiffFrameMetadata tiffFrameMetaData = imageFrameMetaData.GetTiffMetadata();
         TiffFrameMetadata.Parse(tiffFrameMetaData, tags);
 

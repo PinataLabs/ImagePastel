@@ -54,10 +54,10 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         {
             this.DecompressJpeg(stream, buffer);
         }
-        catch (Exception ex) when (ex is NotSupportedException or (ImageFormatException and not InvalidImageContentException))
+        catch (ImageFormatException ex) when (ex is not InvalidImageContentException)
         {
-            // As for the CR2 preview (#392): the strip is data of this file, so a JPEG stream the JPEG decoder
-            // cannot read is invalid content of the TIFF.
+            // The strip is data of this file, so a JPEG stream the JPEG decoder cannot parse is invalid content of
+            // the TIFF. A NotSupportedException, such as for arithmetic coding, names a JPEG feature and passes through.
             throw new InvalidImageContentException("TIFF strip is not a JPEG stream that can be read.", ex);
         }
     }
