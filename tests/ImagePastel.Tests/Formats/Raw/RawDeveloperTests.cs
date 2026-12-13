@@ -167,6 +167,26 @@ public class RawDeveloperTests
     }
 
     [Fact]
+    public void Develop_ClippedNeutralHighlightWithTheDetectedWhiteLevel_IsNeutralInClipMode()
+    {
+        // The sensor clips at 9000 in every channel, short of the 10000 the bit depth allows.
+        using RawMosaic clipped = RawTestMosaic.Flat(16, 16, CfaPattern.Rggb, 9000, 9000, 9000);
+        int detected = RawWhiteLevel.Detect(clipped.Samples, clipped.ActiveArea, clipped.BlackLevel, RawTestMosaic.White, Configuration.Default.MemoryAllocator, Token);
+        using RawMosaic detectedMosaic = RawTestMosaic.Flat(16, 16, CfaPattern.Rggb, 9000, 9000, 9000, white: detected);
+        RawDevelopmentOptions options = CameraRgb(new RawWhiteBalanceMultipliers(2, 1, 1.5F));
+        options.HighlightMode = RawHighlightMode.Clip;
+
+        using Image<RgbaVector> withBitDepth = Develop(clipped, options);
+        using Image<RgbaVector> withDetected = Develop(detectedMosaic, options);
+
+        Assert.Equal(9000, detected);
+
+        // Scaled to 10000, the highlight stays below white and the balance tints it.
+        AssertPixel(withBitDepth, 8, 8, 1F, 0.9F, 1F);
+        AssertPixel(withDetected, 8, 8, 1F, 1F, 1F);
+    }
+
+    [Fact]
     public void Develop_PreserveMode_KeepsBalancedValuesAboveOne()
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 8000, 10000, 4000);

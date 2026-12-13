@@ -62,8 +62,11 @@ internal sealed class Cr2Metadata : IDeepCloneable
     public Vector4 BlackLevels { get; set; }
 
     /// <summary>
-    /// Gets or sets the white level, in raw counts. The file names none, so it is the largest value the
-    /// lossless JPEG's precision allows.
+    /// Gets or sets the white level, in raw counts. The file names none. When the decoder reads the raw
+    /// mosaic it measures the level at which the sensor clips from the active area's samples, and falls
+    /// back to the largest value the lossless JPEG's precision allows when no CFA place shows clipping.
+    /// Without a mosaic decode, after <c>Identify</c> and with the embedded preview target, it is that
+    /// largest value.
     /// </summary>
     public int WhiteLevel { get; set; }
 

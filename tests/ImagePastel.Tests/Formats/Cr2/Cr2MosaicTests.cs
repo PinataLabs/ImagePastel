@@ -85,6 +85,55 @@ public class Cr2MosaicTests
         Assert.Equal((1 << bits) - 1, mosaic.WhiteLevel);
     }
 
+    // The fetched samples whose active area clips below the bit depth: the lowest of the per-place spikes.
+    // The others show no spike and keep 2^bits - 1.
+    [Theory]
+    [InlineData("eos-450d", 16086)]
+    [InlineData("eos-50d", 13141)]
+    [InlineData("eos-5d-mark-iii", 15463)]
+    [InlineData("eos-7d-mark-ii", 13583)]
+    [InlineData("eos-1d-mark-iii", 16383)]
+    [InlineData("eos-800d", 16383)]
+    [InlineData("eos-5d-mark-iv", 16383)]
+    [InlineData("eos-5d-mark-iv-dpr", 16383)]
+    [InlineData("powershot-g12", 4095)]
+    public async Task RawMosaic_FetchedSample_HasTheDetectedWhiteLevel(string id, int whiteLevel)
+    {
+        Cr2Sample sample = Cr2Corpus.Get(id);
+        string path = await Cr2Corpus.GetFileAsync(sample, CancellationToken);
+        using FileStream file = File.OpenRead(path);
+        using var stream = new BufferedReadStream(Configuration.Default, file);
+
+        using RawMosaic mosaic = new Cr2DecoderCore(Configuration.Default).DecodeMosaic(stream, CancellationToken);
+
+        Assert.Equal(whiteLevel, mosaic.WhiteLevel);
+    }
+
+    // eos-40d never clips in its active area, so the level is the bit depth. 2^bits - 1 is also what the
+    // metadata says when the mosaic is not read.
+    [Theory]
+    [InlineData("eos-20d", 4095)]
+    [InlineData("eos-350d", 4095)]
+    [InlineData("eos-1000d", 4095)]
+    [InlineData("eos-40d", 16383)]
+    public void RawMosaic_CommittedSampleWithoutClipping_KeepsTheBitDepthLimitInTheMetadata(string id, int whiteLevel)
+    {
+        using Image<L16> image = new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Decode<L16>(Configuration.Default, new MemoryStream(Cr2FileEditor.Load(id).Bytes), CancellationToken);
+
+        Assert.Equal(whiteLevel, image.Metadata.GetCr2Metadata().WhiteLevel);
+    }
+
+    [Fact]
+    public async Task RawMosaic_ClippedFetchedSample_HasTheDetectedWhiteLevelInTheMetadata()
+    {
+        string path = await Cr2Corpus.GetFileAsync(Cr2Corpus.Get("eos-50d"), CancellationToken);
+        using FileStream stream = File.OpenRead(path);
+
+        using Image<L16> image = new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Decode<L16>(Configuration.Default, stream, CancellationToken);
+
+        Assert.Equal(13141, image.Metadata.GetCr2Metadata().WhiteLevel);
+    }
+
     private static TheoryData<string> MosaicIds(Cr2Tier tier)
         => new(Cr2Corpus.Samples.Where(s => s.Tier == tier && s.Variant.Kind == Cr2Kind.Raw).Select(s => s.Id));
 

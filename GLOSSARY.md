@@ -99,7 +99,7 @@ The raw value a photosite reports when it receives no light, given per CFA colou
 _Avoid_: black point, offset, pedestal
 
 **White level**:
-The highest raw value a photosite can report: the value at which it saturates.
+The highest raw value a photosite can report: the value at which it saturates. When a file does not state it, the raw mosaic's own samples give it: the lowest value at which any CFA place of the active area piles up, or the largest value the bit depth allows when none does.
 _Avoid_: white point, max value, saturation (alone)
 
 **Development parameters**:
