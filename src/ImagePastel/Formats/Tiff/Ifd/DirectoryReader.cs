@@ -36,8 +36,9 @@ internal class DirectoryReader
     /// <param name="stream">The stream.</param>
     /// <param name="allocator">The allocator.</param>
     /// <param name="maxValueBytes">
-    /// The most bytes the values of all directories may total, counted each time a range is read, or a
-    /// negative number for no limit. Reading past it throws <see cref="InvalidImageContentException"/>.
+    /// The most bytes the values of all directories may total, counted each time a range is read, with a
+    /// fixed cost for each entry, or a negative number for no limit. Reading past it throws
+    /// <see cref="InvalidImageContentException"/>.
     /// </param>
     public DirectoryReader(Stream stream, MemoryAllocator allocator, long maxValueBytes)
     {
@@ -68,6 +69,14 @@ internal class DirectoryReader
 
         return this.ReadIfds(headerReader.IsBigTiff);
     }
+
+    /// <summary>
+    /// Gets the MakerNote of a directory this reader read. The MakerNote is a tag of the Exif sub-directory,
+    /// and the reader puts the values of a sub-directory in the profile of the directory that points to it.
+    /// </summary>
+    /// <param name="directory">The directory.</param>
+    /// <returns>The bytes of the MakerNote, or null when the directory has none.</returns>
+    public static byte[] GetMakerNote(ExifProfile directory) => directory.GetValue(ExifTag.MakerNote)?.Value;
 
     private static ByteOrder ReadByteOrder(Stream stream)
     {

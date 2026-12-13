@@ -6,7 +6,6 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -45,7 +44,7 @@ internal class ExifReader : BaseExifReader
         }
 
         uint ifdOffset = this.ReadUInt32();
-        this.ReadValues(values, ifdOffset);
+        this.ReadDirectory(values, ifdOffset);
 
         uint thumbnailOffset = this.ReadUInt32();
         this.GetThumbnail(thumbnailOffset);
@@ -95,7 +94,9 @@ internal abstract class BaseExifReader
     private List<ExifTag> invalidTags;
 
     private List<ulong> subIfds;
-    private HashSet<ulong> subIfdOffsets;
+
+    // The directories read or queued to be read, so none is read twice and pointers that form a cycle end.
+    private HashSet<ulong> directoryOffsets;
 
     protected BaseExifReader(Stream stream, MemoryAllocator allocator)
     {
@@ -176,6 +177,18 @@ internal abstract class BaseExifReader
         }
 
         this.BigValues.Clear();
+    }
+
+    /// <summary>
+    /// Reads the values of the directory whose sub-directories <see cref="ReadSubIfd"/> reads next. A
+    /// sub-directory pointer back to this directory is not followed.
+    /// </summary>
+    /// <param name="values">The values.</param>
+    /// <param name="offset">The IFD offset.</param>
+    protected void ReadDirectory(List<IExifValue> values, uint offset)
+    {
+        (this.directoryOffsets ??= new HashSet<ulong>()).Add(offset);
+        this.ReadValues(values, offset);
     }
 
     /// <summary>
@@ -386,6 +399,8 @@ internal abstract class BaseExifReader
             return;
         }
 
+        this.ValueBudget?.ChargeEntry();
+
         var tag = (ExifTagValue)this.ReadUInt16();
         ExifDataType dataType = EnumUtils.Parse(this.ReadUInt16(), ExifDataType.Unknown);
 
@@ -441,6 +456,8 @@ internal abstract class BaseExifReader
         {
             return;
         }
+
+        this.ValueBudget?.ChargeEntry();
 
         var tag = (ExifTagValue)this.ReadUInt16();
         ExifDataType dataType = EnumUtils.Parse(this.ReadUInt16(), ExifDataType.Unknown);
@@ -529,16 +546,6 @@ internal abstract class BaseExifReader
             return;
         }
 
-        foreach (IExifValue val in values)
-        {
-            // Sometimes duplicates appear, can compare val.Tag == exif.Tag
-            if (val == exif)
-            {
-                Debug.WriteLine($"Duplicate Exif tag: tag={exif.Tag}, dataType={exif.DataType}");
-                return;
-            }
-        }
-
         if (exif.Tag == ExifTag.SubIFDOffset)
         {
             this.AddSubIfd(value);
@@ -558,11 +565,10 @@ internal abstract class BaseExifReader
 
     private void AddSubIfd(object val)
     {
-        // Each sub-IFD is read once, so pointers that form a cycle end.
         ulong offset = Convert.ToUInt64(val);
         this.subIfds ??= new List<ulong>();
-        this.subIfdOffsets ??= new HashSet<ulong>();
-        if (this.subIfdOffsets.Add(offset))
+        this.directoryOffsets ??= new HashSet<ulong>();
+        if (this.directoryOffsets.Add(offset))
         {
             this.subIfds.Add(offset);
         }

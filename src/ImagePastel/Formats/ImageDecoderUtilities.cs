@@ -18,16 +18,33 @@ internal static class ImageDecoderUtilities
         Stream stream,
         CancellationToken cancellationToken)
     {
-        using var bufferedReadStream = new BufferedReadStream(configuration, stream);
-
         try
         {
-            return decoder.Identify(bufferedReadStream, cancellationToken);
+            return decoder.IdentifyKeepingMemoryLimitException(configuration, stream, cancellationToken);
         }
         catch (InvalidMemoryOperationException ex)
         {
             throw new InvalidImageContentException(decoder.Dimensions, ex);
         }
+    }
+
+    /// <summary>
+    /// Identifies as <see cref="Identify"/> does, but lets <see cref="InvalidMemoryOperationException"/> reach
+    /// the caller, for a decoder that documents it as the error for an image too large to decode.
+    /// </summary>
+    /// <param name="decoder">The decoder.</param>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="stream">The stream.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>The image information.</returns>
+    public static IImageInfo IdentifyKeepingMemoryLimitException(
+        this IImageDecoderInternals decoder,
+        Configuration configuration,
+        Stream stream,
+        CancellationToken cancellationToken)
+    {
+        using var bufferedReadStream = new BufferedReadStream(configuration, stream);
+        return decoder.Identify(bufferedReadStream, cancellationToken);
     }
 
     public static Image<TPixel> Decode<TPixel>(
@@ -46,16 +63,40 @@ internal static class ImageDecoderUtilities
         CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        try
+        {
+            return decoder.DecodeKeepingMemoryLimitException<TPixel>(configuration, stream, cancellationToken);
+        }
+        catch (InvalidMemoryOperationException ex)
+        {
+            throw largeImageExceptionFactory(ex, decoder.Dimensions);
+        }
+    }
+
+    /// <summary>
+    /// Decodes as <see cref="Decode{TPixel}(IImageDecoderInternals, Configuration, Stream, CancellationToken)"/>
+    /// does, but lets <see cref="InvalidMemoryOperationException"/> reach the caller, for a decoder that
+    /// documents it as the error for an image too large to decode.
+    /// </summary>
+    /// <typeparam name="TPixel">The pixel format.</typeparam>
+    /// <param name="decoder">The decoder.</param>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="stream">The stream.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>The decoded image.</returns>
+    public static Image<TPixel> DecodeKeepingMemoryLimitException<TPixel>(
+        this IImageDecoderInternals decoder,
+        Configuration configuration,
+        Stream stream,
+        CancellationToken cancellationToken)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
         // Test may pass a BufferedReadStream in order to monitor EOF hits, if so, use the existing instance.
         BufferedReadStream bufferedReadStream = stream as BufferedReadStream ?? new BufferedReadStream(configuration, stream);
 
         try
         {
             return decoder.Decode<TPixel>(bufferedReadStream, cancellationToken);
-        }
-        catch (InvalidMemoryOperationException ex)
-        {
-            throw largeImageExceptionFactory(ex, decoder.Dimensions);
         }
         finally
         {

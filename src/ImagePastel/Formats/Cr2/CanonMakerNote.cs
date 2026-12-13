@@ -4,6 +4,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 
 namespace PinataLabs.ImagePastel.Formats.Cr2;
@@ -34,16 +35,13 @@ internal sealed class CanonMakerNote
     /// <summary>
     /// Takes the MakerNote from the first directory of a CR2 file.
     /// </summary>
-    /// <param name="firstDirectory">
-    /// The first directory. The directory reader reads the Exif sub-directory, which holds the MakerNote, into
-    /// its parent's values.
-    /// </param>
+    /// <param name="firstDirectory">The first directory, as <see cref="DirectoryReader"/> reads it.</param>
     /// <param name="stream">The stream of the file, which holds the values the MakerNote's entries point to.</param>
     /// <returns>The MakerNote.</returns>
     /// <exception cref="InvalidImageContentException">The file has no MakerNote, or it is longer than 1 MiB.</exception>
     public static CanonMakerNote Read(ExifProfile firstDirectory, Stream stream)
     {
-        byte[] makerNote = firstDirectory.GetValue(ExifTag.MakerNote)?.Value;
+        byte[] makerNote = DirectoryReader.GetMakerNote(firstDirectory);
         if (makerNote is null || makerNote.Length > MaxLength)
         {
             throw new InvalidImageContentException("CR2 file has no Canon MakerNote of at most 1 MiB.");

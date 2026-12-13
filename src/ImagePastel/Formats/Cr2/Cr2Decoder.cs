@@ -3,7 +3,6 @@
 
 using System.IO;
 using System.Threading;
-using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
 
@@ -31,21 +30,8 @@ internal sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector, ICr2Decode
     {
         Guard.NotNull(stream, nameof(stream));
 
-        // The limit stays InvalidMemoryOperationException because this bypasses ImageDecoderUtilities, which
-        // would turn it into an InvalidImageContentException.
         var decoder = new Cr2DecoderCore(configuration, this);
-        BufferedReadStream bufferedReadStream = stream as BufferedReadStream ?? new BufferedReadStream(decoder.Configuration, stream);
-        try
-        {
-            return decoder.Decode<TPixel>(bufferedReadStream, cancellationToken);
-        }
-        finally
-        {
-            if (bufferedReadStream != stream)
-            {
-                bufferedReadStream.Dispose();
-            }
-        }
+        return decoder.DecodeKeepingMemoryLimitException<TPixel>(decoder.Configuration, stream, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -60,7 +46,6 @@ internal sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector, ICr2Decode
         Guard.NotNull(stream, nameof(stream));
 
         var decoder = new Cr2DecoderCore(configuration, this);
-        using var bufferedReadStream = new BufferedReadStream(decoder.Configuration, stream);
-        return decoder.Identify(bufferedReadStream, cancellationToken);
+        return decoder.IdentifyKeepingMemoryLimitException(decoder.Configuration, stream, cancellationToken);
     }
 }

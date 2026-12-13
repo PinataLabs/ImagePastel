@@ -5,6 +5,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using PinataLabs.ImagePastel.Tests.Formats.Tiff.Utils;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
@@ -166,6 +167,21 @@ internal sealed class Cr2FileEditor
     /// <returns>This editor.</returns>
     public Cr2FileEditor AddImageDescription(int length, byte fill)
         => this.AddEntries(new[] { ((ushort)0x010E, (ushort)2, (uint)length, (uint)this.Bytes.Length) }, length, fill);
+
+    /// <summary>
+    /// Appends a block of overlapping directories and gives the first directory a GPS IFD pointer to it.
+    /// </summary>
+    /// <param name="directoryCount">The number of directories.</param>
+    /// <param name="entriesPerDirectory">The number of entries each directory declares.</param>
+    /// <returns>This editor.</returns>
+    public Cr2FileEditor AddOverlappingDirectories(int directoryCount, ushort entriesPerDirectory)
+    {
+        int offset = this.Bytes.Length;
+        byte[] block = OverlappingDirectories.Build((uint)offset, directoryCount, entriesPerDirectory);
+        this.AddEntries(new[] { ((ushort)0x8825, (ushort)4, 1u, (uint)offset) }, block.Length, 0);
+        block.CopyTo(this.Bytes, offset);
+        return this;
+    }
 
     /// <summary>
     /// Replaces the embedded preview with a JPEG, appended to the file, and points the first directory at it.

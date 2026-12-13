@@ -12,6 +12,7 @@ using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Formats.Tiff.Utils;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
@@ -390,6 +391,46 @@ public class TiffDecoderMalformedInputTests
         BinaryPrimitives.WriteUInt64LittleEndian(tiff.AsSpan(16), entryCount);
 
         await Task.Run(() => Assert.ThrowsAny<ImageFormatException>(() => Decode<L8>(tiff).Dispose()), TestContext.Current.CancellationToken);
+    }
+
+    // Four GPS directories that each start 12 bytes after the one before hold about 262,000 entries in
+    // all. Before #444 the reader compared each value it added with every value before it, which took
+    // tens of seconds.
+    [Fact(Timeout = 10_000)]
+    public async Task Identify_OverlappingSubDirectories_IdentifiesPromptly()
+    {
+        byte[] block = OverlappingDirectories.Build(8, 4, ushort.MaxValue);
+        byte[] tiff = new TiffTestFileBuilder()
+            .AddPage(block)
+            .AddLong(ExifTagValue.ImageWidth, (uint)block.Length)
+            .AddLong(ExifTagValue.ImageLength, 1)
+            .AddShort(ExifTagValue.BitsPerSample, 8)
+            .AddShort(ExifTagValue.PhotometricInterpretation, (ushort)TiffPhotometricInterpretation.BlackIsZero)
+            .AddLong(ExifTagValue.GPSIFDOffset, 8)
+            .Build();
+
+        IImageInfo info = await Task.Run(() => Image.Identify(new MemoryStream(tiff, false)), TestContext.Current.CancellationToken);
+
+        Assert.Equal(block.Length, info.Width);
+    }
+
+    [Fact]
+    public void Decode_ExifPointerToItsOwnDirectory_ReadsTheDirectoryOnce()
+    {
+        byte[] tiff = new TiffTestFileBuilder()
+            .AddPage(new byte[] { 1, 2, 3, 4 })
+            .AddLong(ExifTagValue.ImageWidth, 2)
+            .AddLong(ExifTagValue.ImageLength, 2)
+            .AddShort(ExifTagValue.BitsPerSample, 8)
+            .AddShort(ExifTagValue.PhotometricInterpretation, (ushort)TiffPhotometricInterpretation.BlackIsZero)
+            .AddEntry(ExifTagValue.Software, ExifDataType.Ascii, 2, new byte[] { (byte)'x', 0 })
+            .AddLong(ExifTagValue.SubIFDOffset, 0)
+            .Build();
+        PatchEntryValue(tiff, ExifTagValue.SubIFDOffset, BinaryPrimitives.ReadUInt32LittleEndian(tiff.AsSpan(4)));
+
+        using Image<L8> image = Decode<L8>(tiff);
+
+        Assert.Single(image.Frames.RootFrame.Metadata.ExifProfile.Values, v => v.Tag == ExifTag.Software);
     }
 
     [Fact]

@@ -26,7 +26,7 @@ internal class EntryReader : BaseExifReader
     {
         if (!isBigTiff)
         {
-            this.ReadValues(this.Values, (uint)ifdOffset);
+            this.ReadDirectory(this.Values, (uint)ifdOffset);
             this.NextIfdOffset = this.ReadUInt32();
 
             this.ReadSubIfd(this.Values);
