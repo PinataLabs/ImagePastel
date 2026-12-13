@@ -26,11 +26,13 @@ namespace PinataLabs.ImagePastel.Formats.Raw;
 /// photosites. The run must hold at least <see cref="SpikeRatio"/> times as many photosites as the fullest
 /// of the <see cref="NeighbourWidth"/> values below it, and as all the photosites above it: a clipped
 /// highlight is the top of what its place holds, while a noisy area, a sky or a quantisation comb that
-/// does not clip keeps a tail above any value that piles up. A place's saturation is the lowest value of
-/// its strongest spike, so that a few stray photosites above the clip do not hide it. Light that clips
-/// covers neighbouring photosites, so the spike's photosites must also touch each other: hot photosites
-/// that share one value stand alone. The value must lie in the top quarter of the range from the black
-/// level to <c>2^bits - 1</c>, so that a dark frame cannot supply one.
+/// does not clip keeps a tail above any value that piles up. Photosites at <c>2^bits - 1</c> are stuck or
+/// saturate on their own, so they do not count above a lower spike. A place's saturation is the lowest
+/// value of its strongest spike, so that a few stray photosites above the clip do not hide it. The value
+/// must lie in the top quarter of the range from the black level to <c>2^bits - 1</c>, so that a dark
+/// frame cannot supply one. Many hot photosites at one shared value, and a quantisation comb whose period
+/// exceeds <see cref="NeighbourWidth"/>, can still pass for a clip; a wider window would miss sparse real
+/// clips, which cost more: their highlights keep a tint.
 /// </para>
 /// <para>
 /// The committed and fetched CR2 samples that clip hold 13 to 17,400 photosites at one value, none above
@@ -157,40 +159,13 @@ internal static class RawWhiteLevel
             }
         }
 
-        // The lowest value of each place's spike, or int.MaxValue when the place has none.
-        Span<int> spike = stackalloc int[CfaPosition.Count];
-        Span<long> mass = stackalloc long[CfaPosition.Count];
-        bool any = false;
-        for (int position = 0; position < CfaPosition.Count; position++)
-        {
-            ReadOnlySpan<int> histogram = counts.Slice(start[position], length - floor[position]);
-            if (TryFindSpike(histogram, lowestSaturation[position] - floor[position], out int low, out mass[position]))
-            {
-                spike[position] = low + floor[position];
-                any = true;
-            }
-            else
-            {
-                spike[position] = int.MaxValue;
-            }
-        }
-
-        if (!any)
-        {
-            return maxLevel;
-        }
-
-        Span<long> pairs = stackalloc long[CfaPosition.Count];
-        CountClippedPairs(samples, activeArea, spike, pairs, cancellationToken);
-
         int white = maxLevel;
         for (int position = 0; position < CfaPosition.Count; position++)
         {
-            // Light that clips covers neighbouring photosites, so a spike whose photosites stand alone, as hot
-            // photosites do, is not a saturation. A patch of n photosites holds about 2n neighbouring pairs.
-            if (spike[position] != int.MaxValue && pairs[position] * 2 >= mass[position])
+            ReadOnlySpan<int> histogram = counts.Slice(start[position], length - floor[position]);
+            if (TryFindSpike(histogram, lowestSaturation[position] - floor[position], out int low))
             {
-                white = Math.Min(white, spike[position]);
+                white = Math.Min(white, low + floor[position]);
             }
         }
 
@@ -205,13 +180,21 @@ internal static class RawWhiteLevel
     /// photosites, and whose photosites number at least <see cref="SpikeRatio"/> times both the largest count
     /// among the <see cref="NeighbourWidth"/> values below the run and the photosites above it.
     /// </summary>
-    private static bool TryFindSpike(ReadOnlySpan<int> histogram, int lowest, out int low, out long mass)
+    private static bool TryFindSpike(ReadOnlySpan<int> histogram, int lowest, out int low)
     {
         low = 0;
-        mass = 0;
+        long mass = 0;
         long above = 0;
-        for (int top = histogram.Length - 1; top >= lowest; above += histogram[top], top--)
+        int maximum = histogram.Length - 1;
+        for (int top = maximum; top >= lowest; top--)
         {
+            // Photosites at the encoding maximum are stuck, or saturate on their own, so they are not the
+            // tail of a scene above a lower spike.
+            if (top + 1 < maximum)
+            {
+                above += histogram[top + 1];
+            }
+
             if (histogram[top] < MinimumCount)
             {
                 continue;
@@ -243,53 +226,5 @@ internal static class RawWhiteLevel
         }
 
         return mass > 0;
-    }
-
-    /// <summary>
-    /// Counts, at each place, the pairs of photosites of that place, next to each other in a row or a column of
-    /// the place, that both read at least the place's spike.
-    /// </summary>
-    private static void CountClippedPairs(Buffer2D<ushort> samples, Rectangle activeArea, ReadOnlySpan<int> spike, Span<long> pairs, CancellationToken cancellationToken)
-    {
-        for (int y = 0; y < activeArea.Height; y++)
-        {
-            if ((y & 15) == 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
-            ReadOnlySpan<ushort> row = samples.DangerousGetRowSpan(activeArea.Y + y).Slice(activeArea.X, activeArea.Width);
-            ReadOnlySpan<ushort> next = y + 2 < activeArea.Height
-                ? samples.DangerousGetRowSpan(activeArea.Y + y + 2).Slice(activeArea.X, activeArea.Width)
-                : default;
-            for (int phase = 0; phase < 2; phase++)
-            {
-                int position = CfaPosition.IndexOf(y, phase);
-                int clip = spike[position];
-                if (clip == int.MaxValue)
-                {
-                    continue;
-                }
-
-                long count = 0;
-                for (int x = phase; x < row.Length; x += 2)
-                {
-                    if (row[x] >= clip)
-                    {
-                        if (x + 2 < row.Length && row[x + 2] >= clip)
-                        {
-                            count++;
-                        }
-
-                        if (!next.IsEmpty && next[x] >= clip)
-                        {
-                            count++;
-                        }
-                    }
-                }
-
-                pairs[position] += count;
-            }
-        }
     }
 }
