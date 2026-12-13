@@ -150,6 +150,20 @@ public class RawWhiteLevelTests
         Assert.Equal(3800, Detect(mosaic));
     }
 
+    [Theory]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(float.MinValue)]
+    [InlineData(-1e10f)]
+    [InlineData(-3e9f)]
+    public void Detect_BlackLevelFarBelowZero_FindsTheSpike(float blackLevel)
+    {
+        // The top quarter above such a black level starts below zero, so every value can be a saturation.
+        var black = new CfaBlackLevel(blackLevel, blackLevel, blackLevel, blackLevel);
+        using RawMosaic mosaic = RawTestMosaic.Flat(Size, Size, CfaPattern.Rggb, 3500, 3800, 3600, black, Max);
+
+        Assert.Equal(3500, Detect(mosaic));
+    }
+
     [Fact]
     public void Detect_CancelledToken_ThrowsOperationCanceledException()
     {
