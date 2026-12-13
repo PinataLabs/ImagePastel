@@ -206,6 +206,80 @@ public class BigTiffMetadataTests
         }
     }
 
+    [Fact]
+    public void ReadTags_ValueLargerThanIntMaxValue_IsAnInvalidTag()
+    {
+        // One MakerNote of 0x90000000 bytes. Only a stream longer than 2 GiB can hold it, and one buffer cannot.
+        byte[] directory = new byte[8 + 20 + 8];
+        BinaryPrimitives.WriteUInt64LittleEndian(directory, 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(directory.AsSpan(8), (ushort)ExifTagValue.MakerNote);
+        BinaryPrimitives.WriteUInt16LittleEndian(directory.AsSpan(10), (ushort)ExifDataType.Undefined);
+        BinaryPrimitives.WriteUInt64LittleEndian(directory.AsSpan(12), 0x90000000);
+        BinaryPrimitives.WriteUInt64LittleEndian(directory.AsSpan(20), 64);
+
+        using LongZeroStream stream = new(directory, 3L << 30);
+        EntryReader reader = new(stream, ByteOrder.LittleEndian, Configuration.Default.MemoryAllocator);
+
+        reader.ReadTags(true, 0);
+        reader.ReadBigValues();
+
+        Assert.Contains(reader.InvalidTags, t => t == ExifTag.MakerNote);
+        Assert.DoesNotContain(reader.Values, v => v.Tag == ExifTag.MakerNote);
+    }
+
+    /// <summary>
+    /// A read-only stream of the given length that holds the given bytes and then zeros.
+    /// </summary>
+    private sealed class LongZeroStream : Stream
+    {
+        private readonly byte[] head;
+
+        public LongZeroStream(byte[] head, long length)
+        {
+            this.head = head;
+            this.Length = length;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => true;
+
+        public override bool CanWrite => false;
+
+        public override long Length { get; }
+
+        public override long Position { get; set; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int read = (int)Math.Min(count, Math.Max(0, this.Length - this.Position));
+            for (int i = 0; i < read; i++)
+            {
+                long position = this.Position + i;
+                buffer[offset + i] = position < this.head.Length ? this.head[position] : (byte)0;
+            }
+
+            this.Position += read;
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+            => this.Position = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => this.Position + offset,
+                _ => this.Length + offset,
+            };
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private static byte[] WriteIfdTags64Bit(List<IExifValue> values)
     {
         byte[] buffer = new byte[8];

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -100,12 +101,12 @@ public class TiffDecoderMalformedInputTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Decode_RowsPerStripZero_ThrowsImageFormatException(bool planar)
+    public void Decode_RowsPerStripZero_ThrowsInvalidImageContentException(bool planar)
     {
         byte[][] strips = planar ? new[] { new byte[4], new byte[4], new byte[4] } : new[] { new byte[12] };
         TiffPage page = TiffPage.Create(2, 2, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.Rgb, planar, 0, strips);
 
-        Assert.Throws<ImageFormatException>(() => Decode<Rgb24>(BuildTiff(page)).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => Decode<Rgb24>(BuildTiff(page)).Dispose());
     }
 
     [Theory]
@@ -131,40 +132,40 @@ public class TiffDecoderMalformedInputTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public void Decode_PlanarWithFewerStripOffsetsThanPlanes_ThrowsImageFormatException(int stripCount)
+    public void Decode_PlanarWithFewerStripOffsetsThanPlanes_ThrowsInvalidImageContentException(int stripCount)
     {
         byte[][] strips = Enumerable.Range(0, stripCount).Select(_ => new byte[4]).ToArray();
         TiffPage page = TiffPage.Create(2, 2, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.Rgb, true, null, strips);
 
-        Assert.Throws<ImageFormatException>(() => Decode<Rgb24>(BuildTiff(page)).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => Decode<Rgb24>(BuildTiff(page)).Dispose());
     }
 
     [Theory]
     [InlineData(0, 2)]
     [InlineData(2, 0)]
     [InlineData(0, 0)]
-    public void Decode_ZeroWidthOrHeight_ThrowsImageFormatException(int width, int height)
+    public void Decode_ZeroWidthOrHeight_ThrowsInvalidImageContentException(int width, int height)
     {
         TiffPage page = TiffPage.Create(width, height, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[4] });
 
-        Assert.ThrowsAny<ImageFormatException>(() => Decode<L8>(BuildTiff(page)).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)).Dispose());
     }
 
     [Theory]
     [InlineData(0, 2)]
     [InlineData(2, 0)]
-    public void Identify_ZeroWidthOrHeight_ThrowsImageFormatException(int width, int height)
+    public void Identify_ZeroWidthOrHeight_ThrowsInvalidImageContentException(int width, int height)
     {
         TiffPage page = TiffPage.Create(width, height, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[4] });
         using MemoryStream stream = new(BuildTiff(page), false);
 
-        Assert.ThrowsAny<ImageFormatException>(() => Image.Identify(stream));
+        Assert.Throws<InvalidImageContentException>(() => Image.Identify(stream));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Decode_FewerStripByteCountsThanStripOffsets_ThrowsImageFormatException(bool planar)
+    public void Decode_FewerStripByteCountsThanStripOffsets_ThrowsInvalidImageContentException(bool planar)
     {
         byte[][] strips = planar
             ? Enumerable.Range(0, 6).Select(_ => new byte[2]).ToArray()
@@ -172,7 +173,7 @@ public class TiffDecoderMalformedInputTests
         TiffPage page = TiffPage.Create(2, 2, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.Rgb, planar, 1, strips);
         page.StripByteCounts = page.StripByteCounts.Take(page.StripByteCounts.Length - 1).ToArray();
 
-        Assert.Throws<ImageFormatException>(() => Decode<Rgb24>(BuildTiff(page)).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => Decode<Rgb24>(BuildTiff(page)).Dispose());
     }
 
     [Fact]
@@ -363,7 +364,7 @@ public class TiffDecoderMalformedInputTests
     [InlineData(1, false)]
     [InlineData(2, false)]
     [InlineData(2, true)]
-    public void Decode_DirectoryChainRevisitsDirectory_ThrowsImageFormatException(int pageCount, bool reverseIfdOrder)
+    public void Decode_DirectoryChainRevisitsDirectory_ThrowsInvalidImageContentException(int pageCount, bool reverseIfdOrder)
     {
         TiffPage[] pages = Enumerable.Range(0, pageCount)
             .Select(_ => TiffPage.Create(2, 2, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, 2, new[] { new byte[4] }))
@@ -371,7 +372,7 @@ public class TiffDecoderMalformedInputTests
 
         byte[] tiff = BuildTiff(pages, reverseIfdOrder, loopToFirstIfd: true);
 
-        ImageFormatException ex = Assert.Throws<ImageFormatException>(() => Decode<L8>(tiff).Dispose());
+        InvalidImageContentException ex = Assert.Throws<InvalidImageContentException>(() => Decode<L8>(tiff).Dispose());
         Assert.Contains("circular", ex.Message, StringComparison.Ordinal);
     }
 
@@ -390,7 +391,7 @@ public class TiffDecoderMalformedInputTests
         BinaryPrimitives.WriteUInt64LittleEndian(tiff.AsSpan(8), 16);
         BinaryPrimitives.WriteUInt64LittleEndian(tiff.AsSpan(16), entryCount);
 
-        await Task.Run(() => Assert.ThrowsAny<ImageFormatException>(() => Decode<L8>(tiff).Dispose()), TestContext.Current.CancellationToken);
+        await Task.Run(() => Assert.Throws<InvalidImageContentException>(() => Decode<L8>(tiff).Dispose()), TestContext.Current.CancellationToken);
     }
 
     // Four GPS directories that each start 12 bytes after the one before hold about 262,000 entries in
@@ -459,6 +460,244 @@ public class TiffDecoderMalformedInputTests
             {
                 Assert.Equal(0, image[x, y].PackedValue);
             }
+        }
+    }
+
+    [Fact]
+    public void Decode_CcittStripPastEndOfFile_DecodesTheBytesInTheFile()
+    {
+        // Two Modified Huffman rows of 8 white pixels (code 10011, padded to a byte). The strip byte count runs
+        // 64 bytes past the end of the file, which must not be read from whatever the buffer pool held (#430).
+        TiffPage page = TiffPage.Create(8, 2, new ushort[] { 1 }, TiffPhotometricInterpretation.WhiteIsZero, false, null, new[] { new byte[] { 0x98, 0x98 } });
+        page.Compression = TiffCompression.Ccitt1D;
+        page.StripByteCounts = new[] { 66u };
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        Assert.All(Pixels(image), p => Assert.Equal(255, p.PackedValue));
+    }
+
+    [Fact]
+    public void Decode_PlanarPackBitsPlaneShorterThanStrip_DecodesMissingSamplesAsZero()
+    {
+        // Each 2x2 plane holds one PackBits literal of 2 samples, so 2 samples of each plane are missing. Pooled
+        // arrays filled with 0xAB are returned first, so samples read from an uncleared buffer show (#430).
+        byte[] plane = { 0x01, 10, 20 };
+        TiffPage page = TiffPage.Create(2, 2, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.Rgb, true, null, new[] { plane, plane, plane });
+        page.Compression = TiffCompression.PackBits;
+        byte[] tiff = BuildTiff(page);
+        DirtySharedArrayPool(16, 0xAB);
+
+        using Image<Rgb24> image = Decode<Rgb24>(tiff);
+
+        Assert.Equal(new Rgb24(10, 10, 10), image[0, 0]);
+        Assert.Equal(new Rgb24(20, 20, 20), image[1, 0]);
+        Assert.Equal(default, image[0, 1]);
+        Assert.Equal(default, image[1, 1]);
+    }
+
+    [Fact]
+    public void DecodeAndIdentify_NoImageFileDirectory_ThrowInvalidImageContentException()
+    {
+        byte[] tiff = { 0x49, 0x49, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(tiff).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => new TiffDecoder().Identify(Configuration.Default, new MemoryStream(tiff), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void DecodeAndIdentify_IccProfileStoredAsShort_IgnoresTheProfile()
+    {
+        TiffPage page = TiffPage.Create(2, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[] { 1, 2 } });
+        page.ExtraEntries.Add((ExifTagValue.IccProfile, ExifDataType.Short, new uint[] { 7 }));
+        byte[] tiff = BuildTiff(page);
+
+        using Image<L8> image = Decode<L8>(tiff);
+        IImageInfo info = new TiffDecoder().Identify(Configuration.Default, new MemoryStream(tiff), TestContext.Current.CancellationToken);
+
+        Assert.Null(image.Metadata.IccProfile);
+        Assert.Null(image.Frames.RootFrame.Metadata.ExifProfile.GetValue(ExifTag.IccProfile));
+        Assert.Null(info.Metadata.IccProfile);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x78, 0x9C, 0xFF, 0xFF, 0xFF, 0xFF })]
+    [InlineData(new byte[] { 0x00, 0x00, 0x00, 0x00 })]
+    public void Decode_InvalidDeflateStrip_ThrowsInvalidImageContentException(byte[] strip)
+    {
+        TiffPage page = TiffPage.Create(2, 2, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { strip });
+        page.Compression = TiffCompression.Deflate;
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)).Dispose());
+    }
+
+    [Fact]
+    public void Decode_JpegStripWiderThanImage_ThrowsInvalidImageContentException()
+    {
+        using MemoryStream jpeg = new();
+        using (Image<L8> source = new(4, 2))
+        {
+            source.SaveAsJpeg(jpeg);
+        }
+
+        TiffPage page = TiffPage.Create(2, 2, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { jpeg.ToArray() });
+        page.Compression = TiffCompression.Jpeg;
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)).Dispose());
+    }
+
+    [Fact]
+    public void Decode_PackBitsLiteralLongerThanStrip_IgnoresExcessData()
+    {
+        TiffPage page = TiffPage.Create(2, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[] { 0x03, 10, 20, 30, 40 } });
+        page.Compression = TiffCompression.PackBits;
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        Assert.Equal(10, image[0, 0].PackedValue);
+        Assert.Equal(20, image[1, 0].PackedValue);
+    }
+
+    [Fact]
+    public void Decode_PackBitsRunWithoutItsByte_ThrowsInvalidImageContentException()
+    {
+        TiffPage page = TiffPage.Create(2, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[] { 0xFF } });
+        page.Compression = TiffCompression.PackBits;
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)).Dispose());
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x60 })] // Vertical R1 at the end of the row: a1 is past the row.
+    [InlineData(new byte[] { 0x02 })] // A 2D extension code.
+    public void Decode_T6CodeOutsideTheRow_ThrowsInvalidImageContentException(byte[] strip)
+    {
+        TiffPage page = TiffPage.Create(8, 1, new ushort[] { 1 }, TiffPhotometricInterpretation.WhiteIsZero, false, null, new[] { strip });
+        page.Compression = TiffCompression.CcittGroup4Fax;
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)).Dispose());
+    }
+
+    [Fact]
+    public void Decode_ModifiedHuffmanRunLongerThanTheRow_ThrowsInvalidImageContentException()
+    {
+        // A white run of 64 (makeup code 11011, terminating code 00110101) in a row of 8 pixels.
+        TiffPage page = TiffPage.Create(8, 1, new ushort[] { 1 }, TiffPhotometricInterpretation.WhiteIsZero, false, null, new[] { new byte[] { 0xD9, 0xA8 } });
+        page.Compression = TiffCompression.Ccitt1D;
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)).Dispose());
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3, 1)]
+    public void Decode_YCbCrSubsamplingNotOneTwoOrFour_ThrowsInvalidImageContentException(ushort horizontal, ushort vertical)
+    {
+        TiffPage page = TiffPage.Create(2, 2, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.YCbCr, false, null, new[] { new byte[12] });
+        page.ExtraEntries.Add((ExifTagValue.YCbCrSubsampling, ExifDataType.Short, new uint[] { horizontal, vertical }));
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<Rgb24>(BuildTiff(page)).Dispose());
+    }
+
+    [Fact]
+    public void Decode_SubsampledYCbCrSmallerThanOneBlock_DecodesTheBlock()
+    {
+        // A 1x1 image with 2x2 subsampling stores one whole block: 4 luma samples, then Cb and Cr.
+        TiffPage page = TiffPage.Create(1, 1, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.YCbCr, false, null, new[] { new byte[] { 200, 0, 0, 0, 128, 128 } });
+        page.ExtraEntries.Add((ExifTagValue.YCbCrSubsampling, ExifDataType.Short, new uint[] { 2, 2 }));
+
+        using Image<Rgb24> image = Decode<Rgb24>(BuildTiff(page));
+
+        Assert.Equal(new Rgb24(200, 200, 200), image[0, 0]);
+    }
+
+    [Fact]
+    public void Decode_PlanarConfigurationNotOneOrTwo_ThrowsInvalidImageContentException()
+    {
+        TiffPage page = TiffPage.Create(2, 1, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.Rgb, false, null, new[] { new byte[6] });
+        page.ExtraEntries.Add((ExifTagValue.PlanarConfiguration, ExifDataType.Short, new uint[] { 3 }));
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<Rgb24>(BuildTiff(page)).Dispose());
+    }
+
+    [Fact]
+    public void Decode_PlanarWithOneSample_DecodesAsChunky()
+    {
+        // TIFF 6.0: with one sample per pixel, PlanarConfiguration is irrelevant.
+        TiffPage page = TiffPage.Create(2, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, true, null, new[] { new byte[] { 10, 20 } });
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        Assert.Equal(10, image[0, 0].PackedValue);
+        Assert.Equal(20, image[1, 0].PackedValue);
+    }
+
+    [Fact]
+    public void DecodeAndIdentify_ZeroBitsPerSample_ThrowInvalidImageContentException()
+    {
+        TiffPage page = TiffPage.Create(2, 1, new ushort[] { 0 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[2] });
+        byte[] tiff = BuildTiff(page);
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(tiff).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => new TiffDecoder().Identify(Configuration.Default, new MemoryStream(tiff), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void Decode_CompressionZero_ThrowsInvalidImageContentException()
+    {
+        TiffPage page = TiffPage.Create(2, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[2] });
+        page.Compression = TiffCompression.Invalid;
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)).Dispose());
+    }
+
+    [Fact]
+    public void Decode_StripOffsetsWithoutValue_ThrowsInvalidImageContentException()
+    {
+        // A LONG8 entry with a count of 0 in a classic TIFF is read as 4 / 8 = 0 values.
+        TiffPage page = TiffPage.Create(2, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[2] });
+        byte[] tiff = BuildTiff(page);
+        int entry = FindEntry(tiff, ExifTagValue.StripOffsets);
+        BinaryPrimitives.WriteUInt16LittleEndian(tiff.AsSpan(entry + 2), (ushort)ExifDataType.Long8);
+        BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(entry + 4), 0);
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(tiff).Dispose());
+    }
+
+    [Fact]
+    public void Decode_BigTiffCompressedStripOffsetPastEndOfFile_DecodesAsZero()
+    {
+        byte[] tiff = BuildBigTiffWithStripOffset(2, 2, ulong.MaxValue, TiffCompression.PackBits);
+
+        using Image<L8> image = Decode<L8>(tiff);
+
+        Assert.All(Pixels(image), p => Assert.Equal(0, p.PackedValue));
+    }
+
+    private static IEnumerable<TPixel> Pixels<TPixel>(Image<TPixel> image)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < image.Width; x++)
+            {
+                yield return image[x, y];
+            }
+        }
+    }
+
+    private static void DirtySharedArrayPool(int length, byte value)
+    {
+        byte[][] arrays = new byte[8][];
+        for (int i = 0; i < arrays.Length; i++)
+        {
+            arrays[i] = ArrayPool<byte>.Shared.Rent(length);
+            arrays[i].AsSpan().Fill(value);
+        }
+
+        foreach (byte[] array in arrays)
+        {
+            ArrayPool<byte>.Shared.Return(array);
         }
     }
 
@@ -606,7 +845,7 @@ public class TiffDecoderMalformedInputTests
     /// Writes a little-endian BigTIFF with one uncompressed strip of 3 x 16-bit RGB samples at the given offset.
     /// The file is padded with 0xFF bytes to more than the strip size, so a wrapped offset lands inside it.
     /// </summary>
-    private static byte[] BuildBigTiffWithStripOffset(int width, int height, ulong stripOffset)
+    private static byte[] BuildBigTiffWithStripOffset(int width, int height, ulong stripOffset, TiffCompression compression = TiffCompression.None)
     {
         ulong stripByteCount = (ulong)width * (ulong)height * 6;
         (ExifTagValue Tag, ExifDataType Type, ulong Count, ulong Value)[] entries =
@@ -614,7 +853,7 @@ public class TiffDecoderMalformedInputTests
             (ExifTagValue.ImageWidth, ExifDataType.Long, 1, (ulong)width),
             (ExifTagValue.ImageLength, ExifDataType.Long, 1, (ulong)height),
             (ExifTagValue.BitsPerSample, ExifDataType.Short, 3, 16 | (16UL << 16) | (16UL << 32)),
-            (ExifTagValue.Compression, ExifDataType.Short, 1, (ulong)TiffCompression.None),
+            (ExifTagValue.Compression, ExifDataType.Short, 1, (ulong)compression),
             (ExifTagValue.PhotometricInterpretation, ExifDataType.Short, 1, (ulong)TiffPhotometricInterpretation.Rgb),
             (ExifTagValue.StripOffsets, ExifDataType.Long8, 1, stripOffset),
             (ExifTagValue.SamplesPerPixel, ExifDataType.Short, 1, 3),
@@ -713,6 +952,11 @@ public class TiffDecoderMalformedInputTests
 
         public uint[] StripByteCounts { get; set; }
 
+        /// <summary>
+        /// Gets entries added to the directory. Each replaces an entry of the same tag.
+        /// </summary>
+        public List<(ExifTagValue Tag, ExifDataType Type, uint[] Values)> ExtraEntries { get; } = new();
+
         public static TiffPage Create(int width, int height, ushort[] bitsPerSample, TiffPhotometricInterpretation photometric, bool planar, uint? rowsPerStrip, IReadOnlyList<byte[]> strips)
         {
             uint[] offsets = new uint[strips.Count];
@@ -766,6 +1010,12 @@ public class TiffDecoderMalformedInputTests
             if (this.Planar)
             {
                 entries.Add((ExifTagValue.PlanarConfiguration, ExifDataType.Short, new[] { (uint)TiffPlanarConfiguration.Planar }));
+            }
+
+            foreach ((ExifTagValue Tag, ExifDataType Type, uint[] Values) extra in this.ExtraEntries)
+            {
+                entries.RemoveAll(e => e.Tag == extra.Tag);
+                entries.Add(extra);
             }
 
             entries.Sort((a, b) => a.Tag.CompareTo(b.Tag));

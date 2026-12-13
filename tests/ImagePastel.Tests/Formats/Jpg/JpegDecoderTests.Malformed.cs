@@ -211,6 +211,27 @@ public partial class JpegDecoderTests
     }
 
     [Fact]
+    public void Decode_ScanEndingInTheFirstStride_LeavesTheLaterRowsBlack()
+    {
+        // 4:2:0 converts 16 rows a stride. The scan keeps a few bytes of the first MCU, so rows 16 on are never
+        // converted. Packing row 15 must not write into the start of row 16 (#430).
+        using var source = new Image<Rgb24>(40, 32, new Rgb24(200, 100, 50));
+        using var ms = new MemoryStream();
+        source.SaveAsJpeg(ms, new JpegEncoder { ColorType = JpegColorType.YCbCrRatio420 });
+        byte[] encoded = ms.ToArray();
+        int scanStart = SegmentEnd(encoded, FindSegment(encoded, JpegConstants.Markers.SOS));
+        byte[] truncated = Insert(encoded.AsSpan(0, scanStart + 6).ToArray(), scanStart + 6, JpegConstants.Markers.XFF, JpegConstants.Markers.EOI);
+
+        using Image<Rgb24> image = Image.Load<Rgb24>(truncated);
+
+        Assert.NotEqual(default, image[0, 15]);
+        for (int x = 0; x < image.Width; x++)
+        {
+            Assert.Equal(default, image[x, 16]);
+        }
+    }
+
+    [Fact]
     public void Decode_MarkerlessThreeComponentsWithUnknownIds_AssumesYCbCr()
     {
         // No JFIF or Adobe marker and component ids 0,1,2: libjpeg assumes YCbCr.
