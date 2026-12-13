@@ -8,8 +8,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using PinataLabs.ImagePastel.Formats.Jpeg;
-using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.Formats.Webp;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;

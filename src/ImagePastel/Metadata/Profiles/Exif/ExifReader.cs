@@ -22,8 +22,7 @@ internal class ExifReader : BaseExifReader
 
     public ExifReader(byte[] exifData, MemoryAllocator allocator)
         : base(new MemoryStream(exifData ?? throw new ArgumentNullException(nameof(exifData))), allocator)
-    {
-    }
+        => this.ValueBudget = ExifValueBudget.ForBlock(exifData.Length);
 
     /// <summary>
     /// Reads and returns the collection of EXIF values.
@@ -44,14 +43,22 @@ internal class ExifReader : BaseExifReader
         }
 
         uint ifdOffset = this.ReadUInt32();
-        this.ReadDirectory(values, ifdOffset);
+        try
+        {
+            this.ReadDirectory(values, ifdOffset);
 
-        uint thumbnailOffset = this.ReadUInt32();
-        this.GetThumbnail(thumbnailOffset);
+            uint thumbnailOffset = this.ReadUInt32();
+            this.GetThumbnail(thumbnailOffset);
 
-        this.ReadSubIfd(values);
+            this.ReadSubIfd(values);
 
-        this.ReadBigValues(values);
+            this.ReadBigValues(values);
+        }
+        catch (InvalidImageContentException)
+        {
+            // Only a profile whose directories overlap or repeat runs out of budget. Like other broken
+            // metadata it does not fail the image, so the values read so far are kept.
+        }
 
         return values;
     }

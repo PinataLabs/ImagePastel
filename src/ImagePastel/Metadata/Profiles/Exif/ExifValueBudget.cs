@@ -14,9 +14,22 @@ internal sealed class ExifValueBudget
     // have hundreds of entries. A 64 MiB budget stops a file of overlapping directories at half a million.
     private const ulong EntryCost = 128;
 
+    private const ulong EntrySize = 12;
+
     private long remaining;
 
     public ExifValueBudget(long limit) => this.remaining = limit;
+
+    /// <summary>
+    /// Creates a budget for an Exif block that no valid profile in it can exceed. In a valid profile the
+    /// entries and the values stored outside them use separate bytes of the block. A 12-byte entry counts
+    /// <see cref="EntryCost"/> and a value byte counts one, so the charge is at most
+    /// ceil(<see cref="EntryCost"/> / 12) times the block length.
+    /// </summary>
+    /// <param name="length">The length of the Exif block.</param>
+    /// <returns>The budget.</returns>
+    public static ExifValueBudget ForBlock(int length)
+        => new(length * (long)((EntryCost + EntrySize - 1) / EntrySize));
 
     /// <summary>
     /// Counts bytes that are about to be read.
