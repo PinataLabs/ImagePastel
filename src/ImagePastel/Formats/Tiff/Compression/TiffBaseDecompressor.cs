@@ -36,19 +36,23 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
     /// <param name="buffer">The output buffer for uncompressed data.</param>
     public void Decompress(BufferedReadStream stream, ulong stripOffset, ulong stripByteCount, int stripHeight, Span<byte> buffer)
     {
-        DebugGuard.MustBeLessThanOrEqualTo(stripOffset, (ulong)long.MaxValue, nameof(stripOffset));
-
         if (stripByteCount > int.MaxValue)
         {
             TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF strip byte count of {stripByteCount} bytes is too large.");
         }
 
-        stream.Seek((long)stripOffset, SeekOrigin.Begin);
-        this.Decompress(stream, (int)stripByteCount, stripHeight, buffer);
+        // The decompressors read the byte count into pooled buffers, so a strip that runs past the end of
+        // the file is cut there. Otherwise the bytes the file does not hold are whatever the pool held (#430).
+        ulong streamLength = (ulong)stream.Length;
+        ulong stripStart = Math.Min(stripOffset, streamLength);
+        int byteCount = (int)Math.Min(stripByteCount, streamLength - stripStart);
 
-        if ((long)stripOffset + (long)stripByteCount < stream.Position)
+        stream.Seek((long)stripStart, SeekOrigin.Begin);
+        this.Decompress(stream, byteCount, stripHeight, buffer);
+
+        if ((long)stripStart + byteCount < stream.Position)
         {
-            TiffThrowHelper.ThrowImageFormatException("Out of range when reading a strip.");
+            TiffThrowHelper.ThrowInvalidImageContentException("Out of range when reading a strip.");
         }
     }
 

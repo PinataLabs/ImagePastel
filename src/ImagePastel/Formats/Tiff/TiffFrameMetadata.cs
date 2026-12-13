@@ -1,6 +1,7 @@
 // Copyright (c) Six Labors.
 // Licensed under the Apache License, Version 2.0.
 
+using System.Linq;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
@@ -88,8 +89,10 @@ public class TiffFrameMetadata : IDeepCloneable
     {
         if (profile != null)
         {
+            // A sample of 0 bits holds no data, so such an entry is invalid and leaves BitsPerSample unset.
             IExifValue<ushort[]> bitsPerSampleValue = profile.GetValue(ExifTag.BitsPerSample);
-            if (TiffBitsPerSample.TryParse(bitsPerSampleValue?.Value, out TiffBitsPerSample bitsPerSample))
+            if (bitsPerSampleValue?.Value?.Contains((ushort)0) != true
+                && TiffBitsPerSample.TryParse(bitsPerSampleValue?.Value, out TiffBitsPerSample bitsPerSample))
             {
                 meta.BitsPerSample = bitsPerSample;
             }

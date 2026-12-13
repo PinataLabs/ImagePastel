@@ -45,21 +45,23 @@ internal sealed class PackBitsTiffCompression : TiffBaseDecompressor
         int compressedOffset = 0;
         int decompressedOffset = 0;
 
-        while (compressedOffset < byteCount)
+        // Output past the end of the strip is ignored, as LZW ignores data past the end of the strip.
+        while (compressedOffset < byteCount && decompressedOffset < buffer.Length)
         {
             byte headerByte = compressedData[compressedOffset];
 
             if (headerByte <= 127)
             {
                 int literalOffset = compressedOffset + 1;
-                int literalLength = compressedData[compressedOffset] + 1;
+                int literalLength = headerByte + 1;
 
-                if ((literalOffset + literalLength) > compressedData.Length)
+                if (literalLength > byteCount - literalOffset)
                 {
-                    TiffThrowHelper.ThrowImageFormatException("Tiff packbits compression error: not enough data.");
+                    TiffThrowHelper.ThrowInvalidImageContentException("Tiff packbits compression error: not enough data.");
                 }
 
-                compressedData.Slice(literalOffset, literalLength).CopyTo(buffer.Slice(decompressedOffset));
+                int length = Math.Min(literalLength, buffer.Length - decompressedOffset);
+                compressedData.Slice(literalOffset, length).CopyTo(buffer.Slice(decompressedOffset));
 
                 compressedOffset += literalLength + 1;
                 decompressedOffset += literalLength;
@@ -70,22 +72,19 @@ internal sealed class PackBitsTiffCompression : TiffBaseDecompressor
             }
             else
             {
-                byte repeatData = compressedData[compressedOffset + 1];
-                int repeatLength = 257 - headerByte;
+                if (compressedOffset + 1 >= byteCount)
+                {
+                    TiffThrowHelper.ThrowInvalidImageContentException("Tiff packbits compression error: not enough data.");
+                }
 
-                ArrayCopyRepeat(repeatData, buffer, decompressedOffset, repeatLength);
+                byte repeatData = compressedData[compressedOffset + 1];
+                int repeatLength = Math.Min(257 - headerByte, buffer.Length - decompressedOffset);
+
+                buffer.Slice(decompressedOffset, repeatLength).Fill(repeatData);
 
                 compressedOffset += 2;
                 decompressedOffset += repeatLength;
             }
-        }
-    }
-
-    private static void ArrayCopyRepeat(byte value, Span<byte> destinationArray, int destinationIndex, int length)
-    {
-        for (int i = 0; i < length; i++)
-        {
-            destinationArray[i + destinationIndex] = value;
         }
     }
 

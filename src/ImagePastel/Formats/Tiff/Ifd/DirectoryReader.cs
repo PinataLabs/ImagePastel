@@ -118,7 +118,7 @@ internal class DirectoryReader
             // IFDs may be stored in any order, so only an offset that has already been read is a loop.
             if (visitedOffsets.Contains(reader.NextIfdOffset))
             {
-                TiffThrowHelper.ThrowImageFormatException("TIFF image contains circular directory offsets");
+                TiffThrowHelper.ThrowInvalidImageContentException("TIFF image contains circular directory offsets");
             }
 
             this.nextIfdOffset = reader.NextIfdOffset;
@@ -126,8 +126,13 @@ internal class DirectoryReader
 
             if (readers.Count >= DirectoryMax)
             {
-                TiffThrowHelper.ThrowImageFormatException("TIFF image contains too many directories");
+                TiffThrowHelper.ThrowInvalidImageContentException("TIFF image contains too many directories");
             }
+        }
+
+        if (readers.Count == 0)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException("TIFF image has no image file directory.");
         }
 
         var list = new List<ExifProfile>(readers.Count);

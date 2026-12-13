@@ -150,7 +150,6 @@ internal abstract class BaseExifReader
         foreach ((ulong offset, ExifDataType dataType, ulong numberOfComponents, ExifValue exif) in this.BigValues)
         {
             ulong size = numberOfComponents * ExifDataTypes.GetSize(dataType);
-            DebugGuard.MustBeLessThanOrEqualTo<ulong>(size, int.MaxValue, nameof(size));
 
             if ((int)size > maxSize)
             {
@@ -566,8 +565,16 @@ internal abstract class BaseExifReader
 
     // Charged when queued, before ReadBigValues allocates anything, and in the order the entries are read,
     // so a reader that stops when the budget runs out still has every value queued before that point.
+    // ReadBigValues reads each value into one buffer, so a value too large for one is dropped here. Only a
+    // stream longer than 2 GiB can hold one.
     private void QueueBigValue(ulong offset, ExifDataType dataType, ulong numberOfComponents, ulong size, ExifValue exif)
     {
+        if (size > int.MaxValue)
+        {
+            this.AddInvalidTag(exif.Tag);
+            return;
+        }
+
         this.ValueBudget?.Charge(size);
         this.BigValues.Add((offset, dataType, numberOfComponents, exif));
     }

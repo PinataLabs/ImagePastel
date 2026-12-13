@@ -244,6 +244,10 @@ internal class TiffDecoderCore : IImageDecoderInternals
 
         ExifProfile rootFrameExifProfile = directories.First();
         var rootMetadata = TiffFrameMetadata.Parse(rootFrameExifProfile);
+        if (rootMetadata.BitsPerPixel is null)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF BitsPerSample entry is invalid.");
+        }
 
         ImageMetadata metadata = TiffDecoderMetadataCreator.Create(reader.ByteOrder, reader.IsBigTiff, rootFrameExifProfile);
         if (!this.ignoreMetadata)
@@ -298,7 +302,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         var stripByteCountsArray = (Array)tags.GetValueInternal(ExifTag.StripByteCounts).GetValue();
         if (stripByteCountsArray.Length < stripOffsetsArray.Length)
         {
-            TiffThrowHelper.ThrowImageFormatException("The TIFF image has fewer StripByteCounts than StripOffsets.");
+            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF image has fewer StripByteCounts than StripOffsets.");
         }
 
         using IMemoryOwner<ulong> stripOffsetsMemory = this.ConvertNumbers(stripOffsetsArray, out Span<ulong> stripOffsets);
@@ -461,6 +465,31 @@ internal class TiffDecoderCore : IImageDecoderInternals
     }
 
     /// <summary>
+    /// Gets the size (in bytes) of the buffer for a band of rows of a strip, or of one plane of it. Subsampled YCbCr
+    /// data covers whole subsampling blocks, and planar chroma is expanded in place to them, so a width or a number
+    /// of rows that is not a multiple of the block size needs more bytes than the rows hold.
+    /// </summary>
+    /// <param name="bytesPerRow">The size (in bytes) of one row.</param>
+    /// <param name="width">The width of the image.</param>
+    /// <param name="rows">The number of rows in the band.</param>
+    /// <returns>The size (in bytes) of the buffer.</returns>
+    private int GetStripBufferBytes(long bytesPerRow, int width, int rows)
+    {
+        long bytes = bytesPerRow * rows;
+        ushort[] subsampling = this.YcbcrSubSampling;
+        if (this.ColorType is TiffColorType.YCbCr or TiffColorType.YCbCrPlanar && subsampling is not null)
+        {
+            int horizontal = subsampling[0];
+            int vertical = subsampling[1];
+            long blocks = (long)Numerics.DivideCeil((uint)width, (uint)horizontal) * Numerics.DivideCeil((uint)rows, (uint)vertical);
+            int blockBytes = this.ColorType == TiffColorType.YCbCr ? (horizontal * vertical) + 2 : horizontal * vertical;
+            bytes = Math.Max(bytes, blocks * blockBytes);
+        }
+
+        return (int)bytes;
+    }
+
+    /// <summary>
     /// Gets a value indicating whether a strip can be read a band of rows at a time.
     /// This needs uncompressed data where every row has the same size, so YCbCr data is read whole.
     /// </summary>
@@ -523,7 +552,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         int stripsPerPlane = stripOffsets.Length / stripsPerPixel;
         if (stripsPerPlane == 0)
         {
-            TiffThrowHelper.ThrowImageFormatException("The planar TIFF image has fewer StripOffsets than planes.");
+            TiffThrowHelper.ThrowInvalidImageContentException("The planar TIFF image has fewer StripOffsets than planes.");
         }
 
         int bitsPerPixel = this.BitsPerPixel;
@@ -545,7 +574,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         {
             for (int planeIndex = 0; planeIndex < stripBuffers.Length; planeIndex++)
             {
-                stripBuffers[planeIndex] = this.memoryAllocator.Allocate<byte>((int)(bytesPerRow[planeIndex] * rowsPerBand));
+                stripBuffers[planeIndex] = this.memoryAllocator.Allocate<byte>(this.GetStripBufferBytes(bytesPerRow[planeIndex], frame.Width, rowsPerBand), AllocationOptions.Clean);
             }
 
             using TiffBaseDecompressor decompressor = TiffDecompressorsFactory.Create(
@@ -635,7 +664,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         int rowsPerBand = this.CalculateRowsPerBand(frame.Width, rowsPerStrip, bytesPerRow);
         int bitsPerPixel = this.BitsPerPixel;
 
-        using IMemoryOwner<byte> stripBuffer = this.memoryAllocator.Allocate<byte>((int)(bytesPerRow * rowsPerBand), AllocationOptions.Clean);
+        using IMemoryOwner<byte> stripBuffer = this.memoryAllocator.Allocate<byte>(this.GetStripBufferBytes(bytesPerRow, frame.Width, rowsPerBand), AllocationOptions.Clean);
         Span<byte> stripBufferSpan = stripBuffer.GetSpan();
         Buffer2D<TPixel> pixels = frame.PixelBuffer;
 
@@ -714,7 +743,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         int rows = (int)rowsPerStrip.Value;
         if (rows <= 0)
         {
-            TiffThrowHelper.ThrowImageFormatException("The TIFF RowsPerStrip value must be greater than zero.");
+            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF RowsPerStrip value must be greater than zero.");
         }
 
         return Math.Min(rows, height);
@@ -730,7 +759,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         IExifValue<Number> width = exifProfile.GetValue(ExifTag.ImageWidth);
         if (width == null)
         {
-            TiffThrowHelper.ThrowImageFormatException("The TIFF image frame is missing the ImageWidth");
+            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF image frame is missing the ImageWidth");
         }
 
         DebugGuard.MustBeLessThanOrEqualTo((ulong)width.Value, (ulong)int.MaxValue, nameof(ExifTag.ImageWidth));
@@ -753,7 +782,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         IExifValue<Number> height = exifProfile.GetValue(ExifTag.ImageLength);
         if (height == null)
         {
-            TiffThrowHelper.ThrowImageFormatException("The TIFF image frame is missing the ImageLength");
+            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF image frame is missing the ImageLength");
         }
 
         if ((int)height.Value <= 0)

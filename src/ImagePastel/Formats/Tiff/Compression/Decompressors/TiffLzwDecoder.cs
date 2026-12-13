@@ -147,7 +147,7 @@ internal sealed class TiffLzwDecoder
 
                 if (this.table[code] == null)
                 {
-                    TiffThrowHelper.ThrowImageFormatException($"Corrupted TIFF LZW: code {code} (table size: {this.tableLength})");
+                    TiffThrowHelper.ThrowInvalidImageContentException($"Corrupted TIFF LZW: code {code} (table size: {this.tableLength})");
                 }
 
                 offset += this.table[code].WriteTo(pixels, offset);
@@ -156,7 +156,7 @@ internal sealed class TiffLzwDecoder
             {
                 if (this.table[this.oldCode] == null)
                 {
-                    TiffThrowHelper.ThrowImageFormatException($"Corrupted TIFF LZW: code {this.oldCode} (table size: {this.tableLength})");
+                    TiffThrowHelper.ThrowInvalidImageContentException($"Corrupted TIFF LZW: code {this.oldCode} (table size: {this.tableLength})");
                 }
 
                 if (this.IsInTable(code))
@@ -187,7 +187,7 @@ internal sealed class TiffLzwDecoder
     {
         if (this.tableLength > this.table.Length)
         {
-            TiffThrowHelper.ThrowImageFormatException($"TIFF LZW with more than {MaxBits} bits per code encountered (table overflow)");
+            TiffThrowHelper.ThrowInvalidImageContentException($"TIFF LZW with more than {MaxBits} bits per code encountered (table overflow)");
         }
 
         this.table[this.tableLength++] = lzwString;

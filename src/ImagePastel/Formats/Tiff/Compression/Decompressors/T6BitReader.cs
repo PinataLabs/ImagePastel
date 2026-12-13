@@ -79,7 +79,7 @@ internal sealed class T6BitReader : T4BitReader
         {
             if (this.CurValueBitsRead > this.maxCodeLength)
             {
-                TiffThrowHelper.ThrowImageFormatException("ccitt compression parsing error: invalid code length read");
+                TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error: invalid code length read");
             }
 
             switch (this.CurValueBitsRead)

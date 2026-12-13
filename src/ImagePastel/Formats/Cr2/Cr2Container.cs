@@ -131,15 +131,7 @@ internal sealed class Cr2Container
         }
 
         stream.Position = 0;
-        List<ExifProfile> directories;
-        try
-        {
-            directories = new DirectoryReader(stream, allocator, MaxExifLength).Read().ToList();
-        }
-        catch (ImageFormatException ex) when (ex is not InvalidImageContentException)
-        {
-            throw new InvalidImageContentException(ex.Message, ex);
-        }
+        List<ExifProfile> directories = new DirectoryReader(stream, allocator, MaxExifLength).Read().ToList();
 
         if (directories.Count <= RawIfdIndex)
         {

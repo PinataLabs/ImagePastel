@@ -1,6 +1,7 @@
 // Copyright (c) Six Labors.
 // Licensed under the Apache License, Version 2.0.
 
+using System;
 using System.Linq;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
@@ -74,12 +75,17 @@ internal static class TiffDecoderOptionsParser
         ushort[] ycbcrSubSampling = exifProfile.GetValue(ExifTag.YCbCrSubsampling)?.Value;
         if (ycbcrSubSampling != null && ycbcrSubSampling.Length != 2)
         {
-            TiffThrowHelper.ThrowImageFormatException("Invalid YCbCrSubsampling, expected 2 values.");
+            TiffThrowHelper.ThrowInvalidImageContentException("Invalid YCbCrSubsampling, expected 2 values.");
+        }
+
+        if (ycbcrSubSampling != null && !(IsYCbCrSubsampling(ycbcrSubSampling[0]) && IsYCbCrSubsampling(ycbcrSubSampling[1])))
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException("Invalid YCbCrSubsampling, each value must be 1, 2 or 4.");
         }
 
         if (ycbcrSubSampling != null && ycbcrSubSampling[1] > ycbcrSubSampling[0])
         {
-            TiffThrowHelper.ThrowImageFormatException("ChromaSubsampleVert shall always be less than or equal to ChromaSubsampleHoriz.");
+            TiffThrowHelper.ThrowInvalidImageContentException("ChromaSubsampleVert shall always be less than or equal to ChromaSubsampleHoriz.");
         }
 
         if (exifProfile.GetValue(ExifTag.StripRowCounts)?.Value != null)
@@ -90,11 +96,23 @@ internal static class TiffDecoderOptionsParser
         VerifyRequiredFieldsArePresent(exifProfile, frameMetadata);
 
         options.PlanarConfiguration = (TiffPlanarConfiguration?)exifProfile.GetValue(ExifTag.PlanarConfiguration)?.Value ?? DefaultPlanarConfiguration;
+        if (options.PlanarConfiguration is not (TiffPlanarConfiguration.Chunky or TiffPlanarConfiguration.Planar))
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF PlanarConfiguration {(int)options.PlanarConfiguration} is not a valid value.");
+        }
+
         options.Predictor = frameMetadata.Predictor ?? TiffPredictor.None;
         options.PhotometricInterpretation = frameMetadata.PhotometricInterpretation ?? TiffPhotometricInterpretation.Rgb;
         options.SampleFormat = sampleFormat ?? TiffSampleFormat.UnsignedInteger;
         options.BitsPerPixel = frameMetadata.BitsPerPixel != null ? (int)frameMetadata.BitsPerPixel.Value : (int)TiffBitsPerPixel.Bit24;
         options.BitsPerSample = frameMetadata.BitsPerSample ?? new TiffBitsPerSample(0, 0, 0);
+
+        // TIFF 6.0: with one sample per pixel the PlanarConfiguration is irrelevant, and both layouts are the same.
+        if (options.BitsPerSample.Channels == 1)
+        {
+            options.PlanarConfiguration = TiffPlanarConfiguration.Chunky;
+        }
+
         options.ReferenceBlackAndWhite = exifProfile.GetValue(ExifTag.ReferenceBlackWhite)?.Value;
         options.YcbcrCoefficients = exifProfile.GetValue(ExifTag.YCbCrCoefficients)?.Value;
         options.YcbcrSubSampling = exifProfile.GetValue(ExifTag.YCbCrSubsampling)?.Value;
@@ -117,21 +135,24 @@ internal static class TiffDecoderOptionsParser
         }
     }
 
+    private static bool IsYCbCrSubsampling(ushort value) => value is 1 or 2 or 4;
+
     private static void VerifyRequiredFieldsArePresent(ExifProfile exifProfile, TiffFrameMetadata frameMetadata)
     {
-        if (exifProfile.GetValueInternal(ExifTag.StripOffsets) is null)
+        if (exifProfile.GetValueInternal(ExifTag.StripOffsets)?.GetValue() is not Array)
         {
-            TiffThrowHelper.ThrowImageFormatException("StripOffsets are missing and are required for decoding the TIFF image!");
+            TiffThrowHelper.ThrowInvalidImageContentException("StripOffsets are missing and are required for decoding the TIFF image!");
         }
 
-        if (exifProfile.GetValueInternal(ExifTag.StripByteCounts) is null)
+        if (exifProfile.GetValueInternal(ExifTag.StripByteCounts)?.GetValue() is not Array)
         {
-            TiffThrowHelper.ThrowImageFormatException("StripByteCounts are missing and are required for decoding the TIFF image!");
+            TiffThrowHelper.ThrowInvalidImageContentException("StripByteCounts are missing and are required for decoding the TIFF image!");
         }
 
+        // A missing entry defaults to 1 bit per sample, so no BitsPerSample means an invalid entry.
         if (frameMetadata.BitsPerPixel == null)
         {
-            TiffThrowHelper.ThrowNotSupported("The TIFF BitsPerSample entry is missing which is required to decode the image!");
+            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF BitsPerSample entry is invalid.");
         }
     }
 
@@ -387,14 +408,14 @@ internal static class TiffDecoderOptionsParser
                     int colorCount = 1 << options.BitsPerSample.Channel0;
                     if (options.ColorMap.Length < colorCount * 3)
                     {
-                        TiffThrowHelper.ThrowImageFormatException($"Invalid ColorMap, expected {colorCount * 3} values but found {options.ColorMap.Length}.");
+                        TiffThrowHelper.ThrowInvalidImageContentException($"Invalid ColorMap, expected {colorCount * 3} values but found {options.ColorMap.Length}.");
                     }
 
                     options.ColorType = TiffColorType.PaletteColor;
                 }
                 else
                 {
-                    TiffThrowHelper.ThrowImageFormatException("The TIFF ColorMap entry is missing for a palette color image.");
+                    TiffThrowHelper.ThrowInvalidImageContentException("The TIFF ColorMap entry is missing for a palette color image.");
                 }
 
                 break;
@@ -480,6 +501,12 @@ internal static class TiffDecoderOptionsParser
         // Default 1 (No compression) https://www.awaresystems.be/imaging/tiff/tifftags/compression.html
         switch (compression ?? TiffCompression.None)
         {
+            case TiffCompression.Invalid:
+            {
+                TiffThrowHelper.ThrowInvalidImageContentException("The TIFF Compression value 0 is not valid.");
+                break;
+            }
+
             case TiffCompression.None:
             {
                 options.CompressionType = TiffDecoderCompressionType.None;

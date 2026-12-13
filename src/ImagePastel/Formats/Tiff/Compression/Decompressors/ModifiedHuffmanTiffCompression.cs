@@ -53,6 +53,7 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
 
             if (bitReader.RunLength > 0)
             {
+                CheckRun(buffer, bitsWritten, pixelsWritten, bitReader.RunLength, this.Width);
                 if (bitReader.IsWhiteRun)
                 {
                     BitWriterUtils.WriteBits(buffer, (int)bitsWritten, bitReader.RunLength, this.whiteValue);
@@ -79,11 +80,27 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
                     bitsWritten += pad;
                 }
             }
+        }
+    }
 
-            if (pixelsWritten > this.Width)
-            {
-                TiffThrowHelper.ThrowImageFormatException("ccitt compression parsing error, decoded more pixels then image width");
-            }
+    /// <summary>
+    /// Checks that a run of pixels ends within its row and within the strip.
+    /// </summary>
+    /// <param name="buffer">The strip buffer.</param>
+    /// <param name="bitsWritten">The bits written to the strip buffer so far.</param>
+    /// <param name="pixelsWritten">The pixels written to the current row so far.</param>
+    /// <param name="runLength">The length of the run.</param>
+    /// <param name="width">The image width.</param>
+    internal static void CheckRun(Span<byte> buffer, uint bitsWritten, uint pixelsWritten, uint runLength, int width)
+    {
+        if (runLength > (uint)width - pixelsWritten)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, decoded more pixels then image width");
+        }
+
+        if (runLength > ((ulong)buffer.Length * 8) - bitsWritten)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, decoded more rows than the strip holds");
         }
     }
 

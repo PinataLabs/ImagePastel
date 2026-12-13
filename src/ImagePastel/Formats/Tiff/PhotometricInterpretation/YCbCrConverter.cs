@@ -38,12 +38,12 @@ internal class YCbCrConverter
 
         if (referenceBlackAndWhite.Length != 6)
         {
-            TiffThrowHelper.ThrowImageFormatException("reference black and white array should have 6 entry's");
+            TiffThrowHelper.ThrowInvalidImageContentException("reference black and white array should have 6 entry's");
         }
 
         if (coefficients.Length != 3)
         {
-            TiffThrowHelper.ThrowImageFormatException("luma coefficients array should have 6 entry's");
+            TiffThrowHelper.ThrowInvalidImageContentException("luma coefficients array should have 6 entry's");
         }
 
         this.yExpander = new CodingRangeExpander(referenceBlackAndWhite[0], referenceBlackAndWhite[1], 255);
