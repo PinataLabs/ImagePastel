@@ -11,6 +11,7 @@ using System.Runtime.Loader;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jxl;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Tests.Compression.Brotli;
@@ -124,6 +125,71 @@ public class JxlBrotliBoxTests
 
         Assert.Equal(BoxCap, contents.Xmp.Length);
         Assert.True(contents.Xmp.AsSpan().IndexOfAnyExcept((byte)0) < 0);
+    }
+
+    // Each brob box was decompressed, though only the last of each kind is kept: a 12 KB file of a hundred
+    // boxes of the cap decompressed 6.4 GB in 12 s (#455). The boxes of a file share a budget of two boxes;
+    // the box that passes it and the boxes after it are dropped.
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_HundredBoxesOfTheCap_DecompressesTwo(bool managed)
+    {
+        byte[] exif = new byte[BoxCap];
+        "\0\0\0\0II*\0"u8.CopyTo(exif);
+        byte[] box = Brob("Exif", BrotliTestStreams.Compress(exif, quality: 1, window: 22));
+        byte[] file = WithBoxes(Enumerable.Repeat(box, 100).ToArray());
+
+        (JxlContainerContents contents, long allocated) = await Task.Run(
+            () =>
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                JxlContainerContents read = Read(file, managed);
+                return (read, GC.GetAllocatedBytesForCurrentThread() - before);
+            },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(BoxCap - 4, contents.Exif.Length);
+        Assert.True(allocated < 256L << 20, $"Allocated {allocated} bytes");
+    }
+
+    // Four boxes of 40 MiB pass the budget in the last one, which is dropped; the XMP box before it stays.
+    [Fact]
+    public void Read_FourBoxesOf40MiB_KeepTheBoxesUnderTheBudget()
+    {
+        byte[] exif = new byte[40 << 20];
+        "\0\0\0\0II*\0"u8.CopyTo(exif);
+        byte[] xmp = new byte[40 << 20];
+        xmp[0] = 1;
+        byte[] laterXmp = new byte[40 << 20];
+        laterXmp[0] = 2;
+        byte[] exifBox = Brob("Exif", BrotliTestStreams.Compress(exif, quality: 1, window: 22));
+        byte[] file = WithBoxes(
+            exifBox,
+            exifBox,
+            Brob("xml ", BrotliTestStreams.Compress(xmp, quality: 1, window: 22)),
+            Brob("xml ", BrotliTestStreams.Compress(laterXmp, quality: 1, window: 22)));
+
+        JxlContainerContents contents = Read(file, managed: false);
+
+        Assert.Equal(exif.Length - 4, contents.Exif.Length);
+        Assert.Equal(1, contents.Xmp[0]);
+        Assert.NotEmpty(contents.Codestream);
+    }
+
+    [Fact]
+    public void Read_ExifAndXmpBoxesOfTheCap_AreRead()
+    {
+        byte[] exif = new byte[BoxCap];
+        "\0\0\0\0II*\0"u8.CopyTo(exif);
+        byte[] file = WithBoxes(
+            Brob("Exif", BrotliTestStreams.Compress(exif, quality: 1, window: 22)),
+            Brob("xml ", BrotliTestStreams.Compress(new byte[BoxCap], quality: 1, window: 22)));
+
+        JxlContainerContents contents = Read(file, managed: false);
+
+        Assert.Equal(BoxCap - 4, contents.Exif.Length);
+        Assert.Equal(BoxCap, contents.Xmp.Length);
     }
 
     [Theory]

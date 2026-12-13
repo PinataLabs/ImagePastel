@@ -143,18 +143,20 @@ public class JxlCancellationTests
     public void BrotliMeasure_CancelledToken_Throws()
     {
         byte[] compressed = CompressedZeros();
+        long budget = long.MaxValue;
 
-        Assert.Equal(1 << 20, JxlContainer.MeasureDecompressedSize<JxlSystemBrotliDecoder>(compressed, "XMP", CancellationToken.None));
-        Assert.ThrowsAny<OperationCanceledException>(() => JxlContainer.MeasureDecompressedSize<JxlSystemBrotliDecoder>(compressed, "XMP", Cancelled()));
+        Assert.Equal(1 << 20, JxlContainer.MeasureDecompressedSize<JxlSystemBrotliDecoder>(compressed, "XMP", ref budget, CancellationToken.None));
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlContainer.MeasureDecompressedSize<JxlSystemBrotliDecoder>(compressed, "XMP", ref budget, Cancelled()));
     }
 
     [Fact]
     public void BrotliMeasure_ManagedDecoder_CancelledToken_Throws()
     {
         byte[] compressed = CompressedZeros();
+        long budget = long.MaxValue;
 
-        Assert.Equal(1 << 20, JxlContainer.MeasureDecompressedSize<JxlManagedBrotliDecoder>(compressed, "XMP", CancellationToken.None));
-        Assert.ThrowsAny<OperationCanceledException>(() => JxlContainer.MeasureDecompressedSize<JxlManagedBrotliDecoder>(compressed, "XMP", Cancelled()));
+        Assert.Equal(1 << 20, JxlContainer.MeasureDecompressedSize<JxlManagedBrotliDecoder>(compressed, "XMP", ref budget, CancellationToken.None));
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlContainer.MeasureDecompressedSize<JxlManagedBrotliDecoder>(compressed, "XMP", ref budget, Cancelled()));
     }
 
     private static byte[] CompressedZeros()

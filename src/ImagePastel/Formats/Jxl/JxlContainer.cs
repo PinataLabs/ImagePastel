@@ -36,6 +36,12 @@ internal static class JxlContainer
     // the caller at any size. Internal for the encoder, which never writes a larger box (JxlMetadataBoxes).
     internal const int BlockSizeLimit = 64 << 20;
 
+    // Departure (#455): the bytes all brob boxes of a file may decompress to, enough for one Exif and one
+    // XMP box at the cap. Only the last box of each kind is kept, but each is decompressed, so without this
+    // limit a 12 KB file of a hundred brob boxes decompressed 6.4 GB. The box that passes the limit, and
+    // every brob box after it, is dropped, as an unreadable one is.
+    private const long BrotliOutputLimit = 2L * BlockSizeLimit;
+
     // The buffer that measures a Brotli-compressed box before it is decompressed into its own array.
     private const int MeasureBufferSize = 64 << 10;
 
@@ -67,6 +73,7 @@ internal static class JxlContainer
         uint fileFormatVersion = 0;
         bool haveCodestream = false;
 
+        long brotliBudget = BrotliOutputLimit;
         int pos = 0;
         int boxCount = 0;
         while (pos < data.Length)
@@ -192,18 +199,18 @@ internal static class JxlContainer
                 CheckMetadataBoxSize(contents.Length, "XMP");
                 xmlBox = contents;
             }
-            else if (readMetadata && type.SequenceEqual("brob"u8) && contents.Length >= 4)
+            else if (readMetadata && type.SequenceEqual("brob"u8) && contents.Length >= 4 && brotliBudget > 0)
             {
                 // A brob box starts with the type of the box it compresses. It never holds the
                 // codestream: libjxl skips it when it looks for one.
                 ReadOnlySpan<byte> decodedType = contents.Span.Slice(0, 4);
                 if (decodedType.SequenceEqual("Exif"u8))
                 {
-                    exifBox = Decompress<TBrotliDecoder>(contents.Slice(4), "Exif", cancellationToken) ?? exifBox;
+                    exifBox = Decompress<TBrotliDecoder>(contents.Slice(4), "Exif", ref brotliBudget, cancellationToken) ?? exifBox;
                 }
                 else if (decodedType.SequenceEqual("xml "u8))
                 {
-                    xmlBox = Decompress<TBrotliDecoder>(contents.Slice(4), "XMP", cancellationToken) ?? xmlBox;
+                    xmlBox = Decompress<TBrotliDecoder>(contents.Slice(4), "XMP", ref brotliBudget, cancellationToken) ?? xmlBox;
                 }
             }
 
@@ -226,18 +233,20 @@ internal static class JxlContainer
 
     /// <summary>
     /// Returns the decompressed size of a Brotli stream that has to end with the box, or -1 for a stream
-    /// that cannot be read. Throws <see cref="InvalidImageContentException"/> as soon as the size passes
-    /// the cap. Internal for the cancellation tests.
+    /// that cannot be read or decompresses past <paramref name="budget"/>. Throws
+    /// <see cref="InvalidImageContentException"/> as soon as the size passes the cap. Internal for the
+    /// cancellation tests.
     /// </summary>
     /// <typeparam name="TBrotliDecoder">The decoder.</typeparam>
     /// <param name="input">The compressed contents of a <c>brob</c> box, after its type.</param>
     /// <param name="kind">"Exif" or "XMP", for the message.</param>
+    /// <param name="budget">The bytes the brob boxes of the file may still decompress to. This box takes its bytes from it.</param>
     /// <param name="cancellationToken">
     /// The cancellation token, checked per buffer: a box at the cap takes 1,024 of them. libjxl has no
     /// cancellation (#293).
     /// </param>
     /// <returns>The decompressed size, or -1.</returns>
-    internal static long MeasureDecompressedSize<TBrotliDecoder>(ReadOnlySpan<byte> input, string kind, CancellationToken cancellationToken)
+    internal static long MeasureDecompressedSize<TBrotliDecoder>(ReadOnlySpan<byte> input, string kind, ref long budget, CancellationToken cancellationToken)
         where TBrotliDecoder : struct, IJxlBrotliDecoder
     {
         TBrotliDecoder decoder = default;
@@ -251,9 +260,16 @@ internal static class JxlContainer
                 System.Buffers.OperationStatus status = decoder.Decompress(input, buffer, out int consumed, out int produced);
                 input = input.Slice(consumed);
                 size += produced;
+                budget -= produced;
 
                 // "EXIF/XMP box is too large"
                 CheckMetadataBoxSize(size, kind);
+                if (budget < 0)
+                {
+                    budget = 0;
+                    return -1;
+                }
+
                 switch (status)
                 {
                     case System.Buffers.OperationStatus.Done:
@@ -307,14 +323,14 @@ internal static class JxlContainer
 
     // Decompresses the contents of a brob box after its type, as JxlBoxContentDecoder does. Returns
     // null for a stream that cannot be read: libjxl fails the decode there, but this decoder drops
-    // unreadable metadata. Throws for a box that decompresses to more than the cap.
-    private static byte[] Decompress<TBrotliDecoder>(ReadOnlyMemory<byte> compressed, string kind, CancellationToken cancellationToken)
+    // unreadable metadata, and a box past the budget. Throws for a box that decompresses to more than the cap.
+    private static byte[] Decompress<TBrotliDecoder>(ReadOnlyMemory<byte> compressed, string kind, ref long budget, CancellationToken cancellationToken)
         where TBrotliDecoder : struct, IJxlBrotliDecoder
     {
         // The stream is decompressed twice: once into a small buffer to measure it, stopping as soon as
         // it passes the cap, then into an array of its size. libjxl grows its buffer as it goes instead;
         // measuring first means a box over the cap is never held, and a box under it allocates its size.
-        long size = MeasureDecompressedSize<TBrotliDecoder>(compressed.Span, kind, cancellationToken);
+        long size = MeasureDecompressedSize<TBrotliDecoder>(compressed.Span, kind, ref budget, cancellationToken);
 
         // A box that decompresses to nothing is dropped. BrotliDecoder.Decompress never runs the native
         // decoder into an empty buffer, so it cannot read such a box; this keeps both decoders the same.
