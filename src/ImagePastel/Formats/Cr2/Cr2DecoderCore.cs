@@ -110,7 +110,10 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         try
         {
             using var jpegStream = new ReadOnlyMemoryStream(jpeg.Memory);
-            image = new JpegDecoder { IgnoreMetadata = this.ignoreMetadata }.Decode<TPixel>(this.Configuration, jpegStream, cancellationToken);
+
+            // The preview's own metadata is not read: its Exif is replaced by the container's below, and an
+            // Exif of any size would be parsed without a budget.
+            image = new JpegDecoder { IgnoreMetadata = true }.Decode<TPixel>(this.Configuration, jpegStream, cancellationToken);
         }
         catch (Exception ex) when (ex is NotSupportedException or (ImageFormatException and not InvalidImageContentException))
         {

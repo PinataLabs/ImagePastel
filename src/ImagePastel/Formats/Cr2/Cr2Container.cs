@@ -148,6 +148,7 @@ internal sealed class Cr2Container
 
         ExifProfile firstDirectory = directories[0];
         ExifProfile rawDirectory = directories[RawIfdIndex];
+        CheckExifLength(firstDirectory);
         (long stripOffset, long stripLength) = ReadRawStrip(rawDirectory, stream.Length);
         Cr2FrameHeader frameHeader = Cr2FrameHeader.Read(stream, stripOffset, stripLength);
         var makerNote = CanonMakerNote.Read(firstDirectory, stream);
@@ -216,6 +217,28 @@ internal sealed class Cr2Container
         {
             owner.Dispose();
             throw;
+        }
+    }
+
+    // The read budget counts the bytes in the file, but the writer's output differs: an ASCII value that is
+    // not valid UTF-8 grows to three bytes per byte. This bounds the length of Exif as it would be written,
+    // after the budgeted read, so its cost is bounded too.
+    private static void CheckExifLength(ExifProfile exifProfile)
+    {
+        long length = 0;
+        foreach (IExifValue value in exifProfile.Values)
+        {
+            // The Exif writer skips valueless tags too, and GetLength cannot measure them.
+            if (value.GetValue() is null)
+            {
+                continue;
+            }
+
+            length += ExifWriter.GetLength(value);
+            if (length > MaxExifLength)
+            {
+                throw new InvalidImageContentException("CR2 Exif data is longer than 64 MiB.");
+            }
         }
     }
 

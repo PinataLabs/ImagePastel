@@ -29,7 +29,7 @@ internal sealed class ReadOnlyMemoryStream : Stream
         get => this.position;
         set
         {
-            if (value < 0 || value > this.memory.Length)
+            if (value < 0 || value > int.MaxValue)
             {
                 throw new ArgumentOutOfRangeException(nameof(value));
             }
@@ -43,6 +43,11 @@ internal sealed class ReadOnlyMemoryStream : Stream
     public override int Read(Span<byte> buffer)
     {
         int count = Math.Min(buffer.Length, this.memory.Length - this.position);
+        if (count <= 0)
+        {
+            return 0;
+        }
+
         this.memory.Span.Slice(this.position, count).CopyTo(buffer);
         this.position += count;
         return count;
@@ -54,7 +59,8 @@ internal sealed class ReadOnlyMemoryStream : Stream
         {
             SeekOrigin.Begin => offset,
             SeekOrigin.Current => this.position + offset,
-            _ => this.memory.Length + offset,
+            SeekOrigin.End => this.memory.Length + offset,
+            _ => throw new ArgumentException("Unknown seek origin.", nameof(origin)),
         };
 
         this.Position = target;

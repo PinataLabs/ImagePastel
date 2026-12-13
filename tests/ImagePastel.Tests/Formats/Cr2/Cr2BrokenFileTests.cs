@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -383,6 +384,34 @@ public class Cr2BrokenFileTests
         Assert.True(allocated < 16L << 20, $"{entries} entries allocated {allocated} bytes.");
     }
 
+    // The reader's budget counts the bytes read. The writer turns each byte of an ASCII value that is not valid
+    // UTF-8 into three, so 30 MiB of 0xFF is under the budget and still more than 64 MiB written.
+    [Fact]
+    public void Decode_AsciiValueThatWritesToOver64MiB_Throws()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId).AddImageDescription(30 << 20, 0xFF);
+
+        AssertInvalidContent(file);
+    }
+
+    // The preview's own Exif is not read: it is discarded for the container's, and a reader without a budget
+    // would allocate once for every entry that points at the whole block.
+    [Fact]
+    public void Decode_PreviewWithEntriesPointingAtAHugeExif_DecodesWithBoundedMemory()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.ReplacePreview(BuildPreviewWithExif(file, 1_000_000, 2000));
+        byte[] bytes = file.Bytes;
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Exception exception = Record.Exception(() =>
+            new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview }.Decode<Rgb24>(Configuration.Default, new MemoryStream(bytes), CancellationToken).Dispose());
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(exception is null or InvalidImageContentException, $"Threw {exception}");
+        Assert.True(allocated < 64L << 20, $"Allocated {allocated} bytes.");
+    }
+
     [Fact]
     public void Decode_EntriesPointingAtTheWholeFileWithinTheBudget_StillDecodes()
     {
@@ -544,6 +573,54 @@ public class Cr2BrokenFileTests
 
     private static Image<Rgb24> DecodePreview(Cr2FileEditor file)
         => new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview }.Decode<Rgb24>(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
+
+    // The sample's preview JPEG without its APP1 segments, behind new APP1 segments that hold one Exif block:
+    // a TIFF header, a directory of entries that each point at the whole block, and padding to the block's size.
+    private static byte[] BuildPreviewWithExif(Cr2FileEditor file, int blockLength, int entries)
+    {
+        byte[] original = file.Bytes.AsSpan(file.PreviewOffset, file.PreviewLength).ToArray();
+        byte[] block = new byte[blockLength];
+        block[0] = (byte)'I';
+        block[1] = (byte)'I';
+        block[2] = 0x2A;
+        block[4] = 8;
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(8), (ushort)entries);
+        for (int i = 0; i < entries; i++)
+        {
+            Span<byte> entry = block.AsSpan(10 + (i * 12), 12);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry, 0x02BC);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(2), 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(4), (uint)blockLength);
+        }
+
+        using var result = new MemoryStream();
+        result.Write(original, 0, 2);
+        byte[] exifHeader = { (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0, 0 };
+        const int segmentPayload = 65000;
+        for (int start = 0; start < block.Length; start += segmentPayload)
+        {
+            int count = Math.Min(segmentPayload, block.Length - start);
+            int length = 2 + exifHeader.Length + count;
+            result.Write(new byte[] { 0xFF, 0xE1, (byte)(length >> 8), (byte)length }, 0, 4);
+            result.Write(exifHeader, 0, exifHeader.Length);
+            result.Write(block, start, count);
+        }
+
+        int position = 2;
+        while (original[position] == 0xFF && original[position + 1] != 0xDA)
+        {
+            int length = (original[position + 2] << 8) | original[position + 3];
+            if (original[position + 1] != 0xE1)
+            {
+                result.Write(original, position, length + 2);
+            }
+
+            position += length + 2;
+        }
+
+        result.Write(original, position, original.Length - position);
+        return result.ToArray();
+    }
 
     private static Image<L16> Decode(Cr2FileEditor file)
         => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);

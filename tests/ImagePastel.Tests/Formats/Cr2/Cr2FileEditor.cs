@@ -3,6 +3,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
@@ -148,26 +149,67 @@ internal sealed class Cr2FileEditor
     /// <returns>This editor.</returns>
     public Cr2FileEditor AddWholeFileEntries(int count)
     {
+        var entries = new List<(ushort Tag, ushort Type, uint Count, uint Offset)>();
+        for (int i = 0; i < count; i++)
+        {
+            entries.Add((0x02BC, 1, (uint)this.Bytes.Length, 0));
+        }
+
+        return this.AddEntries(entries, 0, 0);
+    }
+
+    /// <summary>
+    /// Appends bytes to the file and gives the first directory an ImageDescription (tag 0x010E) that holds them.
+    /// </summary>
+    /// <param name="length">The number of bytes.</param>
+    /// <param name="fill">The value of every byte.</param>
+    /// <returns>This editor.</returns>
+    public Cr2FileEditor AddImageDescription(int length, byte fill)
+        => this.AddEntries(new[] { ((ushort)0x010E, (ushort)2, (uint)length, (uint)this.Bytes.Length) }, length, fill);
+
+    /// <summary>
+    /// Replaces the embedded preview with a JPEG, appended to the file, and points the first directory at it.
+    /// </summary>
+    /// <param name="jpeg">The preview JPEG.</param>
+    /// <returns>This editor.</returns>
+    public Cr2FileEditor ReplacePreview(byte[] jpeg)
+    {
+        int offsetField = this.PreviewOffsetField;
+        int lengthField = this.PreviewLengthField;
+        int offset = this.Bytes.Length;
+        byte[] grown = new byte[offset + jpeg.Length];
+        this.Bytes.CopyTo(grown, 0);
+        jpeg.CopyTo(grown, offset);
+        this.Bytes = grown;
+        this.SetUInt32(offsetField, (uint)offset);
+        this.SetUInt32(lengthField, (uint)jpeg.Length);
+        return this;
+    }
+
+    // Appends tailLength bytes of the fill value, then the first directory with the extra entries after its own.
+    private Cr2FileEditor AddEntries(IReadOnlyList<(ushort Tag, ushort Type, uint Count, uint Offset)> entries, int tailLength, byte fill)
+    {
         int original = this.DirectoryOffset(0);
         int originalCount = this.ReadUInt16(original);
         int originalLength = this.Bytes.Length;
         int originalEntriesLength = originalCount * EntrySize;
+        int directory = originalLength + tailLength;
 
-        byte[] grown = new byte[originalLength + 2 + originalEntriesLength + (count * EntrySize) + 4];
+        byte[] grown = new byte[directory + 2 + originalEntriesLength + (entries.Count * EntrySize) + 4];
         this.Bytes.CopyTo(grown, 0);
-        int directory = originalLength;
-        BinaryPrimitives.WriteUInt16LittleEndian(grown.AsSpan(directory), (ushort)(originalCount + count));
+        grown.AsSpan(originalLength, tailLength).Fill(fill);
+        BinaryPrimitives.WriteUInt16LittleEndian(grown.AsSpan(directory), (ushort)(originalCount + entries.Count));
         Array.Copy(this.Bytes, original + 2, grown, directory + 2, originalEntriesLength);
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < entries.Count; i++)
         {
             Span<byte> entry = grown.AsSpan(directory + 2 + originalEntriesLength + (i * EntrySize), EntrySize);
-            BinaryPrimitives.WriteUInt16LittleEndian(entry, 0x02BC);
-            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(2), 1);
-            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(4), (uint)originalLength);
-            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(8), 0);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry, entries[i].Tag);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(2), entries[i].Type);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(4), entries[i].Count);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(8), entries[i].Offset);
         }
 
-        Array.Copy(this.Bytes, this.NextDirectoryField(original), grown, directory + 2 + originalEntriesLength + (count * EntrySize), 4);
+        Array.Copy(this.Bytes, this.NextDirectoryField(original), grown, directory + 2 + originalEntriesLength + (entries.Count * EntrySize), 4);
         BinaryPrimitives.WriteUInt32LittleEndian(grown.AsSpan(4), (uint)directory);
         this.Bytes = grown;
         return this;
