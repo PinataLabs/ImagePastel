@@ -11,6 +11,7 @@ using System.Runtime.Loader;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jxl;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Tests.Compression.Brotli;
@@ -124,6 +125,45 @@ public class JxlBrotliBoxTests
 
         Assert.Equal(BoxCap, contents.Xmp.Length);
         Assert.True(contents.Xmp.AsSpan().IndexOfAnyExcept((byte)0) < 0);
+    }
+
+    // Each brob box was decompressed, though only the last of each kind is kept: a 12 KB file of a hundred
+    // boxes of the cap decompressed 6.4 GB in 12 s (#455). The boxes of a file share a budget of two boxes.
+    [Theory(Timeout = 10_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Read_HundredBoxesOfTheCap_ThrowsOnceTwoAreDecompressed(bool managed)
+    {
+        byte[] box = Brob("Exif", BrotliTestStreams.Compress(new byte[BoxCap], quality: 1, window: 22));
+        byte[] file = WithBoxes(Enumerable.Repeat(box, 100).ToArray());
+
+        (Exception ex, long allocated) = await Task.Run(
+            () =>
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Exception thrown = Record.Exception(() => Read(file, managed));
+                return (thrown, GC.GetAllocatedBytesForCurrentThread() - before);
+            },
+            TestContext.Current.CancellationToken);
+
+        Assert.IsType<InvalidImageContentException>(ex);
+        Assert.Contains("brob boxes", ex.Message);
+        Assert.True(allocated < 256L << 20, $"Allocated {allocated} bytes");
+    }
+
+    [Fact]
+    public void Read_ExifAndXmpBoxesOfTheCap_AreRead()
+    {
+        byte[] exif = new byte[BoxCap];
+        "\0\0\0\0II*\0"u8.CopyTo(exif);
+        byte[] file = WithBoxes(
+            Brob("Exif", BrotliTestStreams.Compress(exif, quality: 1, window: 22)),
+            Brob("xml ", BrotliTestStreams.Compress(new byte[BoxCap], quality: 1, window: 22)));
+
+        JxlContainerContents contents = Read(file, managed: false);
+
+        Assert.Equal(BoxCap - 4, contents.Exif.Length);
+        Assert.Equal(BoxCap, contents.Xmp.Length);
     }
 
     [Theory]
