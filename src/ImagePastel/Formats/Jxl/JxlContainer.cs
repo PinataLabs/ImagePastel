@@ -38,7 +38,8 @@ internal static class JxlContainer
 
     // Departure (#455): the bytes all brob boxes of a file may decompress to, enough for one Exif and one
     // XMP box at the cap. Only the last box of each kind is kept, but each is decompressed, so without this
-    // limit a 12 KB file of a hundred brob boxes decompressed 6.4 GB.
+    // limit a 12 KB file of a hundred brob boxes decompressed 6.4 GB. The box that passes the limit, and
+    // every brob box after it, is dropped, as an unreadable one is.
     private const long BrotliOutputLimit = 2L * BlockSizeLimit;
 
     // The buffer that measures a Brotli-compressed box before it is decompressed into its own array.
@@ -198,7 +199,7 @@ internal static class JxlContainer
                 CheckMetadataBoxSize(contents.Length, "XMP");
                 xmlBox = contents;
             }
-            else if (readMetadata && type.SequenceEqual("brob"u8) && contents.Length >= 4)
+            else if (readMetadata && type.SequenceEqual("brob"u8) && contents.Length >= 4 && brotliBudget > 0)
             {
                 // A brob box starts with the type of the box it compresses. It never holds the
                 // codestream: libjxl skips it when it looks for one.
@@ -232,8 +233,9 @@ internal static class JxlContainer
 
     /// <summary>
     /// Returns the decompressed size of a Brotli stream that has to end with the box, or -1 for a stream
-    /// that cannot be read. Throws <see cref="InvalidImageContentException"/> as soon as the size passes
-    /// the cap, or the bytes decompressed pass <paramref name="budget"/>. Internal for the cancellation tests.
+    /// that cannot be read or decompresses past <paramref name="budget"/>. Throws
+    /// <see cref="InvalidImageContentException"/> as soon as the size passes the cap. Internal for the
+    /// cancellation tests.
     /// </summary>
     /// <typeparam name="TBrotliDecoder">The decoder.</typeparam>
     /// <param name="input">The compressed contents of a <c>brob</c> box, after its type.</param>
@@ -264,7 +266,8 @@ internal static class JxlContainer
                 CheckMetadataBoxSize(size, kind);
                 if (budget < 0)
                 {
-                    JxlThrowHelper.ThrowInvalidImageContentException($"The brob boxes decompress to more than the limit of {BrotliOutputLimit} bytes");
+                    budget = 0;
+                    return -1;
                 }
 
                 switch (status)
@@ -320,7 +323,7 @@ internal static class JxlContainer
 
     // Decompresses the contents of a brob box after its type, as JxlBoxContentDecoder does. Returns
     // null for a stream that cannot be read: libjxl fails the decode there, but this decoder drops
-    // unreadable metadata. Throws for a box that decompresses to more than the cap or the budget.
+    // unreadable metadata, and a box past the budget. Throws for a box that decompresses to more than the cap.
     private static byte[] Decompress<TBrotliDecoder>(ReadOnlyMemory<byte> compressed, string kind, ref long budget, CancellationToken cancellationToken)
         where TBrotliDecoder : struct, IJxlBrotliDecoder
     {
