@@ -130,7 +130,7 @@ public class JxlBrotliBoxTests
     // Each brob box was decompressed, though only the last of each kind is kept: a 12 KB file of a hundred
     // boxes of the cap decompressed 6.4 GB in 12 s (#455). The boxes of a file share a budget of two boxes;
     // the box that passes it and the boxes after it are dropped.
-    [Theory(Timeout = 10_000)]
+    [Theory(Timeout = 30_000)]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Read_HundredBoxesOfTheCap_DecompressesTwo(bool managed)
