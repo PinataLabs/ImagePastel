@@ -62,6 +62,17 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     private long inflatedMetadataBudget = MaxInflatedMetadataBytes;
 
     /// <summary>
+    /// The buffer metadata chunks inflate through, shared by the chunks of a file.
+    /// </summary>
+    private byte[] inflateBuffer;
+
+    /// <summary>
+    /// The first value of each tag of the Exif profile that later chunks merge into. Kept for the whole
+    /// file, so each merge costs the size of the chunk merged, not of the profile (#455).
+    /// </summary>
+    private Dictionary<ExifTag, IExifValue> exifValuesByTag;
+
+    /// <summary>
     /// The cICP, sRGB, cHRM and gAMA chunks read before the image data.
     /// </summary>
     private readonly PngColorSpaceChunks colorSpaceChunks = new();
@@ -179,6 +190,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
             {
                 try
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     switch (chunk.Type)
                     {
                         case PngChunkType.Header:
@@ -291,6 +303,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
             {
                 try
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     switch (chunk.Type)
                     {
                         case PngChunkType.Header:
@@ -1412,7 +1425,8 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         }
         else
         {
-            metadata.ExifProfile.MergeValues(newProfile, replaceExistingKeys);
+            this.exifValuesByTag ??= metadata.ExifProfile.IndexValues();
+            metadata.ExifProfile.MergeValues(newProfile, replaceExistingKeys, this.exifValuesByTag);
         }
     }
 
@@ -1560,20 +1574,11 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         const int MinProfileSize = 128;
         const int MaxProfileSize = 50_000_000;
 
+        // The profile starts with its size, so stop as soon as that size cannot be valid.
         profileBytes = null;
-        if (!this.TryInflateMetadata(compressedData, MaxProfileSize, out ArraySegment<byte> uncompressed))
+        if (!this.TryInflateMetadata(compressedData, MaxProfileSize, static size => size is >= MinProfileSize and < MaxProfileSize, out ArraySegment<byte> uncompressed))
         {
             return false;
-        }
-
-        // The profile starts with its size.
-        if (uncompressed.Count >= 4)
-        {
-            uint declaredSize = BinaryPrimitives.ReadUInt32BigEndian(uncompressed);
-            if (declaredSize is < MinProfileSize or >= MaxProfileSize)
-            {
-                return false;
-            }
         }
 
         profileBytes = uncompressed.ToArray();
@@ -1589,7 +1594,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// <returns>The <see cref="bool"/>.</returns>
     private bool TryUncompressTextData(ReadOnlySpan<byte> compressedData, Encoding encoding, out string value)
     {
-        if (!this.TryInflateMetadata(compressedData, MaxInflatedMetadataBytes, out ArraySegment<byte> uncompressed))
+        if (!this.TryInflateMetadata(compressedData, MaxInflatedMetadataBytes, null, out ArraySegment<byte> uncompressed))
         {
             value = null;
             return false;
@@ -1605,9 +1610,15 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// </summary>
     /// <param name="compressedData">The zlib data.</param>
     /// <param name="maxLength">The most bytes the chunk may inflate to.</param>
+    /// <param name="isValidLeadingUInt32">
+    /// Checks the big-endian 32-bit value the data starts with, as soon as it is inflated, or null.
+    /// </param>
     /// <param name="uncompressed">The inflated bytes.</param>
-    /// <returns>False if the data is corrupt, or inflates to more than <paramref name="maxLength"/> or the budget.</returns>
-    private bool TryInflateMetadata(ReadOnlySpan<byte> compressedData, int maxLength, out ArraySegment<byte> uncompressed)
+    /// <returns>
+    /// False if the data is corrupt, starts with a value <paramref name="isValidLeadingUInt32"/> rejects, or
+    /// inflates to more than <paramref name="maxLength"/> or the budget.
+    /// </returns>
+    private bool TryInflateMetadata(ReadOnlySpan<byte> compressedData, int maxLength, Func<uint, bool> isValidLeadingUInt32, out ArraySegment<byte> uncompressed)
     {
         uncompressed = default;
         using var memoryStream = new MemoryStream(compressedData.ToArray());
@@ -1619,7 +1630,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         }
 
         var output = new MemoryStream();
-        byte[] readBuffer = new byte[4096];
+        byte[] readBuffer = this.inflateBuffer ??= new byte[4096];
         try
         {
             int bytesRead;
@@ -1632,7 +1643,13 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
                     return false;
                 }
 
+                long previousLength = output.Length;
                 output.Write(readBuffer, 0, bytesRead);
+                if (isValidLeadingUInt32 is not null && previousLength < 4 && output.Length >= 4
+                    && !isValidLeadingUInt32(BinaryPrimitives.ReadUInt32BigEndian(output.GetBuffer())))
+                {
+                    return false;
+                }
             }
         }
         catch (InvalidDataException)

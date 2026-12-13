@@ -46,20 +46,45 @@ public class EmbeddedMetadataCostTests
         Icc,
     }
 
-    // Each value of the second chunk used to be looked up by a scan of the 40,000 values before it, which
-    // took about 6 s.
-    [Fact(Timeout = 10_000)]
-    public async Task Identify_TwoExifChunksOf40000Entries_MergesInLinearTime()
+    public enum MergeShape
     {
-        byte[] file = Png(
-            Chunk("eXIf", ExifBlock(Enumerable.Repeat((Orientation, Short, 1u), 40_000).ToArray())),
-            Chunk("eXIf", ExifBlock(Enumerable.Repeat((ResolutionUnit, Short, 2u), 40_000).ToArray())));
+        TwoLargeExifChunks,
+        TinyExifChunks,
+        TinyRawProfileTextChunks,
+        TinyExifChunksOfDistinctTags,
+    }
+
+    // A large eXIf chunk, then chunks merged into it. Each value merged used to be looked up by a scan of
+    // the profile: two chunks of 65,000 entries took about 16 s. Indexing the profile for each chunk
+    // instead made each tiny chunk cost 1.2 MB: 60,000 of them allocated 121 GB.
+    [Theory(Timeout = 20_000)]
+    [InlineData(MergeShape.TwoLargeExifChunks, 65_001)]
+    [InlineData(MergeShape.TinyExifChunks, 65_001)]
+    [InlineData(MergeShape.TinyRawProfileTextChunks, 40_001)]
+    [InlineData(MergeShape.TinyExifChunksOfDistinctTags, 60_000)]
+    public async Task Identify_ChunksMergedIntoALargeExifProfile_MergeInLinearTime(MergeShape shape, int values)
+    {
+        byte[] file = shape switch
+        {
+            MergeShape.TwoLargeExifChunks => Png(
+                Chunk("eXIf", ExifBlock(Enumerable.Repeat((Orientation, Short, 1u), 65_000).ToArray())),
+                Chunk("eXIf", ExifBlock(Enumerable.Repeat((ResolutionUnit, Short, 2u), 65_000).ToArray()))),
+            MergeShape.TinyExifChunks => Png(
+                [Chunk("eXIf", ExifBlock(Enumerable.Repeat((Orientation, Short, 1u), 65_000).ToArray())),
+                .. Enumerable.Repeat(Chunk("eXIf", ExifBlock((ResolutionUnit, Short, 2))), 60_000)]),
+            MergeShape.TinyRawProfileTextChunks => Png(
+                [Chunk("eXIf", ExifBlock(Enumerable.Repeat((Orientation, Short, 1u), 40_000).ToArray())),
+                .. Enumerable.Repeat(Chunk("tEXt", RawProfileText(ExifBlock((Model, Ascii, 'B')))), 20_000)]),
+            _ => Png(
+                [Chunk("eXIf", ExifBlock(Enumerable.Repeat((Orientation, Short, 1u), 40_000).ToArray())),
+                .. Enumerable.Range(0, 20_000).Select(i => Chunk("eXIf", ExifBlock(((ushort)(0xA500 + i), 1, 7))))]),
+        };
 
         (IImageInfo info, long allocated, TimeSpan elapsed) = await IdentifyMeasured(file, TestContext.Current.CancellationToken);
 
-        Assert.Equal(40_001, info.Metadata.ExifProfile.Values.Count);
-        Assert.True(elapsed < TimeSpan.FromSeconds(2), $"Took {elapsed}.");
-        Assert.True(allocated < 64L << 20, $"Allocated {allocated} bytes.");
+        Assert.Equal(values, info.Metadata.ExifProfile.Values.Count);
+        Assert.True(elapsed < TimeSpan.FromSeconds(5), $"Took {elapsed}.");
+        Assert.True(allocated < 256L << 20, $"Allocated {allocated} bytes.");
     }
 
     // A later eXIf chunk replaces the first value of each tag the profile holds, and appends the others in
@@ -86,8 +111,7 @@ public class EmbeddedMetadataCostTests
     public void Identify_RawProfileTextAfterExifChunk_KeepsExistingValues()
     {
         byte[] exif = ExifBlock((Orientation, Short, 6), (Model, Ascii, 'B'), (UnknownTag, 1, 7));
-        string hex = Convert.ToHexString([.. "Exif\0\0"u8, .. exif]);
-        byte[] text = [.. "Raw profile type exif\0\0"u8, .. Zlib(Encoding.ASCII.GetBytes($"\nexif\n{exif.Length + 6}\n{hex}\n"))];
+        byte[] text = [.. "Raw profile type exif\0\0"u8, .. Zlib(RawProfileText(exif).AsSpan(22).ToArray())];
         byte[] file = Png(Chunk("eXIf", ExifBlock((Orientation, Short, 1))), Chunk("zTXt", text));
 
         IImageInfo info = Image.Identify(file);
@@ -164,6 +188,24 @@ public class EmbeddedMetadataCostTests
         Assert.True(allocated < 512L << 20, $"Allocated {allocated} bytes.");
     }
 
+    // An iCCP chunk whose declared size cannot be valid is rejected after its first bytes, so it does not
+    // spend the budget a later text chunk needs.
+    [Fact(Timeout = 10_000)]
+    public async Task Identify_InvalidIccpThenTextChunk_KeepsTheText()
+    {
+        byte[] profile = new byte[49 << 20];
+        BinaryPrimitives.WriteInt32BigEndian(profile, 16);
+        byte[] text = new byte[20 << 20];
+        text.AsSpan().Fill((byte)'a');
+        byte[] file = PngTestFileBuilder.InsertAfterHeader(
+            Png(Chunk("zTXt", [.. "Comment\0\0"u8, .. Zlib(text)])),
+            Chunk("iCCP", [.. "Name\0\0"u8, .. Zlib(profile)]));
+
+        (IImageInfo info, _, _) = await IdentifyMeasured(file, TestContext.Current.CancellationToken);
+
+        Assert.Equal(text.Length, Assert.Single(info.Metadata.GetPngMetadata().TextData).Value.Length);
+    }
+
     private static async Task<(IImageInfo Info, long Allocated, TimeSpan Elapsed)> IdentifyMeasured(byte[] file, CancellationToken cancellationToken)
         => await Task.Run(
             () =>
@@ -175,6 +217,13 @@ public class EmbeddedMetadataCostTests
                 return (info, GC.GetAllocatedBytesForCurrentThread() - before, stopwatch.Elapsed);
             },
             cancellationToken);
+
+    // A tEXt "Raw profile type exif" chunk: the keyword, then the block in hex after its length.
+    private static byte[] RawProfileText(byte[] exif)
+    {
+        string hex = Convert.ToHexString([.. "Exif\0\0"u8, .. exif]);
+        return Encoding.ASCII.GetBytes($"Raw profile type exif\0\nexif\n{exif.Length + 6}\n{hex}\n");
+    }
 
     private static string[] Describe(IEnumerable<IExifValue> values)
         => values.Select(v => $"{v.Tag} {v.DataType} {(v.GetValue() is Array a ? string.Join(",", a.Cast<object>()) : v.GetValue())}").ToArray();

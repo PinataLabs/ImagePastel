@@ -269,13 +269,10 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     }
 
     /// <summary>
-    /// Copies the values of <paramref name="other"/> into this profile, in their order. A tag this profile
-    /// already holds keeps its first value, which takes the new value when <paramref name="replaceExisting"/>
-    /// is set. A tag the library has no type for keeps the value the reader made for it.
+    /// Returns the first value of each tag, for <see cref="MergeValues"/>.
     /// </summary>
-    /// <param name="other">The profile to copy values from.</param>
-    /// <param name="replaceExisting">Whether a value from <paramref name="other"/> replaces one this profile holds.</param>
-    internal void MergeValues(ExifProfile other, bool replaceExisting)
+    /// <returns>The values by tag.</returns>
+    internal Dictionary<ExifTag, IExifValue> IndexValues()
     {
         this.InitializeValues();
         var valuesByTag = new Dictionary<ExifTag, IExifValue>(this.values.Count);
@@ -284,6 +281,23 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
             valuesByTag.TryAdd(value.Tag, value);
         }
 
+        return valuesByTag;
+    }
+
+    /// <summary>
+    /// Copies the values of <paramref name="other"/> into this profile, in their order. A tag this profile
+    /// already holds keeps its first value, which takes the new value when <paramref name="replaceExisting"/>
+    /// is set. A tag the library has no type for keeps the value the reader made for it.
+    /// </summary>
+    /// <param name="other">The profile to copy values from.</param>
+    /// <param name="replaceExisting">Whether a value from <paramref name="other"/> replaces one this profile holds.</param>
+    /// <param name="valuesByTag">
+    /// The first value of each tag of this profile, from <see cref="IndexValues"/>. The values added are added
+    /// to it, so one index serves every merge into the profile as long as nothing else changes the profile.
+    /// </param>
+    internal void MergeValues(ExifProfile other, bool replaceExisting, Dictionary<ExifTag, IExifValue> valuesByTag)
+    {
+        this.InitializeValues();
         foreach (IExifValue newValue in other.Values)
         {
             if (valuesByTag.TryGetValue(newValue.Tag, out IExifValue existing))
