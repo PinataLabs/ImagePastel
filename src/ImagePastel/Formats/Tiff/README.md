@@ -28,6 +28,17 @@
 - The Decoder currently only supports decoding multiframe images, which have the same dimensions.
 - Some compression formats are not yet supported. See the list below.
 
+### Exceptions on broken input
+
+`Image.Identify`, `Image.Load` and their async forms throw only these exceptions for a TIFF or BigTIFF file ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)):
+
+- `InvalidImageContentException` when the data is corrupt or inconsistent. Examples are a bad header, a directory that points outside the file, a tag with the wrong type or count, a `BitsPerSample` of 0, an invalid `PlanarConfiguration` or `YCbCrSubsampling`, `Compression` 0, and compressed data that does not decode.
+- `NotSupportedException` when a well-formed file uses a feature that the decoder does not implement. Examples are tiled images, old-style JPEG, an unknown compression code, an unsupported combination of photometric interpretation and bits per sample, the floating-point predictor, and frames of different sizes.
+- `InvalidMemoryOperationException` when the image is larger than the allocator allows.
+- `OperationCanceledException` when the cancellation token is cancelled.
+
+A strip that ends past the end of the file is decoded from the bytes that the file holds. Samples that the file does not hold are 0.
+
 ### Compression Formats
 
 |                           |Encoder|Decoder|Comments                  |

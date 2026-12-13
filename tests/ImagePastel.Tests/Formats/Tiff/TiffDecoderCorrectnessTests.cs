@@ -72,12 +72,12 @@ public class TiffDecoderCorrectnessTests
     [InlineData(8, 767)]
     [InlineData(8, 3)]
     [InlineData(16, 196607)]
-    public void Decode_PaletteWithShortColorMap_ThrowsImageFormatException(ushort bitsPerSample, int colorMapLength)
+    public void Decode_PaletteWithShortColorMap_ThrowsInvalidImageContentException(ushort bitsPerSample, int colorMapLength)
     {
         // TIFF 6.0 requires 3 * 2^BitsPerSample ColorMap entries.
         byte[] tiff = CreatePaletteTiff(bitsPerSample, new ushort[colorMapLength]);
 
-        ImageFormatException ex = Assert.Throws<ImageFormatException>(() => Image.Load<Rgb24>(tiff).Dispose());
+        InvalidImageContentException ex = Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(tiff).Dispose());
         Assert.Contains("ColorMap", ex.Message);
     }
 
@@ -149,11 +149,11 @@ public class TiffDecoderCorrectnessTests
     }
 
     [Fact]
-    public void Decode_PaletteWithoutColorMap_ThrowsImageFormatException()
+    public void Decode_PaletteWithoutColorMap_ThrowsInvalidImageContentException()
     {
         byte[] tiff = CreatePaletteTiff(8, null);
 
-        ImageFormatException ex = Assert.Throws<ImageFormatException>(() => Image.Load<Rgb24>(tiff).Dispose());
+        InvalidImageContentException ex = Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(tiff).Dispose());
         Assert.Contains("ColorMap", ex.Message);
     }
 

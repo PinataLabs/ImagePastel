@@ -712,7 +712,7 @@ public class TiffDecoderTests : TiffDecoderBaseTester
     [Theory]
     [WithFile(Issues1891, PixelTypes.Rgba32)]
     public void TiffDecoder_ThrowsException_WithTooManyDirectories<TPixel>(TestImageProvider<TPixel> provider)
-        where TPixel : unmanaged, IPixel<TPixel> => Assert.Throws<ImageFormatException>(
+        where TPixel : unmanaged, IPixel<TPixel> => Assert.Throws<InvalidImageContentException>(
             () =>
             {
                 using (provider.GetImage(TiffDecoder))
@@ -724,7 +724,7 @@ public class TiffDecoderTests : TiffDecoderBaseTester
     [WithFile(JpegCompressedGray0000539558, PixelTypes.Rgba32)]
     public void TiffDecoder_ThrowsException_WithCircular_IFD_Offsets<TPixel>(TestImageProvider<TPixel> provider)
         where TPixel : unmanaged, IPixel<TPixel>
-        => Assert.Throws<ImageFormatException>(
+        => Assert.Throws<InvalidImageContentException>(
             () =>
             {
                 using (provider.GetImage(TiffDecoder))

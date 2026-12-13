@@ -13,14 +13,6 @@ namespace PinataLabs.ImagePastel.Formats.Tiff;
 internal static class TiffThrowHelper
 {
     /// <summary>
-    /// Cold path optimization for throwing <see cref="ImageFormatException"/>-s
-    /// </summary>
-    /// <param name="errorMessage">The error message for the exception.</param>
-    [DoesNotReturn]
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static Exception ThrowImageFormatException(string errorMessage) => throw new ImageFormatException(errorMessage);
-
-    /// <summary>
     /// Cold path optimization for throwing <see cref="InvalidImageContentException"/>-s
     /// </summary>
     /// <param name="errorMessage">The error message for the exception.</param>
@@ -42,7 +34,7 @@ internal static class TiffThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(InliningOptions.ColdPath)]
-    public static Exception ThrowInvalidHeader() => throw new ImageFormatException("Invalid TIFF file header.");
+    public static Exception ThrowInvalidHeader() => throw new InvalidImageContentException("Invalid TIFF file header.");
 
     [DoesNotReturn]
     [MethodImpl(InliningOptions.ColdPath)]

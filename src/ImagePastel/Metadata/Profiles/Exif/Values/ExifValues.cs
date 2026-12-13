@@ -556,6 +556,8 @@ internal static partial class ExifValues
                 return new ExifByteArray(ExifTag.DeviceSettingDescription, ExifDataType.Undefined);
             case ExifTagValue.ImageSourceData:
                 return new ExifByteArray(ExifTag.ImageSourceData, ExifDataType.Undefined);
+            case ExifTagValue.IccProfile:
+                return new ExifByteArray(ExifTag.IccProfile, ExifDataType.Undefined);
 
             case ExifTagValue.XPTitle:
                 return new ExifUcs2String(ExifTag.XPTitle);

@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.IO;
 using System.IO.Compression;
 using PinataLabs.ImagePastel.Compression.Zlib;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
@@ -42,34 +43,51 @@ internal sealed class DeflateTiffCompression : TiffBaseDecompressor
     /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
-        long pos = stream.Position;
-        using (var deframeStream = new ZlibInflateStream(
-            stream,
-            () =>
-            {
-                int left = (int)(byteCount - (stream.Position - pos));
-                return left > 0 ? left : 0;
-            }))
+        try
         {
-            deframeStream.AllocateNewBytes(byteCount, true);
-            DeflateStream dataStream = deframeStream.CompressedStream;
-
-            int totalRead = 0;
-            while (totalRead < buffer.Length)
-            {
-                int bytesRead = dataStream.Read(buffer, totalRead, buffer.Length - totalRead);
-                if (bytesRead <= 0)
-                {
-                    break;
-                }
-
-                totalRead += bytesRead;
-            }
+            Inflate(stream, byteCount, buffer);
+        }
+        catch (InvalidDataException ex)
+        {
+            // Only inflating tells whether deflate data is valid. DeflateStream reports bad data so.
+            throw new InvalidImageContentException("TIFF strip holds invalid deflate data.", ex);
+        }
+        catch (ImageFormatException ex) when (ex is not InvalidImageContentException)
+        {
+            // ZlibInflateStream, shared with PNG, reports a bad zlib header so.
+            throw new InvalidImageContentException("TIFF strip holds an invalid zlib header.", ex);
         }
 
         if (this.Predictor == TiffPredictor.Horizontal)
         {
             HorizontalPredictor.Undo(buffer, this.Width, this.colorType, this.isBigEndian);
+        }
+    }
+
+    private static void Inflate(BufferedReadStream stream, int byteCount, Span<byte> buffer)
+    {
+        long pos = stream.Position;
+        using var deframeStream = new ZlibInflateStream(
+            stream,
+            () =>
+            {
+                int left = (int)(byteCount - (stream.Position - pos));
+                return left > 0 ? left : 0;
+            });
+
+        deframeStream.AllocateNewBytes(byteCount, true);
+        DeflateStream dataStream = deframeStream.CompressedStream;
+
+        int totalRead = 0;
+        while (totalRead < buffer.Length)
+        {
+            int bytesRead = dataStream.Read(buffer, totalRead, buffer.Length - totalRead);
+            if (bytesRead <= 0)
+            {
+                break;
+            }
+
+            totalRead += bytesRead;
         }
     }
 

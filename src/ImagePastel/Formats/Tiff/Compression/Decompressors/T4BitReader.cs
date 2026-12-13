@@ -319,7 +319,7 @@ internal class T4BitReader : IDisposable
         {
             if (this.CurValueBitsRead > this.maxCodeLength)
             {
-                TiffThrowHelper.ThrowImageFormatException("ccitt compression parsing error: invalid code length read");
+                TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error: invalid code length read");
             }
 
             bool isMakeupCode = this.IsMakeupCode();
@@ -404,7 +404,7 @@ internal class T4BitReader : IDisposable
 
             if (!this.IsEndOfScanLine)
             {
-                TiffThrowHelper.ThrowImageFormatException("ccitt compression parsing error: expected start of data marker not found");
+                TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error: expected start of data marker not found");
             }
 
             this.Reset();
@@ -812,6 +812,11 @@ internal class T4BitReader : IDisposable
         {
             this.LoadNewByte();
         }
+        else if (this.Position >= (ulong)this.DataLength)
+        {
+            // The first bit of a strip with no data.
+            TiffThrowHelper.ThrowInvalidImageContentException("tiff image has invalid ccitt compressed data");
+        }
 
         Span<byte> dataSpan = this.Data.GetSpan();
         int shift = 8 - this.BitsRead - 1;
@@ -828,7 +833,7 @@ internal class T4BitReader : IDisposable
 
         if (this.Position >= (ulong)this.DataLength)
         {
-            TiffThrowHelper.ThrowImageFormatException("tiff image has invalid ccitt compressed data");
+            TiffThrowHelper.ThrowInvalidImageContentException("tiff image has invalid ccitt compressed data");
         }
     }
 

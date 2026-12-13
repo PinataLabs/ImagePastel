@@ -136,12 +136,12 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
             switch (bitReader.Code.Type)
             {
                 case CcittTwoDimensionalCodeType.None:
-                    TiffThrowHelper.ThrowImageFormatException("ccitt compression parsing error, could not read a valid code word.");
+                    TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, could not read a valid code word.");
                     break;
 
                 case CcittTwoDimensionalCodeType.Pass:
                     int b2 = referenceScanline.FindB2(b1);
-                    scanline.Slice(unpacked, b2 - unpacked).Fill(fillByte);
+                    FillTo(scanline, unpacked, b2, fillByte);
                     unpacked = b2;
                     a0 = b2;
                     break;
@@ -151,7 +151,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
                     int runLength = (int)bitReader.RunLength;
                     if (runLength > (uint)(scanline.Length - unpacked))
                     {
-                        TiffThrowHelper.ThrowImageFormatException("ccitt compression parsing error");
+                        TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error");
                     }
 
                     scanline.Slice(unpacked, runLength).Fill(fillByte);
@@ -163,7 +163,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
                     runLength = (int)bitReader.RunLength;
                     if (runLength > (uint)(scanline.Length - unpacked))
                     {
-                        TiffThrowHelper.ThrowImageFormatException("ccitt compression parsing error");
+                        TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error");
                     }
 
                     scanline.Slice(unpacked, runLength).Fill(fillByte);
@@ -176,7 +176,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
                 case CcittTwoDimensionalCodeType.Vertical0:
                     a1 = b1;
-                    scanline.Slice(unpacked, a1 - unpacked).Fill(fillByte);
+                    FillTo(scanline, unpacked, a1, fillByte);
                     unpacked = a1;
                     a0 = a1;
                     fillByte = (byte)~fillByte;
@@ -185,7 +185,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
                 case CcittTwoDimensionalCodeType.VerticalR1:
                     a1 = b1 + 1;
-                    scanline.Slice(unpacked, a1 - unpacked).Fill(fillByte);
+                    FillTo(scanline, unpacked, a1, fillByte);
                     unpacked = a1;
                     a0 = a1;
                     fillByte = (byte)~fillByte;
@@ -194,7 +194,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
                 case CcittTwoDimensionalCodeType.VerticalR2:
                     a1 = b1 + 2;
-                    scanline.Slice(unpacked, a1 - unpacked).Fill(fillByte);
+                    FillTo(scanline, unpacked, a1, fillByte);
                     unpacked = a1;
                     a0 = a1;
                     fillByte = (byte)~fillByte;
@@ -203,7 +203,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
                 case CcittTwoDimensionalCodeType.VerticalR3:
                     a1 = b1 + 3;
-                    scanline.Slice(unpacked, a1 - unpacked).Fill(fillByte);
+                    FillTo(scanline, unpacked, a1, fillByte);
                     unpacked = a1;
                     a0 = a1;
                     fillByte = (byte)~fillByte;
@@ -212,7 +212,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
                 case CcittTwoDimensionalCodeType.VerticalL1:
                     a1 = b1 - 1;
-                    scanline.Slice(unpacked, a1 - unpacked).Fill(fillByte);
+                    FillTo(scanline, unpacked, a1, fillByte);
                     unpacked = a1;
                     a0 = a1;
                     fillByte = (byte)~fillByte;
@@ -221,7 +221,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
                 case CcittTwoDimensionalCodeType.VerticalL2:
                     a1 = b1 - 2;
-                    scanline.Slice(unpacked, a1 - unpacked).Fill(fillByte);
+                    FillTo(scanline, unpacked, a1, fillByte);
                     unpacked = a1;
                     a0 = a1;
                     fillByte = (byte)~fillByte;
@@ -230,7 +230,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
                 case CcittTwoDimensionalCodeType.VerticalL3:
                     a1 = b1 - 3;
-                    scanline.Slice(unpacked, a1 - unpacked).Fill(fillByte);
+                    FillTo(scanline, unpacked, a1, fillByte);
                     unpacked = a1;
                     a0 = a1;
                     fillByte = (byte)~fillByte;
@@ -238,7 +238,9 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
                     break;
 
                 default:
-                    throw new NotSupportedException("ccitt extensions are not supported.");
+                    // Extension codes switch to modes the T6Options tag does not allow. In a strip they are corrupt data.
+                    TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, extension codes are not supported.");
+                    break;
             }
 
             // This line is fully unpacked. Should exit and process next line.
@@ -249,9 +251,19 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
             if (unpacked > width)
             {
-                TiffThrowHelper.ThrowImageFormatException("ccitt compression parsing error, unpacked data > width");
+                TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, unpacked data > width");
             }
         }
+    }
+
+    private static void FillTo(Span<byte> scanline, int unpacked, int end, byte fillByte)
+    {
+        if (end < unpacked || end > scanline.Length)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, a code word points outside the row.");
+        }
+
+        scanline.Slice(unpacked, end - unpacked).Fill(fillByte);
     }
 
     /// <inheritdoc/>

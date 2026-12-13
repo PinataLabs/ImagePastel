@@ -16,6 +16,10 @@
 
 - **Canon CR2 metadata and embedded preview (internal, not yet in the default configuration).** The CR2 reader now fills a `Cr2Metadata` (raw kind, sensor size, active area, CFA pattern, levels, bits per sample and as-shot white balance), reads the Exif and XMP profiles, and decodes the camera's embedded preview JPEG. The as-shot white balance comes from the Canon MakerNote `ColorData` of the EOS 20D, 350D, 450D, 1000D, 40D, 50D, 800D, 1D Mark III, 5D Mark III and IV, 7D Mark II and the PowerShot G12. A file with another `ColorData` version reports `WhiteBalanceSource.Fallback` instead of failing.
 
+### 🐛 Bug Fixes
+
+- **Broken TIFF and BigTIFF files throw only `InvalidImageContentException`.** `Image.Identify` and `Image.Load` on a corrupt file used to throw `ImageFormatException`, `IndexOutOfRangeException`, `ArgumentOutOfRangeException`, `InvalidCastException`, `InvalidOperationException`, `DivideByZeroException` or `InvalidDataException`. A well-formed file that uses a feature the decoder does not implement still throws `NotSupportedException`. A strip that runs past the end of the file now decodes the same way each time: before, CCITT, PackBits, Deflate and planar files could fill the missing samples with stale pooled memory. A JPEG scan that ends early no longer writes stale pooled memory into the first pixels of the rows it did not decode ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)).
+
 ## v3.0.0 - 2026-12-10
 
 ### ⚠️ Breaking Changes

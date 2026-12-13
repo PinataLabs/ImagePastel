@@ -72,6 +72,7 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
 
             if (bitReader.RunLength > 0)
             {
+                ModifiedHuffmanTiffCompression.CheckRun(buffer, bitsWritten, pixelWritten, bitReader.RunLength, this.width);
                 this.WritePixelRun(buffer, bitReader, bitsWritten);
 
                 bitsWritten += bitReader.RunLength;
@@ -96,6 +97,7 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
         if (pixelWritten > 0 && pixelWritten < this.width)
         {
             bitReader.ReadNextRun();
+            ModifiedHuffmanTiffCompression.CheckRun(buffer, bitsWritten, pixelWritten, bitReader.RunLength, this.width);
             this.WritePixelRun(buffer, bitReader, bitsWritten);
         }
     }

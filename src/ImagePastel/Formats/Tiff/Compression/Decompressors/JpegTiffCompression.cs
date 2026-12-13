@@ -50,6 +50,20 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
+        try
+        {
+            this.DecompressJpeg(stream, buffer);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or (ImageFormatException and not InvalidImageContentException))
+        {
+            // As for the CR2 preview (#392): the strip is data of this file, so a JPEG stream the JPEG decoder
+            // cannot read is invalid content of the TIFF.
+            throw new InvalidImageContentException("TIFF strip is not a JPEG stream that can be read.", ex);
+        }
+    }
+
+    private void DecompressJpeg(BufferedReadStream stream, Span<byte> buffer)
+    {
         if (this.jpegTables != null)
         {
             using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder());
@@ -66,7 +80,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
                     // TODO: Should we pass through the CancellationToken from the tiff decoder?
                     using var decompressedBuffer = spectralConverterGray.GetPixelBuffer(CancellationToken.None);
-                    CopyImageBytesToBuffer(buffer, decompressedBuffer);
+                    this.CopyImageBytesToBuffer(buffer, decompressedBuffer);
                     break;
                 }
 
@@ -83,7 +97,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
                     // TODO: Should we pass through the CancellationToken from the tiff decoder?
                     using var decompressedBuffer = spectralConverter.GetPixelBuffer(CancellationToken.None);
-                    CopyImageBytesToBuffer(buffer, decompressedBuffer);
+                    this.CopyImageBytesToBuffer(buffer, decompressedBuffer);
                     break;
                 }
 
@@ -97,36 +111,35 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
             // A gray strip holds one sample per pixel.
             // The strip is decoded as JPEG, not by format detection, which could decode a strip that points at a TIFF again.
             using Image<L8> image = new JpegDecoder().Decode<L8>(this.configuration, stream, CancellationToken.None);
-            CopyImageBytesToBuffer(buffer, image.Frames.RootFrame.PixelBuffer);
+            this.CopyImageBytesToBuffer(buffer, image.Frames.RootFrame.PixelBuffer);
         }
         else
         {
             using Image<Rgb24> image = new JpegDecoder().Decode<Rgb24>(this.configuration, stream, CancellationToken.None);
-            CopyImageBytesToBuffer(buffer, image.Frames.RootFrame.PixelBuffer);
+            this.CopyImageBytesToBuffer(buffer, image.Frames.RootFrame.PixelBuffer);
         }
     }
 
-    private static void CopyImageBytesToBuffer(Span<byte> buffer, Buffer2D<Rgb24> pixelBuffer)
+    private void CopyImageBytesToBuffer<TPixel>(Span<byte> buffer, Buffer2D<TPixel> pixelBuffer)
+        where TPixel : unmanaged
     {
-        int offset = 0;
-        for (int y = 0; y < pixelBuffer.Height; y++)
+        if (pixelBuffer.Width != this.Width)
         {
-            Span<Rgb24> pixelRowSpan = pixelBuffer.DangerousGetRowSpan(y);
-            Span<byte> rgbBytes = MemoryMarshal.AsBytes(pixelRowSpan);
-            rgbBytes.CopyTo(buffer.Slice(offset));
-            offset += rgbBytes.Length;
+            TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip is {pixelBuffer.Width} pixels wide, but the image is {this.Width} pixels wide.");
         }
-    }
 
-    private static void CopyImageBytesToBuffer(Span<byte> buffer, Buffer2D<L8> pixelBuffer)
-    {
+        // Rows past the end of the strip are ignored, as LZW ignores data past the end of the strip.
         int offset = 0;
         for (int y = 0; y < pixelBuffer.Height; y++)
         {
-            Span<L8> pixelRowSpan = pixelBuffer.DangerousGetRowSpan(y);
-            Span<byte> rgbBytes = MemoryMarshal.AsBytes(pixelRowSpan);
-            rgbBytes.CopyTo(buffer.Slice(offset));
-            offset += rgbBytes.Length;
+            Span<byte> row = MemoryMarshal.AsBytes(pixelBuffer.DangerousGetRowSpan(y));
+            if (row.Length > buffer.Length - offset)
+            {
+                break;
+            }
+
+            row.CopyTo(buffer.Slice(offset));
+            offset += row.Length;
         }
     }
 

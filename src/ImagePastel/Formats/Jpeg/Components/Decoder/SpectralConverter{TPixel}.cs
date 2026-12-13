@@ -183,9 +183,10 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
             SimdUtils.NormalizedFloatToByteSaturate(values.Component2, b);
 
             // PackFromRgbPlanes expects the destination to be padded, so try to get padded span containing extra elements from the next row.
-            // If we can't get such a padded row because we are on a MemoryGroup boundary or at the last row,
-            // pack pixels to a temporary, padded proxy buffer, then copy the relevant values to the destination row.
-            if (this.pixelBuffer.DangerousTryGetPaddedRowSpan(yy, 3, out Span<TPixel> destRow))
+            // The padding is overwritten with junk, so use it only when this stride converts the next row too: a scan that
+            // ends early leaves the rows after its last stride unconverted (#430).
+            // Otherwise pack pixels to a temporary, padded proxy buffer, then copy the relevant values to the destination row.
+            if (yy + 1 < maxY && this.pixelBuffer.DangerousTryGetPaddedRowSpan(yy, 3, out Span<TPixel> destRow))
             {
                 PixelOperations<TPixel>.Instance.PackFromRgbPlanes(this.configuration, r, g, b, destRow);
             }

@@ -25,7 +25,7 @@ internal static class TiffDecoderMetadataCreator
     {
         if (frames.Count < 1)
         {
-            TiffThrowHelper.ThrowImageFormatException("Expected at least one frame.");
+            TiffThrowHelper.ThrowInvalidImageContentException("Expected at least one frame.");
         }
 
         ImageMetadata imageMetaData = Create(byteOrder, isBigTiff, frames[0].Metadata.ExifProfile);
