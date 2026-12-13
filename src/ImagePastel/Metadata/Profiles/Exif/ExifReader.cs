@@ -122,6 +122,11 @@ internal abstract class BaseExifReader
 
     public bool IsBigEndian { get; protected set; }
 
+    /// <summary>
+    /// Gets or sets the budget for the bytes of the values read. Null means no limit.
+    /// </summary>
+    public ExifValueBudget ValueBudget { get; set; }
+
     public List<(ulong Offset, ExifDataType DataType, ulong NumberOfComponents, ExifValue Exif)> BigValues { get; } = new();
 
     protected void ReadBigValues(List<IExifValue> values)
@@ -132,9 +137,11 @@ internal abstract class BaseExifReader
         }
 
         int maxSize = 0;
+        ulong total = 0;
         foreach ((ulong offset, ExifDataType dataType, ulong numberOfComponents, ExifValue exif) in this.BigValues)
         {
             ulong size = numberOfComponents * ExifDataTypes.GetSize(dataType);
+            total += size;
             DebugGuard.MustBeLessThanOrEqualTo<ulong>(size, int.MaxValue, nameof(size));
 
             if ((int)size > maxSize)
@@ -142,6 +149,9 @@ internal abstract class BaseExifReader
                 maxSize = (int)size;
             }
         }
+
+        // Charged before the first allocation, so a limit stops the reading before the memory is spent.
+        this.ValueBudget?.Charge(total);
 
         if (this.allocator != null)
         {

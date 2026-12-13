@@ -364,6 +364,35 @@ public class Cr2BrokenFileTests
         }
     }
 
+    // Each extra entry points at the whole file. Without a budget on the values the reader materialises, 10
+    // entries allocated about 104 MB and 200 about 2 GB before the 64 MiB Exif cap threw. The budget stops
+    // the reading before the first value, so the allocation is the same whatever the entry count.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(200)]
+    public void Decode_ManyEntriesEachPointingAtTheWholeFile_ThrowsWithBoundedMemory(int entries)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId).AddWholeFileEntries(entries);
+        byte[] bytes = file.Bytes;
+        Assert.True((long)entries * bytes.Length > 64L << 20);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(bytes), CancellationToken));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.True(allocated < 16L << 20, $"{entries} entries allocated {allocated} bytes.");
+    }
+
+    [Fact]
+    public void Decode_EntriesPointingAtTheWholeFileWithinTheBudget_StillDecodes()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId).AddWholeFileEntries(2);
+
+        using Image<L16> image = Decode(file);
+
+        Assert.Equal(3516, image.Width);
+    }
+
     [Fact]
     public void Decode_SensorInfoOffsetPastTheFile_Throws()
     {

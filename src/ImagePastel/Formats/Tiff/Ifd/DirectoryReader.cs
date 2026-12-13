@@ -23,10 +23,27 @@ internal class DirectoryReader
 
     private ulong nextIfdOffset;
 
+    private readonly ExifValueBudget valueBudget;
+
     public DirectoryReader(Stream stream, MemoryAllocator allocator)
+        : this(stream, allocator, -1)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DirectoryReader"/> class.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="allocator">The allocator.</param>
+    /// <param name="maxValueBytes">
+    /// The most bytes the values of all directories may total, counted each time a range is read, or a
+    /// negative number for no limit. Reading past it throws <see cref="InvalidImageContentException"/>.
+    /// </param>
+    public DirectoryReader(Stream stream, MemoryAllocator allocator, long maxValueBytes)
     {
         this.stream = stream;
         this.allocator = allocator;
+        this.valueBudget = maxValueBytes < 0 ? null : new ExifValueBudget(maxValueBytes);
     }
 
     /// <summary>
@@ -81,7 +98,7 @@ internal class DirectoryReader
         while (this.nextIfdOffset != 0 && this.nextIfdOffset < (ulong)this.stream.Length)
         {
             visitedOffsets.Add(this.nextIfdOffset);
-            EntryReader reader = new(this.stream, this.ByteOrder, this.allocator);
+            EntryReader reader = new(this.stream, this.ByteOrder, this.allocator, this.valueBudget);
             reader.ReadTags(isBigTiff, this.nextIfdOffset);
 
             if (reader.BigValues.Count > 0)

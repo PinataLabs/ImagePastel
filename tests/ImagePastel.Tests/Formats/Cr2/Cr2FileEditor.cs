@@ -140,6 +140,39 @@ internal sealed class Cr2FileEditor
         return this;
     }
 
+    /// <summary>
+    /// Moves the first directory to the end of the file and gives it extra entries that each hold the whole
+    /// file as an XMP value (tag 0x02BC, bytes). Every other offset in the file stays valid.
+    /// </summary>
+    /// <param name="count">The number of extra entries.</param>
+    /// <returns>This editor.</returns>
+    public Cr2FileEditor AddWholeFileEntries(int count)
+    {
+        int original = this.DirectoryOffset(0);
+        int originalCount = this.ReadUInt16(original);
+        int originalLength = this.Bytes.Length;
+        int originalEntriesLength = originalCount * EntrySize;
+
+        byte[] grown = new byte[originalLength + 2 + originalEntriesLength + (count * EntrySize) + 4];
+        this.Bytes.CopyTo(grown, 0);
+        int directory = originalLength;
+        BinaryPrimitives.WriteUInt16LittleEndian(grown.AsSpan(directory), (ushort)(originalCount + count));
+        Array.Copy(this.Bytes, original + 2, grown, directory + 2, originalEntriesLength);
+        for (int i = 0; i < count; i++)
+        {
+            Span<byte> entry = grown.AsSpan(directory + 2 + originalEntriesLength + (i * EntrySize), EntrySize);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry, 0x02BC);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(2), 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(4), (uint)originalLength);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(8), 0);
+        }
+
+        Array.Copy(this.Bytes, this.NextDirectoryField(original), grown, directory + 2 + originalEntriesLength + (count * EntrySize), 4);
+        BinaryPrimitives.WriteUInt32LittleEndian(grown.AsSpan(4), (uint)directory);
+        this.Bytes = grown;
+        return this;
+    }
+
     public Cr2FileEditor Truncate(int length)
     {
         this.Bytes = this.Bytes.AsSpan(0, length).ToArray();

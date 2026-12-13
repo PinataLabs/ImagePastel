@@ -11,9 +11,12 @@ namespace PinataLabs.ImagePastel.Formats.Tiff;
 
 internal class EntryReader : BaseExifReader
 {
-    public EntryReader(Stream stream, ByteOrder byteOrder, MemoryAllocator allocator)
-        : base(stream, allocator) =>
+    public EntryReader(Stream stream, ByteOrder byteOrder, MemoryAllocator allocator, ExifValueBudget valueBudget = null)
+        : base(stream, allocator)
+    {
         this.IsBigEndian = byteOrder == ByteOrder.BigEndian;
+        this.ValueBudget = valueBudget;
+    }
 
     public List<IExifValue> Values { get; } = new();
 
