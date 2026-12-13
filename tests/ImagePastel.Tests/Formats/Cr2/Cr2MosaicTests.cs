@@ -40,11 +40,11 @@ public class Cr2MosaicTests
 
     [Theory]
     [MemberData(nameof(CommittedIds))]
-    public Task Identify_CommittedSample_GivesTheSensorInfoActiveArea(string id) => AssertIdentifyGivesActiveAreaAsync(id);
+    public Task Identify_CommittedSample_GivesTheSensorSize(string id) => AssertIdentifyGivesSensorSizeAsync(id);
 
     [Theory]
     [MemberData(nameof(FetchedIds))]
-    public Task Identify_FetchedSample_GivesTheSensorInfoActiveArea(string id) => AssertIdentifyGivesActiveAreaAsync(id);
+    public Task Identify_FetchedSample_GivesTheSensorSize(string id) => AssertIdentifyGivesSensorSizeAsync(id);
 
     [Theory]
     [InlineData("eos-40d-sraw2")]
@@ -152,7 +152,7 @@ public class Cr2MosaicTests
         Assert.Equal(expected.Sha256, Sha256OfLittleEndianSamples(image));
     }
 
-    private static async Task AssertIdentifyGivesActiveAreaAsync(string id)
+    private static async Task AssertIdentifyGivesSensorSizeAsync(string id)
     {
         Cr2Sample sample = Cr2Corpus.Get(id);
         JsonElement exif = Cr2Corpus.LoadExpected(sample).Exif;
@@ -161,8 +161,9 @@ public class Cr2MosaicTests
         using var stream = new StripGuardStream(File.OpenRead(path), RawStripOffset(exif));
         IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, stream, CancellationToken);
 
-        Assert.Equal(SensorInfo(exif, "SensorRightBorder") - SensorInfo(exif, "SensorLeftBorder") + 1, info.Width);
-        Assert.Equal(SensorInfo(exif, "SensorBottomBorder") - SensorInfo(exif, "SensorTopBorder") + 1, info.Height);
+        // The RawMosaic target is the default, and decode returns the whole sensor, masked borders included.
+        Assert.Equal(SensorInfo(exif, "SensorWidth"), info.Width);
+        Assert.Equal(SensorInfo(exif, "SensorHeight"), info.Height);
     }
 
     private static int SensorInfo(JsonElement exif, string name) => exif.GetProperty("Canon:" + name).GetInt32();

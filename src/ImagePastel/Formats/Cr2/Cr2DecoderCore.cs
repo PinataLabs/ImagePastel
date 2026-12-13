@@ -65,13 +65,14 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         {
             IImageInfo previewInfo = IdentifyJpeg(this.Configuration, container.ReadPreview(stream), cancellationToken);
             this.Dimensions = new Size(previewInfo.Width, previewInfo.Height);
-            return new ImageInfo(previewInfo.PixelType, previewInfo.Width, previewInfo.Height, this.CreateMetadata(container, default, MaxLevel(container)));
+            return new ImageInfo(previewInfo.PixelType, previewInfo.Width, previewInfo.Height, this.CreateMetadata(container, null, null));
         }
 
-        Rectangle activeArea = container.SensorInfo.ActiveArea;
-        this.Dimensions = activeArea.Size;
+        // The whole sensor, as Decode returns it. Reading the raw strip to measure the levels is what Identify avoids.
+        Size sensor = container.SensorInfo.SensorSize;
+        this.Dimensions = sensor;
 
-        return new ImageInfo(new PixelTypeInfo(MosaicBitsPerPixel), activeArea.Width, activeArea.Height, this.CreateMetadata(container, default, MaxLevel(container)));
+        return new ImageInfo(new PixelTypeInfo(MosaicBitsPerPixel), sensor.Width, sensor.Height, this.CreateMetadata(container, null, null));
     }
 
     /// <summary>
@@ -115,7 +116,7 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         }
 
         this.Dimensions = new Size(image.Width, image.Height);
-        this.AddMetadata(image.Metadata, container, default, MaxLevel(container));
+        this.AddMetadata(image.Metadata, container, null, null);
         return image;
     }
 
@@ -137,22 +138,21 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         return image;
     }
 
-    private ImageMetadata CreateMetadata(Cr2Container container, CfaBlackLevel blackLevel, int whiteLevel)
+    private ImageMetadata CreateMetadata(Cr2Container container, CfaBlackLevel? blackLevel, int? whiteLevel)
     {
         var metadata = new ImageMetadata();
         this.AddMetadata(metadata, container, blackLevel, whiteLevel);
         return metadata;
     }
 
-    private void AddMetadata(ImageMetadata metadata, Cr2Container container, CfaBlackLevel blackLevel, int whiteLevel)
+    private void AddMetadata(ImageMetadata metadata, Cr2Container container, CfaBlackLevel? blackLevel, int? whiteLevel)
     {
         Cr2Metadata cr2 = metadata.GetCr2Metadata();
         cr2.RawKind = container.FrameHeader.Kind;
         cr2.SensorSize = container.SensorInfo.SensorSize;
         cr2.ActiveArea = container.SensorInfo.ActiveArea;
         cr2.CfaPattern = container.CfaPattern;
-        cr2.BlackLevels = new Vector4(blackLevel.TopLeft, blackLevel.TopRight, blackLevel.BottomLeft, blackLevel.BottomRight);
-
+        cr2.BlackLevels = blackLevel is { } black ? new Vector4(black.TopLeft, black.TopRight, black.BottomLeft, black.BottomRight) : null;
         cr2.BitsPerSample = container.FrameHeader.Precision;
         cr2.WhiteLevel = whiteLevel;
         cr2.AsShotWhiteBalance = container.AsShotWhiteBalance;
@@ -213,9 +213,6 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
             throw;
         }
     }
-
-    // The largest value the lossless JPEG's precision allows: the white level where no mosaic was read.
-    private static int MaxLevel(Cr2Container container) => (1 << container.FrameHeader.Precision) - 1;
 
     private static LosslessJpegFrame DecodeRawStrip(Configuration configuration, BufferedReadStream stream, Cr2Container container, CancellationToken cancellationToken)
     {
