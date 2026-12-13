@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Cr2;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -420,6 +421,39 @@ public class Cr2BrokenFileTests
         using Image<L16> image = Decode(file);
 
         Assert.Equal(3516, image.Width);
+    }
+
+    // Four GPS directories that each start 12 bytes after the one before hold about 262,000 entries in
+    // all. Before #444 the reader compared each value it added with every value before it, so Identify
+    // took about 30 s.
+    [Fact(Timeout = 10_000)]
+    public async Task Identify_OverlappingSubDirectories_IdentifiesPromptly()
+    {
+        byte[] bytes = Cr2FileEditor.Load(SampleId).AddOverlappingDirectories(4, ushort.MaxValue).Bytes;
+
+        IImageInfo info = await Task.Run(() => new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(bytes), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+
+        Assert.Equal(3516, info.Width);
+    }
+
+    // A thousand overlapping directories declare about 65 million entries, each stored in the entry. Before
+    // the budget charged them, Identify took about 70 s and allocated about 25 GB before it threw. The
+    // budget charges every entry, so the reading stops after about half a million entries and about 200 MB.
+    [Fact(Timeout = 10_000)]
+    public async Task Identify_ThousandOverlappingSubDirectories_ThrowsWithBoundedMemory()
+    {
+        byte[] bytes = Cr2FileEditor.Load(SampleId).AddOverlappingDirectories(1000, ushort.MaxValue).Bytes;
+
+        long allocated = await Task.Run(
+            () =>
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(bytes), TestContext.Current.CancellationToken));
+                return GC.GetAllocatedBytesForCurrentThread() - before;
+            },
+            TestContext.Current.CancellationToken);
+
+        Assert.True(allocated < 512L << 20, $"Allocated {allocated} bytes.");
     }
 
     [Fact]
