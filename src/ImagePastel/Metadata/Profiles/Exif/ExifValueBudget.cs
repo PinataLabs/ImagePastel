@@ -21,10 +21,10 @@ internal sealed class ExifValueBudget
     public ExifValueBudget(long limit) => this.remaining = limit;
 
     /// <summary>
-    /// Creates a budget for an Exif block that no valid profile in it can exceed. In a valid profile the
-    /// entries and the values stored outside them use separate bytes of the block. A 12-byte entry counts
-    /// <see cref="EntryCost"/> and a value byte counts one, so the charge is at most
-    /// ceil(<see cref="EntryCost"/> / 12) times the block length.
+    /// Creates a budget for an Exif block that no valid profile in it can exceed. A 12-byte entry counts
+    /// <see cref="EntryCost"/>, less than the 12 times ceil(<see cref="EntryCost"/> / 12) its bytes allow.
+    /// A value byte counts once for each entry that points at it, so a value shared by up to that many
+    /// entries still fits. Only directories that overlap or repeat count the same bytes as entries twice.
     /// </summary>
     /// <param name="length">The length of the Exif block.</param>
     /// <returns>The budget.</returns>

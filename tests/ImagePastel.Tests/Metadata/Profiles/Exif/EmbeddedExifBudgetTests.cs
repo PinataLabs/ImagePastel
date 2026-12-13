@@ -81,9 +81,12 @@ public class EmbeddedExifBudgetTests
             var unbudgeted = new ExifReader(exif) { ValueBudget = null };
             List<IExifValue> expected = unbudgeted.ReadValues();
             var profile = new ExifProfile(exif);
+            var budgeted = new ExifReader(exif);
+            budgeted.ReadValues();
 
             Assert.True(Describe(expected).SequenceEqual(Describe(profile.Values)), path);
             Assert.Equal(unbudgeted.InvalidTags, profile.InvalidTags);
+            Assert.Equal((unbudgeted.ThumbnailOffset, unbudgeted.ThumbnailLength), (budgeted.ThumbnailOffset, budgeted.ThumbnailLength));
             profiles++;
         }
 
