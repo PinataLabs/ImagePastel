@@ -26,6 +26,17 @@ public class ImageFormatManagerTests
 
     public ImageFormatManager DefaultFormatsManager { get; }
 
+    private sealed class FixedDetector : IImageFormatDetector
+    {
+        private readonly IImageFormat format;
+
+        public FixedDetector(IImageFormat format) => this.format = format;
+
+        public int HeaderSize => 4;
+
+        public IImageFormat DetectFormat(ReadOnlySpan<byte> header) => this.format;
+    }
+
     public ImageFormatManagerTests()
     {
         this.DefaultFormatsManager = Configuration.CreateDefaultInstance().ImageFormatsManager;
@@ -61,6 +72,48 @@ public class ImageFormatManagerTests
     {
         Assert.Same(JxlFormat.Instance, this.DefaultFormatsManager.FindFormatByFileExtension("jxl"));
         Assert.IsType<JxlEncoder>(this.DefaultFormatsManager.FindEncoder(JxlFormat.Instance));
+    }
+
+    [Fact]
+    public void FormatDetectors_FirstRegisteredMatchWins()
+    {
+        var first = new FixedDetector(PngFormat.Instance);
+        var second = new FixedDetector(BmpFormat.Instance);
+
+        this.FormatsManagerEmpty.AddImageFormatDetector(first);
+        this.FormatsManagerEmpty.AddImageFormatDetector(second);
+        var configuration = new Configuration();
+        configuration.ImageFormatsManager.AddImageFormatDetector(first);
+        configuration.ImageFormatsManager.AddImageFormatDetector(second);
+
+        Assert.Equal(new[] { first, second }, this.FormatsManagerEmpty.FormatDetectors);
+        Assert.Same(PngFormat.Instance, Image.DetectFormat(configuration, new byte[8]));
+    }
+
+    [Fact]
+    public void AddImageFormatDetectorBefore_PlacesDetectorAheadOfTheNamedType()
+    {
+        var tiff = new TiffImageFormatDetector();
+        var other = new FixedDetector(PngFormat.Instance);
+        var added = new FixedDetector(PngFormat.Instance);
+        this.FormatsManagerEmpty.AddImageFormatDetector(other);
+        this.FormatsManagerEmpty.AddImageFormatDetector(tiff);
+
+        this.FormatsManagerEmpty.AddImageFormatDetectorBefore<TiffImageFormatDetector>(added);
+
+        Assert.Equal(new IImageFormatDetector[] { other, added, tiff }, this.FormatsManagerEmpty.FormatDetectors);
+    }
+
+    [Fact]
+    public void AddImageFormatDetectorBefore_NoDetectorOfThatType_Appends()
+    {
+        var other = new FixedDetector(PngFormat.Instance);
+        var added = new FixedDetector(PngFormat.Instance);
+        this.FormatsManagerEmpty.AddImageFormatDetector(other);
+
+        this.FormatsManagerEmpty.AddImageFormatDetectorBefore<TiffImageFormatDetector>(added);
+
+        Assert.Equal(new[] { other, added }, this.FormatsManagerEmpty.FormatDetectors);
     }
 
     [Fact]

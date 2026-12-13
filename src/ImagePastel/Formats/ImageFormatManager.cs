@@ -5,6 +5,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace PinataLabs.ImagePastel.Formats;
 
@@ -35,9 +36,15 @@ public class ImageFormatManager
     private readonly HashSet<IImageFormat> imageFormats = new();
 
     /// <summary>
-    /// The list of supported <see cref="IImageFormatDetector"/>s.
+    /// The supported <see cref="IImageFormatDetector"/>s in registration order. The array is replaced, never
+    /// modified, so readers can enumerate it without a lock.
     /// </summary>
-    private ConcurrentBag<IImageFormatDetector> imageFormatDetectors = new();
+    private IImageFormatDetector[] imageFormatDetectors = Array.Empty<IImageFormatDetector>();
+
+    /// <summary>
+    /// Guards writes to <see cref="imageFormatDetectors"/> and <see cref="MaxHeaderSize"/>.
+    /// </summary>
+    private readonly object detectorLock = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ImageFormatManager" /> class.
@@ -57,9 +64,10 @@ public class ImageFormatManager
     public IEnumerable<IImageFormat> ImageFormats => this.imageFormats;
 
     /// <summary>
-    /// Gets the currently registered <see cref="IImageFormatDetector"/>s.
+    /// Gets the currently registered <see cref="IImageFormatDetector"/>s in precedence order: when several
+    /// detectors know a header, the first one wins.
     /// </summary>
-    internal IEnumerable<IImageFormatDetector> FormatDetectors => this.imageFormatDetectors;
+    internal IReadOnlyList<IImageFormatDetector> FormatDetectors => Volatile.Read(ref this.imageFormatDetectors);
 
     /// <summary>
     /// Gets the currently registered <see cref="IImageDecoder"/>s.
@@ -144,17 +152,65 @@ public class ImageFormatManager
     /// <summary>
     /// Removes all the registered image format detectors.
     /// </summary>
-    public void ClearImageFormatDetectors() => this.imageFormatDetectors = new();
+    public void ClearImageFormatDetectors()
+    {
+        lock (this.detectorLock)
+        {
+            this.imageFormatDetectors = Array.Empty<IImageFormatDetector>();
+        }
+    }
 
     /// <summary>
-    /// Adds a new detector for detecting mime types.
+    /// Adds a new detector for detecting mime types. Detectors are tried in registration order and the first
+    /// one that knows a header wins.
     /// </summary>
     /// <param name="detector">The detector to add</param>
     public void AddImageFormatDetector(IImageFormatDetector detector)
     {
         Guard.NotNull(detector, nameof(detector));
-        this.imageFormatDetectors.Add(detector);
-        this.SetMaxHeaderSize();
+        this.InsertDetector(detector, null);
+    }
+
+    /// <summary>
+    /// Adds a detector that takes precedence over the first already registered detector of type
+    /// <typeparamref name="TDetector"/>. If there is none, the detector is appended like
+    /// <see cref="AddImageFormatDetector"/> does.
+    /// </summary>
+    /// <typeparam name="TDetector">The type of the detector to precede.</typeparam>
+    /// <param name="detector">The detector to add</param>
+    internal void AddImageFormatDetectorBefore<TDetector>(IImageFormatDetector detector)
+        where TDetector : IImageFormatDetector
+    {
+        Guard.NotNull(detector, nameof(detector));
+        this.InsertDetector(detector, typeof(TDetector));
+    }
+
+    private void InsertDetector(IImageFormatDetector detector, Type before)
+    {
+        lock (this.detectorLock)
+        {
+            IImageFormatDetector[] current = this.imageFormatDetectors;
+            int index = current.Length;
+            if (before != null)
+            {
+                for (int i = 0; i < current.Length; i++)
+                {
+                    if (before.IsInstanceOfType(current[i]))
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+
+            var updated = new IImageFormatDetector[current.Length + 1];
+            Array.Copy(current, 0, updated, 0, index);
+            updated[index] = detector;
+            Array.Copy(current, index, updated, index + 1, current.Length - index);
+
+            this.imageFormatDetectors = updated;
+            this.SetMaxHeaderSize();
+        }
     }
 
     /// <summary>

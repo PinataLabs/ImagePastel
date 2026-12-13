@@ -126,7 +126,7 @@ public abstract partial class Image
         // Does the given stream contain enough data to fit in the header for the format
         // and does that data match the format specification?
         // Individual formats should still check since they are public.
-        IImageFormat format = null;
+        // The first matching detector in registration order wins.
         foreach (IImageFormatDetector formatDetector in config.ImageFormatsManager.FormatDetectors)
         {
             if (formatDetector.HeaderSize <= headersBuffer.Length)
@@ -134,12 +134,12 @@ public abstract partial class Image
                 IImageFormat attemptFormat = formatDetector.DetectFormat(headersBuffer);
                 if (attemptFormat != null)
                 {
-                    format = attemptFormat;
+                    return attemptFormat;
                 }
             }
         }
 
-        return format;
+        return null;
     }
 
     /// <summary>

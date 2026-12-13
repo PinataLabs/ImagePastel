@@ -6,8 +6,7 @@ using System;
 namespace PinataLabs.ImagePastel.Formats.Cr2;
 
 /// <summary>
-/// Detects Canon CR2 file headers. A CR2 header is a TIFF header too, so this detector must be registered
-/// before the TIFF one: of the detectors that know a header, the one registered first wins.
+/// Detects Canon CR2 file headers.
 /// </summary>
 internal sealed class Cr2ImageFormatDetector : IImageFormatDetector
 {
