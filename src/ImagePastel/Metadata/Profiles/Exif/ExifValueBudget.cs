@@ -16,20 +16,26 @@ internal sealed class ExifValueBudget
 
     private const ulong EntrySize = 12;
 
+    // Holds 12 entries sharing a value of 128 KiB. Each PNG eXIf chunk gets its own budget, so the floor
+    // is kept small: a 1 MB PNG of a hundred hostile 10 KB chunks allocates about 80 MB (#454).
+    private const long BlockFloor = 128 * 1024;
+
     private long remaining;
 
     public ExifValueBudget(long limit) => this.remaining = limit;
 
     /// <summary>
-    /// Creates a budget for an Exif block that no valid profile in it can exceed. A 12-byte entry counts
-    /// <see cref="EntryCost"/>, less than the 12 times ceil(<see cref="EntryCost"/> / 12) its bytes allow.
-    /// A value byte counts once for each entry that points at it, so a value shared by up to that many
-    /// entries still fits. Only directories that overlap or repeat count the same bytes as entries twice.
+    /// Creates a budget for an Exif block: <see cref="BlockFloor"/> plus ceil(<see cref="EntryCost"/> / 12)
+    /// per byte of the block. A 12-byte entry counts <see cref="EntryCost"/>, less than its bytes allow, and
+    /// a value byte counts once for each entry that points at it. So a profile fits when no value is shared
+    /// by more than 11 entries. Each entry beyond 11 that shares a value takes the value's size from the
+    /// floor, and so does each entry that overlapping or repeated directories read again. A valid profile
+    /// that shares large values widely can still exceed the budget, because its values cost that memory.
     /// </summary>
     /// <param name="length">The length of the Exif block.</param>
     /// <returns>The budget.</returns>
     public static ExifValueBudget ForBlock(int length)
-        => new(length * (long)((EntryCost + EntrySize - 1) / EntrySize));
+        => new(BlockFloor + (length * (long)((EntryCost + EntrySize - 1) / EntrySize)));
 
     /// <summary>
     /// Counts bytes that are about to be read.

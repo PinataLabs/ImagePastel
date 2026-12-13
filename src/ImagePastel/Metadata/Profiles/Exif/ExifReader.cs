@@ -51,14 +51,16 @@ internal class ExifReader : BaseExifReader
             this.GetThumbnail(thumbnailOffset);
 
             this.ReadSubIfd(values);
-
-            this.ReadBigValues(values);
         }
         catch (InvalidImageContentException)
         {
-            // Only a profile whose directories overlap or repeat runs out of budget. Like other broken
-            // metadata it does not fail the image, so the values read so far are kept.
+            // The budget ran out: the directories overlap or repeat, or many entries share large values.
+            // Metadata does not fail the image, so the reading stops at the first entry or value that does
+            // not fit, and everything before it is kept.
         }
+
+        // Every queued value has been charged already.
+        this.ReadBigValues(values);
 
         return values;
     }
@@ -145,11 +147,9 @@ internal abstract class BaseExifReader
         }
 
         int maxSize = 0;
-        ulong total = 0;
         foreach ((ulong offset, ExifDataType dataType, ulong numberOfComponents, ExifValue exif) in this.BigValues)
         {
             ulong size = numberOfComponents * ExifDataTypes.GetSize(dataType);
-            total += size;
             DebugGuard.MustBeLessThanOrEqualTo<ulong>(size, int.MaxValue, nameof(size));
 
             if ((int)size > maxSize)
@@ -157,9 +157,6 @@ internal abstract class BaseExifReader
                 maxSize = (int)size;
             }
         }
-
-        // Charged before the first allocation, so a limit stops the reading before the memory is spent.
-        this.ValueBudget?.Charge(total);
 
         if (this.allocator != null)
         {
@@ -448,7 +445,7 @@ internal abstract class BaseExifReader
                 return;
             }
 
-            this.BigValues.Add((newOffset, dataType, numberOfComponents, exifValue));
+            this.QueueBigValue(newOffset, dataType, numberOfComponents, size, exifValue);
         }
         else
         {
@@ -531,7 +528,7 @@ internal abstract class BaseExifReader
                 return;
             }
 
-            this.BigValues.Add((newOffset, dataType, numberOfComponents, exifValue));
+            this.QueueBigValue(newOffset, dataType, numberOfComponents, size, exifValue);
         }
         else
         {
@@ -565,6 +562,14 @@ internal abstract class BaseExifReader
         {
             values.Add(exif);
         }
+    }
+
+    // Charged when queued, before ReadBigValues allocates anything, and in the order the entries are read,
+    // so a reader that stops when the budget runs out still has every value queued before that point.
+    private void QueueBigValue(ulong offset, ExifDataType dataType, ulong numberOfComponents, ulong size, ExifValue exif)
+    {
+        this.ValueBudget?.Charge(size);
+        this.BigValues.Add((offset, dataType, numberOfComponents, exif));
     }
 
     private void AddInvalidTag(ExifTag tag)
