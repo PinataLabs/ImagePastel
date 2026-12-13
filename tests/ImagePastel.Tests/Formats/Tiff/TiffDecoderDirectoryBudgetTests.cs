@@ -103,6 +103,23 @@ public class TiffDecoderDirectoryBudgetTests
         Assert.Equal(7, value[^1]);
     }
 
+    // A stream that reports a length of long.MaxValue once made the budget overflow to a negative
+    // number, which meant no limit. Forty values that declare 64 MiB each pass the offset checks against
+    // that length. The stream holds none of them, so without a limit the file reads as a valid image.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamReportingHugeLength_ThrowsWithBoundedMemory(bool decode)
+    {
+        TiffTestFileBuilder builder = AddImageTags(new TiffTestFileBuilder().AddPage(new byte[1]));
+        for (int i = 0; i < 40; i++)
+        {
+            builder.AddEntry((ExifTagValue)(0xC000 + i), ExifDataType.Undefined, 64u << 20, new byte[8]);
+        }
+
+        await AssertThrowsWithBoundedMemory(builder.Build(), decode, TestContext.Current.CancellationToken, reportHugeLength: true);
+    }
+
     private static TiffTestFileBuilder AddImageTags(TiffTestFileBuilder builder)
         => builder
             .AddLong(ExifTagValue.ImageWidth, 1)
@@ -110,7 +127,7 @@ public class TiffDecoderDirectoryBudgetTests
             .AddShort(ExifTagValue.BitsPerSample, 8)
             .AddShort(ExifTagValue.PhotometricInterpretation, (ushort)TiffPhotometricInterpretation.BlackIsZero);
 
-    private static async Task AssertThrowsWithBoundedMemory(byte[] tiff, bool decode, CancellationToken cancellationToken)
+    private static async Task AssertThrowsWithBoundedMemory(byte[] tiff, bool decode, CancellationToken cancellationToken, bool reportHugeLength = false)
     {
         long allocated = await Task.Run(
             () =>
@@ -118,7 +135,7 @@ public class TiffDecoderDirectoryBudgetTests
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 Assert.Throws<InvalidImageContentException>(() =>
                 {
-                    using MemoryStream stream = new(tiff, false);
+                    using MemoryStream stream = reportHugeLength ? new HugeLengthStream(tiff) : new MemoryStream(tiff, false);
                     if (decode)
                     {
                         Image.Load<L8>(stream).Dispose();
@@ -134,5 +151,15 @@ public class TiffDecoderDirectoryBudgetTests
             cancellationToken);
 
         Assert.True(allocated < MaxAllocatedBytes, $"Allocated {allocated} bytes.");
+    }
+
+    private sealed class HugeLengthStream : MemoryStream
+    {
+        public HugeLengthStream(byte[] buffer)
+            : base(buffer, false)
+        {
+        }
+
+        public override long Length => long.MaxValue;
     }
 }

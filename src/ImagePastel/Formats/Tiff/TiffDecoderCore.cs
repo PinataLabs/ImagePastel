@@ -259,11 +259,14 @@ internal class TiffDecoderCore : IImageDecoderInternals
         return new ImageInfo(new PixelTypeInfo((int)rootMetadata.BitsPerPixel), width, height, metadata);
     }
 
-    // Directories that do not overlap hold at most the file in values, so a valid file stays within the
-    // budget even when one value, such as Photoshop layer data, is most of the file. Overlapping or
-    // shared directories are charged each time they are read (#430).
+    // Directories that do not overlap hold at most the file in values, so a value as large as the file,
+    // such as Photoshop layer data, stays within the budget. Each entry costs 128 bytes against the 12
+    // it takes in the file, so the fixed part runs out first for a file of many tiny pages: about
+    // 64 MiB / (116 * entries per page) pages, or about 48,000 pages of 12 entries. Overlapping or
+    // shared directories are charged each time they are read (#430). The file part stops at 2 GiB, the
+    // largest value the reader reads, so a stream that reports a huge length still has a bound.
     private DirectoryReader CreateDirectoryReader(BufferedReadStream stream)
-        => new(stream, this.Configuration.MemoryAllocator, DirectoryValueBudgetBase + stream.Length);
+        => new(stream, this.Configuration.MemoryAllocator, DirectoryValueBudgetBase + Math.Min(stream.Length, int.MaxValue));
 
     /// <summary>
     /// Decodes the image data from a specified IFD.

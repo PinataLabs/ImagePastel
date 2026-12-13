@@ -16,7 +16,11 @@ internal sealed class ExifValueBudget
 
     private long remaining;
 
-    public ExifValueBudget(long limit) => this.remaining = limit;
+    public ExifValueBudget(long limit)
+    {
+        Guard.MustBeGreaterThanOrEqualTo(limit, 0, nameof(limit));
+        this.remaining = limit;
+    }
 
     /// <summary>
     /// Counts bytes that are about to be read.
