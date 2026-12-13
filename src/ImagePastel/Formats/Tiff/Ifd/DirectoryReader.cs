@@ -25,11 +25,6 @@ internal class DirectoryReader
 
     private readonly ExifValueBudget valueBudget;
 
-    public DirectoryReader(Stream stream, MemoryAllocator allocator)
-        : this(stream, allocator, -1)
-    {
-    }
-
     /// <summary>
     /// Initializes a new instance of the <see cref="DirectoryReader"/> class.
     /// </summary>
@@ -37,14 +32,13 @@ internal class DirectoryReader
     /// <param name="allocator">The allocator.</param>
     /// <param name="maxValueBytes">
     /// The most bytes the values of all directories may total, counted each time a range is read, with a
-    /// fixed cost for each entry, or a negative number for no limit. Reading past it throws
-    /// <see cref="InvalidImageContentException"/>.
+    /// fixed cost for each entry. Reading past it throws <see cref="InvalidImageContentException"/>.
     /// </param>
     public DirectoryReader(Stream stream, MemoryAllocator allocator, long maxValueBytes)
     {
         this.stream = stream;
         this.allocator = allocator;
-        this.valueBudget = maxValueBytes < 0 ? null : new ExifValueBudget(maxValueBytes);
+        this.valueBudget = new ExifValueBudget(maxValueBytes);
     }
 
     /// <summary>

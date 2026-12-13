@@ -30,6 +30,12 @@ internal class TiffDecoderCore : IImageDecoderInternals
     private const int MaxUncompressedBandBytes = 16 * 1024 * 1024;
 
     /// <summary>
+    /// The part of the directory value budget that does not grow with the file. It pays for the fixed
+    /// cost of about half a million entries.
+    /// </summary>
+    private const long DirectoryValueBudgetBase = 64L << 20;
+
+    /// <summary>
     /// Used for allocating memory during processing operations.
     /// </summary>
     private readonly MemoryAllocator memoryAllocator;
@@ -185,7 +191,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         try
         {
             this.inputStream = stream;
-            var reader = new DirectoryReader(stream, this.Configuration.MemoryAllocator);
+            DirectoryReader reader = this.CreateDirectoryReader(stream);
 
             IEnumerable<ExifProfile> directories = reader.Read();
             this.byteOrder = reader.ByteOrder;
@@ -233,7 +239,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
     public IImageInfo Identify(BufferedReadStream stream, CancellationToken cancellationToken)
     {
         this.inputStream = stream;
-        var reader = new DirectoryReader(stream, this.Configuration.MemoryAllocator);
+        DirectoryReader reader = this.CreateDirectoryReader(stream);
         IEnumerable<ExifProfile> directories = reader.Read();
 
         ExifProfile rootFrameExifProfile = directories.First();
@@ -252,6 +258,12 @@ internal class TiffDecoderCore : IImageDecoderInternals
 
         return new ImageInfo(new PixelTypeInfo((int)rootMetadata.BitsPerPixel), width, height, metadata);
     }
+
+    // Directories that do not overlap hold at most the file in values, so a valid file stays within the
+    // budget even when one value, such as Photoshop layer data, is most of the file. Overlapping or
+    // shared directories are charged each time they are read (#430).
+    private DirectoryReader CreateDirectoryReader(BufferedReadStream stream)
+        => new(stream, this.Configuration.MemoryAllocator, DirectoryValueBudgetBase + stream.Length);
 
     /// <summary>
     /// Decodes the image data from a specified IFD.
