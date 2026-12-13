@@ -346,7 +346,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     internal void ParseStream(BufferedReadStream stream, IJpegScanDecoder scanDecoder, CancellationToken cancellationToken)
     {
         bool metadataOnly = scanDecoder == null;
-        bool lossless = scanDecoder is LosslessScanDecoder;
+        JpegFrameTypes acceptedFrames = scanDecoder?.AcceptedFrameTypes ?? (JpegFrameTypes.Dct | JpegFrameTypes.Lossless);
 
         this.scanDecoder = scanDecoder;
 
@@ -388,7 +388,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                     case JpegConstants.Markers.SOF0:
                     case JpegConstants.Markers.SOF1:
                     case JpegConstants.Markers.SOF2:
-                        if (lossless)
+                        if ((acceptedFrames & JpegFrameTypes.Dct) == 0)
                         {
                             JpegThrowHelper.ThrowInvalidImageContentException("Expected a lossless JPEG frame (SOF3).");
                         }
@@ -404,7 +404,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                         JpegThrowHelper.ThrowNotSupportedException("Decoding jpeg files with differential progressive DCT is not supported.");
                         break;
 
-                    case JpegConstants.Markers.SOF3 when lossless:
+                    case JpegConstants.Markers.SOF3 when (acceptedFrames & JpegFrameTypes.Lossless) != 0:
                         this.ProcessStartOfFrameMarker(stream, markerContentByteSize, fileMarker, metadataOnly);
                         break;
 
@@ -1416,7 +1416,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
         if (lossless)
         {
-            if (this.scanDecoder is LosslessScanDecoder)
+            if (this.scanDecoder is { } frameDecoder && (frameDecoder.AcceptedFrameTypes & JpegFrameTypes.Lossless) != 0)
             {
                 this.scanDecoder.InjectFrameData(this.Frame, this);
                 return;
@@ -1501,7 +1501,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                 i += 17 + codeLengthSum;
 
                 this.scanDecoder.BuildHuffmanTable(
-                    tableType,
+                    (HuffmanTableClass)tableType,
                     tableIndex,
                     huffmanLegthsSpan,
                     huffmanValuesSpan.Slice(0, codeLengthSum),

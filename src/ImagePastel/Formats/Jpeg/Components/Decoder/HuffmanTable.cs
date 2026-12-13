@@ -138,4 +138,12 @@ internal unsafe struct HuffmanTable
             }
         }
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the table has any code of the given length.
+    /// </summary>
+    /// <param name="length">The code length, from 1 to 16.</param>
+    /// <returns>True when the table has a code of that length.</returns>
+    [MethodImpl(InliningOptions.ShortMethod)]
+    public readonly bool HasCodesOfLength(int length) => this.MaxCode[length] != 0;
 }

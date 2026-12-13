@@ -31,8 +31,8 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
 
     private readonly HuffmanTable[] tables = new HuffmanTable[MaxTables];
 
-    // The largest symbol of each table, or -1 while the table is undefined.
-    private readonly int[] tableMaxSymbols = { -1, -1, -1, -1 };
+    // The largest symbol of each table, or null while the table is undefined.
+    private readonly int?[] tableMaxSymbols = new int?[MaxTables];
 
     private readonly ScanComponent[] scanComponents = new ScanComponent[MaxScanComponents];
 
@@ -56,6 +56,9 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
         this.stream = stream;
         this.cancellationToken = cancellationToken;
     }
+
+    /// <inheritdoc/>
+    public JpegFrameTypes AcceptedFrameTypes => JpegFrameTypes.Lossless;
 
     /// <inheritdoc/>
     public int ResetInterval
@@ -116,10 +119,10 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     }
 
     /// <inheritdoc/>
-    public void BuildHuffmanTable(int type, int index, ReadOnlySpan<byte> codeLengths, ReadOnlySpan<byte> values, Span<uint> workspace)
+    public void BuildHuffmanTable(HuffmanTableClass tableClass, int index, ReadOnlySpan<byte> codeLengths, ReadOnlySpan<byte> values, Span<uint> workspace)
     {
         // ITU T.81 B.2.4.2: class 0 holds the lossless tables. A lossless scan never selects a class 1 (AC) table.
-        if (type != 0)
+        if (tableClass != HuffmanTableClass.Dc)
         {
             return;
         }
@@ -173,7 +176,6 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
         int initialPrediction = 1 << (this.frame.Precision - pointTransform - 1);
 
         this.scanBuffer = new HuffmanScanBuffer(this.stream);
-        Buffer2D<ushort> samples = this.frame.Samples;
 
         int unitLine = 0;
         for (; unitLine < unitLines; unitLine++)
@@ -196,11 +198,10 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
             }
 
             // Every sample of an MCU row sits in one buffer row. A single-component scan fills one line of it at a time.
-            int unitsPerBufferRow = interleaved ? 1 : scan[0].Component.VerticalSamplingFactor;
-            int bufferRow = unitLine / unitsPerBufferRow;
-            int firstMcuLine = unitLine % unitsPerBufferRow;
-            Span<ushort> row = samples.DangerousGetRowSpan(bufferRow);
-            Span<ushort> rowAbove = bufferRow > 0 ? samples.DangerousGetRowSpan(bufferRow - 1) : default;
+            int bufferRow = interleaved ? unitLine : scan[0].Component.McuRowOfLine(unitLine);
+            int firstMcuLine = interleaved ? 0 : scan[0].Component.LineInMcu(unitLine);
+            Span<ushort> row = this.frame.GetMcuRow(bufferRow);
+            Span<ushort> rowAbove = this.frame.GetMcuRowAbove(bufferRow);
             var line = new UnitLine(unitsPerLine, firstMcuLine, intervalStart, predictor, initialPrediction);
 
             if (!this.DecodeUnitLine(scan, line, row, rowAbove))
@@ -217,7 +218,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
             }
         }
 
-        if (unitLine < unitLines || this.scanBuffer.HasConsumedFillBits)
+        if (unitLine < unitLines || this.scanBuffer.HasReadPastData)
         {
             this.truncated = true;
         }
@@ -249,15 +250,16 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
             int componentIndex = this.header.ComponentOrder[i];
             LosslessJpegComponent component = this.frame.Components[componentIndex];
             int tableIndex = this.header.Components[componentIndex].DCHuffmanTableId;
-            if (this.tableMaxSymbols[tableIndex] < 0)
+            if (this.tableMaxSymbols[tableIndex] is not { } maxSymbol)
             {
                 JpegThrowHelper.ThrowInvalidImageContentException($"Lossless JPEG scan uses undefined Huffman table {tableIndex}.");
+                return default;
             }
 
-            if (this.tableMaxSymbols[tableIndex] > MaxDifferenceCategory)
+            if (maxSymbol > MaxDifferenceCategory)
             {
                 JpegThrowHelper.ThrowInvalidImageContentException(
-                    $"Lossless JPEG Huffman table {tableIndex} has difference category {this.tableMaxSymbols[tableIndex]}.");
+                    $"Lossless JPEG Huffman table {tableIndex} has difference category {maxSymbol}.");
             }
 
             scan[i] = new ScanComponent
@@ -286,17 +288,16 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
         {
             foreach (ref readonly ScanComponent c in scan)
             {
-                int h = c.Component.HorizontalSamplingFactor;
-                int[] columns = c.Component.SampleColumns;
+                LosslessJpegComponent component = c.Component;
                 ref HuffmanTable table = ref this.tables[c.TableIndex];
 
                 for (int dy = 0; dy < c.UnitHeight; dy++)
                 {
                     // The line above is in this MCU row, or is the last line of the MCU row above.
                     int mcuLine = line.FirstMcuLine + dy;
-                    int lineOffset = mcuLine * h;
+                    int lineOffset = component.ColumnOffsetOfLine(mcuLine);
                     Span<ushort> above = mcuLine > 0 ? row : rowAbove;
-                    int aboveOffset = (mcuLine > 0 ? mcuLine - 1 : c.Component.VerticalSamplingFactor - 1) * h;
+                    int aboveOffset = component.ColumnOffsetOfLineAbove(mcuLine);
                     bool firstLine = line.IntervalStart && dy == 0;
 
                     for (int dx = 0; dx < c.UnitWidth; dx++)
@@ -312,18 +313,22 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
                         int prediction;
                         if (x == 0)
                         {
-                            prediction = firstLine ? line.InitialPrediction : above[columns[0] + aboveOffset];
+                            prediction = firstLine ? line.InitialPrediction : above[component.SampleColumn(0, aboveOffset)];
                         }
                         else
                         {
-                            int ra = row[columns[x - 1] + lineOffset];
+                            int ra = row[component.SampleColumn(x - 1, lineOffset)];
                             prediction = firstLine
                                 ? ra
-                                : Predict(line.Predictor, ra, above[columns[x] + aboveOffset], above[columns[x - 1] + aboveOffset]);
+                                : Predict(
+                                    line.Predictor,
+                                    ra,
+                                    above[component.SampleColumn(x, aboveOffset)],
+                                    above[component.SampleColumn(x - 1, aboveOffset)]);
                         }
 
                         // ITU T.81 H.1.2.1: the difference is added modulo 2^16.
-                        row[columns[x] + lineOffset] = (ushort)(prediction + difference);
+                        row[component.SampleColumn(x, lineOffset)] = (ushort)(prediction + difference);
                     }
                 }
             }
@@ -378,7 +383,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     /// <returns>False when the stream ended before the marker.</returns>
     private bool ReadRestartMarker(int interval)
     {
-        if (this.scanBuffer.HasConsumedFillBits)
+        if (this.scanBuffer.HasReadPastData)
         {
             this.truncated = true;
         }
@@ -408,19 +413,16 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
         foreach (ref readonly ScanComponent c in scan)
         {
             LosslessJpegComponent component = c.Component;
-            int h = component.HorizontalSamplingFactor;
-            int v = component.VerticalSamplingFactor;
-            int[] columns = component.SampleColumns;
-            int width = interleaved ? columns.Length : component.Width;
-            int height = interleaved ? this.frame.McusPerColumn * v : component.Height;
+            int width = interleaved ? component.PaddedWidth : component.Width;
+            int height = interleaved ? this.frame.McusPerColumn * component.VerticalSamplingFactor : component.Height;
 
             for (int y = 0; y < height; y++)
             {
-                Span<ushort> row = this.frame.Samples.DangerousGetRowSpan(y / v);
-                int lineOffset = (y % v) * h;
+                Span<ushort> row = this.frame.GetMcuRow(component.McuRowOfLine(y));
+                int lineOffset = component.ColumnOffsetOfLine(component.LineInMcu(y));
                 for (int x = 0; x < width; x++)
                 {
-                    ref ushort sample = ref row[columns[x] + lineOffset];
+                    ref ushort sample = ref row[component.SampleColumn(x, lineOffset)];
                     sample = (ushort)(sample << pointTransform);
                 }
             }

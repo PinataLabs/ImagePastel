@@ -140,14 +140,27 @@ internal sealed class LosslessJpegFrame : IDisposable
     public void CopyComponentRow(int componentIndex, int y, Span<ushort> destination)
     {
         LosslessJpegComponent component = this.Components[componentIndex];
-        Span<ushort> mcuRow = this.Samples.DangerousGetRowSpan(y / component.VerticalSamplingFactor);
-        int lineOffset = (y % component.VerticalSamplingFactor) * component.HorizontalSamplingFactor;
-        int[] columns = component.SampleColumns;
+        Span<ushort> mcuRow = this.GetMcuRow(component.McuRowOfLine(y));
+        int columnOffset = component.ColumnOffsetOfLine(component.LineInMcu(y));
         for (int x = 0; x < component.Width; x++)
         {
-            destination[x] = mcuRow[columns[x] + lineOffset];
+            destination[x] = mcuRow[component.SampleColumn(x, columnOffset)];
         }
     }
+
+    /// <summary>
+    /// Gets one MCU row of <see cref="Samples"/>.
+    /// </summary>
+    /// <param name="row">The MCU row, from 0 to <see cref="McusPerColumn"/> - 1.</param>
+    /// <returns>The row.</returns>
+    public Span<ushort> GetMcuRow(int row) => this.Samples.DangerousGetRowSpan(row);
+
+    /// <summary>
+    /// Gets the MCU row above a row of <see cref="Samples"/>.
+    /// </summary>
+    /// <param name="row">The MCU row.</param>
+    /// <returns>The row above, or an empty span for the first row.</returns>
+    public Span<ushort> GetMcuRowAbove(int row) => row > 0 ? this.Samples.DangerousGetRowSpan(row - 1) : default;
 
     /// <inheritdoc/>
     public void Dispose() => this.Samples.Dispose();
