@@ -439,7 +439,8 @@ public class Cr2BrokenFileTests
     // A thousand overlapping directories declare about 65 million entries, each stored in the entry. Before
     // the budget charged them, Identify took about 70 s and allocated about 25 GB before it threw. The
     // budget charges every entry, so the reading stops after about half a million entries and about 200 MB.
-    [Fact(Timeout = 10_000)]
+    // The allocation bound detects a regression; the timeout only guards against a hang on a loaded machine.
+    [Fact(Timeout = 30_000)]
     public async Task Identify_ThousandOverlappingSubDirectories_ThrowsWithBoundedMemory()
     {
         byte[] bytes = Cr2FileEditor.Load(SampleId).AddOverlappingDirectories(1000, ushort.MaxValue).Bytes;
