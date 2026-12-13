@@ -93,6 +93,79 @@ public class EmbeddedExifBudgetTests
         Assert.True(profiles >= 40, $"Found {profiles} embedded Exif profiles.");
     }
 
+    // Entries that share one value are each charged its size. Twelve entries per value is more sharing than
+    // 11 times the block length allows; the floor holds it.
+    [Theory]
+    [InlineData(1000, 12, 1)]
+    [InlineData(64, 12, 3000)]
+    public void Values_EntriesSharingValues_KeepsEveryValue(int valueSize, int sharers, int valueCount)
+    {
+        byte[] exif = SharedValuesExif(valueSize, sharers, valueCount);
+        List<IExifValue> expected = new ExifReader(exif) { ValueBudget = null }.ReadValues();
+
+        IReadOnlyList<IExifValue> values = new ExifProfile(exif).Values;
+
+        Assert.Equal(sharers * valueCount, values.Count);
+        Assert.True(Describe(expected).SequenceEqual(Describe(values)));
+    }
+
+    // IFD0 holds Make and Model outside their entries, then a GPS pointer to a thousand overlapping
+    // directories. The budget runs out in those directories, after IFD0's values were charged.
+    [Fact(Timeout = 10_000)]
+    public async Task Values_GoodFirstDirectoryThenOverlappingDirectories_KeepsMakeAndModel()
+    {
+        const uint ValuesOffset = 8 + 2 + (3 * 12) + 4;
+        const uint DirectoriesOffset = ValuesOffset + 32;
+        byte[] directories = OverlappingDirectories.Build(DirectoriesOffset, 1000, ushort.MaxValue);
+        byte[] exif = new byte[DirectoriesOffset + directories.Length];
+        "II*\0"u8.CopyTo(exif);
+        BinaryPrimitives.WriteUInt32LittleEndian(exif.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(exif.AsSpan(8), 3);
+        WriteEntry(exif.AsSpan(10), 0x010F, 2, 16, ValuesOffset);
+        WriteEntry(exif.AsSpan(22), 0x0110, 2, 16, ValuesOffset + 16);
+        WriteEntry(exif.AsSpan(34), 0x8825, 4, 1, DirectoriesOffset);
+        "Pastel Optics\0\0\0"u8.CopyTo(exif.AsSpan((int)ValuesOffset));
+        "Model 452 Mark2\0"u8.CopyTo(exif.AsSpan((int)ValuesOffset + 16));
+        directories.CopyTo(exif, DirectoriesOffset);
+        var profile = new ExifProfile(exif);
+
+        int count = await Task.Run(() => profile.Values.Count, TestContext.Current.CancellationToken);
+
+        Assert.InRange(count, ushort.MaxValue - 999, 100_000);
+        Assert.Equal("Pastel Optics", profile.GetValue(ExifTag.Make).Value);
+        Assert.Equal("Model 452 Mark2", profile.GetValue(ExifTag.Model).Value);
+    }
+
+    /// <summary>
+    /// A little-endian Exif block whose only directory has <paramref name="sharers"/> BYTE entries pointing at
+    /// each of <paramref name="valueCount"/> values of <paramref name="valueSize"/> bytes, stored after it.
+    /// </summary>
+    private static byte[] SharedValuesExif(int valueSize, int sharers, int valueCount)
+    {
+        int entryCount = sharers * valueCount;
+        int valuesOffset = 8 + 2 + (entryCount * 12) + 4;
+        byte[] exif = new byte[valuesOffset + (valueSize * valueCount)];
+        "II*\0"u8.CopyTo(exif);
+        BinaryPrimitives.WriteUInt32LittleEndian(exif.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(exif.AsSpan(8), (ushort)entryCount);
+        for (int i = 0; i < entryCount; i++)
+        {
+            int value = i / sharers;
+            WriteEntry(exif.AsSpan(10 + (i * 12)), 0xC000, 1, (uint)valueSize, (uint)(valuesOffset + (value * valueSize)));
+            exif[valuesOffset + (value * valueSize)] = (byte)value;
+        }
+
+        return exif;
+    }
+
+    private static void WriteEntry(Span<byte> entry, ushort tag, ushort type, uint count, uint valueOffset)
+    {
+        BinaryPrimitives.WriteUInt16LittleEndian(entry, tag);
+        BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(2), type);
+        BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(4), count);
+        BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(8), valueOffset);
+    }
+
     private static IEnumerable<string> Describe(IEnumerable<IExifValue> values)
         => values.Select(v => $"{v.Tag} {v.DataType} {Format(v.GetValue())}");
 
