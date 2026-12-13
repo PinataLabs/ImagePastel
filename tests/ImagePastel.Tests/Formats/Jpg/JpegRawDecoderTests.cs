@@ -1,0 +1,283 @@
+// Copyright (c) PinataLabs.
+// Licensed under the Apache License, Version 2.0.
+
+using System;
+using System.IO;
+using System.Threading;
+using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
+using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder.ColorConverters;
+using PinataLabs.ImagePastel.PixelFormats;
+using Xunit;
+
+namespace PinataLabs.ImagePastel.Tests.Formats.Jpg;
+
+[Trait("Format", "Jpg")]
+public class JpegRawDecoderTests
+{
+    public static TheoryData<string> GrayFiles { get; } = new()
+    {
+        TestImages.Jpeg.Baseline.Jpeg400,
+        TestImages.Jpeg.Baseline.Floorplan,
+        "Jpg/baseline/grayscale_sampling22.jpg",
+    };
+
+    public static TheoryData<string> RgbFiles { get; } = new()
+    {
+        TestImages.Jpeg.Baseline.Calliphora,
+        TestImages.Jpeg.Baseline.Jpeg420Exif,
+        TestImages.Jpeg.Baseline.Jpeg444,
+        TestImages.Jpeg.Baseline.Jpeg410,
+        TestImages.Jpeg.Baseline.Jpeg411,
+        TestImages.Jpeg.Baseline.Jpeg422,
+        TestImages.Jpeg.Baseline.Hiyamugi,
+        TestImages.Jpeg.Baseline.Lake,
+        TestImages.Jpeg.Baseline.JpegRgb,
+        TestImages.Jpeg.Progressive.Fb,
+        TestImages.Jpeg.Progressive.Festzug,
+        TestImages.Jpeg.Progressive.Progress,
+        "Jpg/progressive/winter420_noninterleaved.jpg",
+        TestImages.Jpeg.Issues.BadRstProgressive518,
+    };
+
+    public static TheoryData<string> CmykFiles { get; } = new()
+    {
+        TestImages.Jpeg.Baseline.Cmyk,
+        TestImages.Jpeg.Baseline.YcckSubsample1222,
+        TestImages.Jpeg.Baseline.Ycck,
+        TestImages.Jpeg.Baseline.MultiScanBaselineCMYK,
+    };
+
+    // File, whether it has an Adobe APP14 segment, its transform byte.
+    public static TheoryData<string, bool, byte> AdobeFiles { get; } = new()
+    {
+        { TestImages.Jpeg.Baseline.Calliphora, false, 0 },
+        { TestImages.Jpeg.Baseline.Jpeg400, false, 0 },
+        { TestImages.Jpeg.Baseline.Lake, true, 1 },
+        { TestImages.Jpeg.Baseline.JpegRgb, true, 0 },
+        { TestImages.Jpeg.Baseline.Cmyk, true, 0 },
+        { TestImages.Jpeg.Baseline.YcckSubsample1222, true, 0 },
+        { TestImages.Jpeg.Baseline.Ycck, true, 2 },
+        { TestImages.Jpeg.Baseline.MultiScanBaselineCMYK, true, 2 },
+    };
+
+    [Theory]
+    [MemberData(nameof(GrayFiles))]
+    public void Decode_Grayscale_MatchesNormalDecode(string file)
+    {
+        byte[] bytes = TestFile.Create(file).Bytes;
+
+        JpegRawImage raw = JpegRawDecoder.Decode(bytes, null, TestContext.Current.CancellationToken);
+        using Image<Rgb24> normal = Image.Load<Rgb24>(bytes);
+
+        Assert.Equal(1, raw.ComponentCount);
+        AssertSizeMatches(raw, normal);
+        ReadOnlySpan<byte> samples = raw.Samples.Span;
+        for (int y = 0; y < normal.Height; y++)
+        {
+            Span<Rgb24> row = normal.Frames.RootFrame.PixelBuffer.DangerousGetRowSpan(y);
+            for (int x = 0; x < normal.Width; x++)
+            {
+                Assert.Equal(row[x].R, samples[(y * raw.Width) + x]);
+                Assert.Equal(row[x].G, row[x].R);
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(RgbFiles))]
+    public void Decode_ThreeComponents_MatchesNormalDecode(string file)
+    {
+        byte[] bytes = TestFile.Create(file).Bytes;
+
+        JpegRawImage raw = JpegRawDecoder.Decode(bytes, null, TestContext.Current.CancellationToken);
+        using Image<Rgb24> normal = Image.Load<Rgb24>(bytes);
+
+        Assert.Equal(3, raw.ComponentCount);
+        AssertSizeMatches(raw, normal);
+        for (int y = 0; y < normal.Height; y++)
+        {
+            Span<Rgb24> row = normal.Frames.RootFrame.PixelBuffer.DangerousGetRowSpan(y);
+            ReadOnlySpan<byte> samples = raw.Samples.Span.Slice(y * raw.Width * 3, raw.Width * 3);
+            for (int x = 0; x < normal.Width; x++)
+            {
+                Assert.Equal(row[x], new Rgb24(samples[x * 3], samples[(x * 3) + 1], samples[(x * 3) + 2]));
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(CmykFiles))]
+    public void Decode_FourComponents_ConvertsToTheNormalDecodesRgb(string file)
+    {
+        byte[] bytes = TestFile.Create(file).Bytes;
+
+        JpegRawImage raw = JpegRawDecoder.Decode(bytes, null, TestContext.Current.CancellationToken);
+        using Image<Rgb24> normal = Image.Load<Rgb24>(bytes);
+
+        Assert.Equal(4, raw.ComponentCount);
+        AssertSizeMatches(raw, normal);
+
+        // The library's own CMYK to RGB rule, applied to the stored samples. The planes are padded to a whole
+        // vector, as the decoder's row buffers are.
+        JpegColorConverterBase converter = JpegColorConverterBase.GetConverter(JpegColorSpace.Cmyk, 8);
+        int width = raw.Width;
+        int padded = (width + 7) / 8 * 8;
+        float[][] planes = { new float[padded], new float[padded], new float[padded], new float[padded] };
+        byte[][] rgb = { new byte[padded], new byte[padded], new byte[padded] };
+        bool ycck = file is TestImages.Jpeg.Baseline.Ycck or TestImages.Jpeg.Baseline.MultiScanBaselineCMYK;
+        int clampedPixels = 0;
+        for (int y = 0; y < normal.Height; y++)
+        {
+            ReadOnlySpan<byte> samples = raw.Samples.Span.Slice(y * width * 4, width * 4);
+            for (int x = 0; x < width; x++)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    planes[k][x] = samples[(x * 4) + k];
+                }
+            }
+
+            var values = new JpegColorConverterBase.ComponentValues(4, planes[0], planes[1], planes[2], planes[3]);
+            converter.ConvertToRgbInplace(values);
+            for (int k = 0; k < 3; k++)
+            {
+                SimdUtils.NormalizedFloatToByteSaturate(planes[k], rgb[k]);
+            }
+
+            Span<Rgb24> row = normal.Frames.RootFrame.PixelBuffer.DangerousGetRowSpan(y);
+            for (int x = 0; x < width; x++)
+            {
+                var fromRaw = new Rgb24(rgb[0][x], rgb[1][x], rgb[2][x]);
+                if (row[x] == fromRaw)
+                {
+                    continue;
+                }
+
+                // The normal decoder's YCCK conversion does not clamp the inverted R, G or B to a byte before it
+                // weights them by K, so a sample outside the gamut can differ from the stored, clamped ink by
+                // several levels (9 at most in ycck.jpg, in 471 of 262144 pixels). Every other pixel has to match exactly.
+                bool atTheClamp = samples[x * 4] is 0 or 255 || samples[(x * 4) + 1] is 0 or 255 || samples[(x * 4) + 2] is 0 or 255;
+                Assert.True(
+                    ycck && atTheClamp && Math.Abs(row[x].R - fromRaw.R) <= 10 && Math.Abs(row[x].G - fromRaw.G) <= 10 && Math.Abs(row[x].B - fromRaw.B) <= 10,
+                    $"{file} ({x},{y}): normal {row[x]}, from raw {fromRaw}");
+                clampedPixels++;
+            }
+        }
+
+        Assert.True(ycck || clampedPixels == 0);
+    }
+
+    [Theory]
+    [MemberData(nameof(AdobeFiles))]
+    public void Decode_ReportsTheAdobeMarker(string file, bool hasAdobe, byte transform)
+    {
+        JpegRawImage raw = JpegRawDecoder.Decode(TestFile.Create(file).Bytes, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(hasAdobe, raw.HasAdobeMarker);
+        Assert.Equal(transform, raw.AdobeTransform);
+    }
+
+    [Fact]
+    public void Decode_Cmyk_ReturnsTheStoredSamples()
+    {
+        // cmyk.jpg is Adobe CMYK, transform 0: the samples are the file's own, which are inverted, so 255 is no ink.
+        JpegRawImage raw = JpegRawDecoder.Decode(TestFile.Create(TestImages.Jpeg.Baseline.Cmyk).Bytes, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(4, raw.ComponentCount);
+        Assert.True(raw.HasAdobeMarker);
+        Assert.Equal(0, raw.AdobeTransform);
+        Assert.Equal(414 * 900 * 4, raw.Samples.Length);
+    }
+
+    [Fact]
+    public void Decode_Stream_MatchesSpan()
+    {
+        byte[] bytes = TestFile.Create(TestImages.Jpeg.Baseline.Ycck).Bytes;
+
+        JpegRawImage fromSpan = JpegRawDecoder.Decode(bytes, null, TestContext.Current.CancellationToken);
+        using var stream = new MemoryStream(bytes);
+        JpegRawImage fromStream = JpegRawDecoder.Decode(stream, null, TestContext.Current.CancellationToken);
+
+        Assert.True(fromSpan.Samples.Span.SequenceEqual(fromStream.Samples.Span));
+        Assert.Equal(fromSpan.AdobeTransform, fromStream.AdobeTransform);
+    }
+
+    [Fact]
+    public void Decode_TwelveBit_ThrowsNotSupported()
+        => Assert.Throws<NotSupportedException>(() => JpegRawDecoder.Decode(TestFile.Create(TestImages.Jpeg.Baseline.Testorig12bit).Bytes, null, TestContext.Current.CancellationToken));
+
+    [Theory]
+    [InlineData("Jpg/baseline/lossless.jpg")]
+    [InlineData("Jpg/baseline/arithmetic_coding.jpg")]
+    [InlineData("Jpg/progressive/arithmetic_progressive.jpg")]
+    public void Decode_LosslessAndArithmetic_ThrowNotSupported(string file)
+        => Assert.Throws<NotSupportedException>(() => JpegRawDecoder.Decode(TestFile.Create(file).Bytes, null, TestContext.Current.CancellationToken));
+
+    [Fact]
+    public void Decode_MoreSamplesThanMaxSamples_ThrowsInvalidMemoryOperation()
+    {
+        byte[] bytes = TestFile.Create(TestImages.Jpeg.Baseline.YcckSubsample1222).Bytes;
+
+        Assert.Throws<PinataLabs.ImagePastel.Memory.InvalidMemoryOperationException>(
+            () => JpegRawDecoder.Decode(bytes, new JpegRawDecoderOptions { MaxSamples = (400 * 290 * 4) - 1 }, TestContext.Current.CancellationToken));
+        Assert.Equal(4, JpegRawDecoder.Decode(bytes, new JpegRawDecoderOptions { MaxSamples = 400 * 290 * 4 }, TestContext.Current.CancellationToken).ComponentCount);
+    }
+
+    [Fact]
+    public void Decode_CancelledToken_ThrowsOperationCanceled()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        byte[] bytes = TestFile.Create(TestImages.Jpeg.Baseline.Calliphora).Bytes;
+
+        Assert.Throws<OperationCanceledException>(() => JpegRawDecoder.Decode(bytes, null, cts.Token));
+    }
+
+    [Fact]
+    public void Decode_NotAJpeg_ThrowsInvalidImageContent()
+        => Assert.Throws<InvalidImageContentException>(() => JpegRawDecoder.Decode(new byte[] { 1, 2, 3, 4, 5, 6 }, null, TestContext.Current.CancellationToken));
+
+    [Theory]
+    [InlineData(TestImages.Jpeg.Baseline.Jpeg420Small)]
+    [InlineData(TestImages.Jpeg.Baseline.YcckSubsample1222)]
+    [InlineData(TestImages.Jpeg.Baseline.JpegRgb)]
+    [InlineData(TestImages.Jpeg.Progressive.Fb)]
+    [InlineData(TestImages.Jpeg.Baseline.Jpeg400)]
+    public void Decode_MutatedFile_OnlyThrowsAllowedExceptions(string file)
+    {
+        byte[] original = TestFile.Create(file).Bytes;
+        var random = new Random(442);
+
+        for (int i = 0; i < 400; i++)
+        {
+            byte[] mutated = (byte[])original.Clone();
+            int edits = 1 + random.Next(4);
+            for (int e = 0; e < edits; e++)
+            {
+                // Bias half of the edits toward the headers, where the frame and tables live.
+                int position = random.Next(2) == 0 ? random.Next(Math.Min(mutated.Length, 700)) : random.Next(mutated.Length);
+                mutated[position] = (byte)random.Next(256);
+            }
+
+            if (i % 5 == 0)
+            {
+                Array.Resize(ref mutated, random.Next(mutated.Length));
+            }
+
+            Exception exception = Record.Exception(() => JpegRawDecoder.Decode(mutated, new JpegRawDecoderOptions { MaxSamples = 1 << 24 }, TestContext.Current.CancellationToken));
+
+            // A mutation can make the frame a valid feature this decoder does not read, such as 12-bit or two components.
+            Assert.True(
+                exception is null or InvalidImageContentException or PinataLabs.ImagePastel.Memory.InvalidMemoryOperationException or NotSupportedException,
+                $"{file} mutation {i}: {exception}");
+        }
+    }
+
+    private static void AssertSizeMatches(JpegRawImage raw, Image<Rgb24> normal)
+    {
+        Assert.Equal(normal.Width, raw.Width);
+        Assert.Equal(normal.Height, raw.Height);
+        Assert.Equal(raw.Width * raw.Height * raw.ComponentCount, raw.Samples.Length);
+    }
+}

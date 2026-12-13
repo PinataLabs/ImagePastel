@@ -97,4 +97,17 @@
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegMetadata.set_Predictor(System.Nullable{System.Int32})</Target>
   </Suppression>
+  <!-- Additions: JpegRawDecoder, #442. -->
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Jpeg.JpegRawDecoder</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Jpeg.JpegRawDecoderOptions</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Jpeg.JpegRawImage</Target>
+  </Suppression>
 </Suppressions>

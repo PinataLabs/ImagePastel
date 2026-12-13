@@ -113,6 +113,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     private AdobeMarker adobe;
 
     /// <summary>
+    /// Whether the last APP14 segment was an Adobe one.
+    /// </summary>
+    private bool hasAdobe;
+
+    /// <summary>
     /// Scan decoder.
     /// </summary>
     private IJpegScanDecoder scanDecoder;
@@ -240,6 +245,34 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             this.Configuration,
             spectralConverter.GetPixelBuffer(cancellationToken),
             this.Metadata);
+    }
+
+    /// <summary>
+    /// Decodes the stream to its interleaved 8-bit component samples, without converting them to pixels.
+    /// </summary>
+    /// <param name="stream">The input stream.</param>
+    /// <param name="maxSamples">The most samples the image may hold.</param>
+    /// <param name="cancellationToken">The token to monitor cancellation.</param>
+    /// <returns>The samples and the Adobe marker's content.</returns>
+    public JpegRawImage DecodeRaw(BufferedReadStream stream, long maxSamples, CancellationToken cancellationToken)
+    {
+        using var spectralConverter = new RawSpectralConverter(this.Configuration, maxSamples);
+        var scanDecoder = new HuffmanScanDecoder(stream, spectralConverter, cancellationToken);
+
+        this.ParseStream(stream, scanDecoder, cancellationToken);
+        if (this.Frame is { Lossless: true })
+        {
+            JpegThrowHelper.ThrowNotSupportedException("JpegRawDecoder does not decode lossless JPEG frames.");
+        }
+
+        byte[] samples = spectralConverter.GetSamples(cancellationToken);
+        return new JpegRawImage(
+            spectralConverter.Width,
+            spectralConverter.Height,
+            spectralConverter.ComponentCount,
+            samples,
+            this.hasAdobe,
+            this.hasAdobe ? this.adobe.ColorTransform : (byte)0);
     }
 
     /// <inheritdoc/>
@@ -1095,7 +1128,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         stream.Read(this.temp, 0, MarkerLength);
         remaining -= MarkerLength;
 
-        AdobeMarker.TryParse(this.temp, out this.adobe);
+        this.hasAdobe = AdobeMarker.TryParse(this.temp, out this.adobe);
 
         if (remaining > 0)
         {
