@@ -202,9 +202,10 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
 
             // The lossless JPEG's precision is the most the file says about the white level: no sample can
             // be higher. The samples tell where the sensor clips.
-            int whiteLevel = RawWhiteLevel.Detect(samples, activeArea, blackLevel, (1 << frame.Precision) - 1, this.Configuration.MemoryAllocator, cancellationToken);
+            int sampleMaximum = (1 << frame.Precision) - 1;
+            int whiteLevel = RawWhiteLevel.Detect(samples, activeArea, blackLevel, sampleMaximum, this.Configuration.MemoryAllocator, cancellationToken);
 
-            return new RawMosaic(samples, activeArea, container.CfaPattern, blackLevel, whiteLevel);
+            return new RawMosaic(samples, activeArea, container.CfaPattern, blackLevel, whiteLevel, sampleMaximum);
         }
         catch
         {

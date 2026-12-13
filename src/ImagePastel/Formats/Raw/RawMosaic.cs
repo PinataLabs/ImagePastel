@@ -19,8 +19,9 @@ internal sealed class RawMosaic : IDisposable
     /// <param name="activeArea">The active area. It lies inside the sensor and is at least 2x2.</param>
     /// <param name="pattern">The CFA pattern, named from the active area's top-left photosite.</param>
     /// <param name="blackLevel">The black level at each place of the CFA block.</param>
-    /// <param name="whiteLevel">The white level.</param>
-    public RawMosaic(Buffer2D<ushort> samples, Rectangle activeArea, CfaPattern pattern, CfaBlackLevel blackLevel, int whiteLevel)
+    /// <param name="whiteLevel">The white level: where the sensor clips. It is at most <paramref name="sampleMaximum"/>.</param>
+    /// <param name="sampleMaximum">The highest count the encoding allows, <c>2^bits - 1</c>. Development scales by it, not by the white level.</param>
+    public RawMosaic(Buffer2D<ushort> samples, Rectangle activeArea, CfaPattern pattern, CfaBlackLevel blackLevel, int whiteLevel, int sampleMaximum)
     {
         Guard.NotNull(samples, nameof(samples));
         Guard.IsTrue(
@@ -34,6 +35,7 @@ internal sealed class RawMosaic : IDisposable
         this.Pattern = pattern;
         this.BlackLevel = blackLevel;
         this.WhiteLevel = whiteLevel;
+        this.SampleMaximum = sampleMaximum;
     }
 
     /// <summary>
@@ -60,6 +62,12 @@ internal sealed class RawMosaic : IDisposable
     /// Gets the white level, in raw counts.
     /// </summary>
     public int WhiteLevel { get; }
+
+    /// <summary>
+    /// Gets the highest count the encoding allows, in raw counts: the bit depth's limit. Development scales by
+    /// the range from black to it, so a clipped frame is as bright as an unclipped one.
+    /// </summary>
+    public int SampleMaximum { get; }
 
     /// <inheritdoc/>
     public void Dispose() => this.Samples.Dispose();
