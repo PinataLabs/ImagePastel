@@ -237,7 +237,8 @@ public class Cr2BrokenFileTests
 
         IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
 
-        Assert.Equal(3456, info.Width);
+        Assert.Equal(20000, info.Width);
+        Assert.Equal(20000, info.Height);
     }
 
     // A broken ExifIFD pointer leaves UCS-2 tags in the first directory with no value, and loses the MakerNote.

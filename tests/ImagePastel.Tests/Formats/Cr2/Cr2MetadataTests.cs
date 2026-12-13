@@ -198,6 +198,82 @@ public class Cr2MetadataTests
         Assert.Equal(original.ColorMatrixSource, clone.ColorMatrixSource);
     }
 
+    [Theory]
+    [MemberData(nameof(CommittedIds))]
+    public async Task Identify_EveryTarget_ReportsTheSizeAndPixelTypeThatDecodeReturns(string id)
+    {
+        Cr2Sample sample = Cr2Corpus.Get(id);
+        byte[] bytes = await File.ReadAllBytesAsync(await Cr2Corpus.GetFileAsync(sample, CancellationToken), CancellationToken);
+
+        foreach (Cr2DecodeTarget target in Enum.GetValues<Cr2DecodeTarget>())
+        {
+            var decoder = new Cr2Decoder { Target = target };
+            IImageInfo info = decoder.Identify(Configuration.Default, new MemoryStream(bytes), CancellationToken);
+
+            if (target == Cr2DecodeTarget.RawMosaic && sample.Variant.Kind != Cr2Kind.Raw)
+            {
+                Assert.Throws<NotSupportedException>(() => decoder.Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken));
+                continue;
+            }
+
+            using Image image = decoder.Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken);
+
+            Assert.Equal(new Size(image.Width, image.Height), new Size(info.Width, info.Height));
+            Assert.Equal(image.PixelType.BitsPerPixel, info.PixelType.BitsPerPixel);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(CommittedIds))]
+    public async Task EveryTarget_ReportsTheLevelsOnlyWhenItReadsTheMosaic(string id)
+    {
+        Cr2Sample sample = Cr2Corpus.Get(id);
+        byte[] bytes = await File.ReadAllBytesAsync(await Cr2Corpus.GetFileAsync(sample, CancellationToken), CancellationToken);
+        Cr2Metadata reference = new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview }.Identify(Configuration.Default, new MemoryStream(bytes), CancellationToken).Metadata.GetCr2Metadata();
+
+        foreach (Cr2DecodeTarget target in Enum.GetValues<Cr2DecodeTarget>())
+        {
+            var decoder = new Cr2Decoder { Target = target };
+            bool readsMosaic = target == Cr2DecodeTarget.RawMosaic;
+            if (readsMosaic && sample.Variant.Kind != Cr2Kind.Raw)
+            {
+                continue;
+            }
+
+            using Image image = decoder.Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken);
+            IImageInfo info = decoder.Identify(Configuration.Default, new MemoryStream(bytes), CancellationToken);
+
+            foreach (Cr2Metadata metadata in new[] { info.Metadata.GetCr2Metadata(), image.Metadata.GetCr2Metadata() })
+            {
+                Assert.Equal(reference.RawKind, metadata.RawKind);
+                Assert.Equal(reference.SensorSize, metadata.SensorSize);
+                Assert.Equal(reference.ActiveArea, metadata.ActiveArea);
+                Assert.Equal(reference.CfaPattern, metadata.CfaPattern);
+                Assert.Equal(reference.BitsPerSample, metadata.BitsPerSample);
+                Assert.Equal(reference.AsShotWhiteBalance, metadata.AsShotWhiteBalance);
+                Assert.Equal(reference.WhiteBalanceSource, metadata.WhiteBalanceSource);
+                Assert.NotEqual(default, metadata.SensorSize);
+                Assert.NotEqual(default, metadata.ActiveArea);
+                Assert.NotEqual(0, metadata.BitsPerSample);
+            }
+
+            // Identify never reads the mosaic, so it leaves the levels unmeasured whatever the target.
+            Assert.Null(info.Metadata.GetCr2Metadata().BlackLevels);
+            Assert.Null(info.Metadata.GetCr2Metadata().WhiteLevel);
+            Assert.Equal(readsMosaic, image.Metadata.GetCr2Metadata().BlackLevels.HasValue);
+            Assert.Equal(readsMosaic, image.Metadata.GetCr2Metadata().WhiteLevel.HasValue);
+        }
+    }
+
+    [Fact]
+    public void Cr2Metadata_DeepClone_KeepsUnmeasuredLevelsNull()
+    {
+        var clone = (Cr2Metadata)new Cr2Metadata().DeepClone();
+
+        Assert.Null(clone.BlackLevels);
+        Assert.Null(clone.WhiteLevel);
+    }
+
     [Fact]
     public void EmbeddedPreview_Identify_ReportsThePreviewSize()
     {
@@ -238,7 +314,8 @@ public class Cr2MetadataTests
             Rectangle.FromLTRB(Int(exif, "Canon:SensorLeftBorder"), Int(exif, "Canon:SensorTopBorder"), Int(exif, "Canon:SensorRightBorder") + 1, Int(exif, "Canon:SensorBottomBorder") + 1),
             metadata.ActiveArea);
         Assert.Equal(sample.Header.Bits, metadata.BitsPerSample);
-        Assert.Equal((1 << sample.Header.Bits) - 1, metadata.WhiteLevel);
+        Assert.Null(metadata.BlackLevels);
+        Assert.Null(metadata.WhiteLevel);
 
         // The levels are red, green, green and blue; Canon's multipliers are relative to the greens.
         int[] levels = exif.GetProperty("Canon:WB_RGGBLevelsAsShot").GetString().Split(' ').Select(int.Parse).ToArray();
@@ -269,7 +346,7 @@ public class Cr2MetadataTests
         using FileStream stream = File.OpenRead(path);
         using Image<L16> image = new Cr2Decoder().Decode<L16>(Configuration.Default, stream, CancellationToken);
 
-        Vector4 measured = image.Metadata.GetCr2Metadata().BlackLevels;
+        Vector4 measured = image.Metadata.GetCr2Metadata().BlackLevels.Value;
 
         // The 20D and 350D name no black level, so the committed JSON has nothing to compare for them.
         string expected = exif.TryGetProperty("Canon:AverageBlackLevel", out JsonElement average) ? average.GetString()

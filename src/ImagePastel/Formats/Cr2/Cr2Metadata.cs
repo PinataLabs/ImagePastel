@@ -7,8 +7,9 @@ using PinataLabs.ImagePastel.Formats.Raw;
 namespace PinataLabs.ImagePastel.Formats.Cr2;
 
 /// <summary>
-/// What a CR2 file says about its raw image. The decoder always fills it, whether or not it ignores the
-/// Exif and XMP profiles.
+/// What a CR2 file says about its raw image. The decoder fills it whether or not it ignores the Exif and
+/// XMP profiles. Only <see cref="BlackLevels"/> and <see cref="WhiteLevel"/> can be null: they need the raw
+/// mosaic, which <c>Identify</c> and the embedded preview target do not read.
 /// </summary>
 internal sealed class Cr2Metadata : IDeepCloneable
 {
@@ -56,19 +57,19 @@ internal sealed class Cr2Metadata : IDeepCloneable
     /// <summary>
     /// Gets or sets the black level at each place of the 2x2 CFA block, in raw counts: X is the top left,
     /// Y the top right, Z the bottom left and W the bottom right. The decoder measures it on the masked
-    /// photosites of the raw mosaic, so it is zero when the decoder did not read the mosaic: after
+    /// photosites of the raw mosaic, so it is null when the decoder did not read the mosaic: after
     /// <c>Identify</c>, and with the embedded preview target.
     /// </summary>
-    public Vector4 BlackLevels { get; set; }
+    public Vector4? BlackLevels { get; set; }
 
     /// <summary>
-    /// Gets or sets the white level, in raw counts. The file names none. When the decoder reads the raw
-    /// mosaic it measures the level at which the sensor clips from the active area's samples, and falls
-    /// back to the largest value the lossless JPEG's precision allows when no CFA place shows clipping.
-    /// Without a mosaic decode, after <c>Identify</c> and with the embedded preview target, it is that
-    /// largest value.
+    /// Gets or sets the white level, in raw counts. The file names none, so the decoder measures the level
+    /// at which the sensor clips from the active area's samples of the raw mosaic, and falls back to the
+    /// largest value the lossless JPEG's precision allows when no CFA place shows clipping. It is null
+    /// when the decoder did not read the mosaic: after <c>Identify</c>, and with the embedded preview
+    /// target.
     /// </summary>
-    public int WhiteLevel { get; set; }
+    public int? WhiteLevel { get; set; }
 
     /// <summary>
     /// Gets or sets the bits per sample of the raw image.
