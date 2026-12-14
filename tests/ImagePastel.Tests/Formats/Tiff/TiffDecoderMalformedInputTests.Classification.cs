@@ -24,7 +24,7 @@ public partial class TiffDecoderMalformedInputTests
     public enum Corruption
     {
         ExtraSampleValueUndefined,
-        ExtraSamplesMoreThanSamplesAllow,
+        ExtraSamplesFewerThanExtraComponents,
         SamplesPerPixelZero,
         GrayWithFourSamples,
         BitsPerSampleCountNotSamplesPerPixel,
@@ -35,6 +35,7 @@ public partial class TiffDecoderMalformedInputTests
         FillOrderUndefined,
         SampleFormatUndefined,
         BitsPerSamplePastEndOfFile,
+        SampleFormatPastEndOfFileOn32BitSamples,
     }
 
     public enum Unsupported
@@ -48,7 +49,7 @@ public partial class TiffDecoderMalformedInputTests
 
     [Theory]
     [InlineData(Corruption.ExtraSampleValueUndefined)]
-    [InlineData(Corruption.ExtraSamplesMoreThanSamplesAllow)]
+    [InlineData(Corruption.ExtraSamplesFewerThanExtraComponents)]
     [InlineData(Corruption.SamplesPerPixelZero)]
     [InlineData(Corruption.GrayWithFourSamples)]
     [InlineData(Corruption.BitsPerSampleCountNotSamplesPerPixel)]
@@ -59,6 +60,7 @@ public partial class TiffDecoderMalformedInputTests
     [InlineData(Corruption.FillOrderUndefined)]
     [InlineData(Corruption.SampleFormatUndefined)]
     [InlineData(Corruption.BitsPerSamplePastEndOfFile)]
+    [InlineData(Corruption.SampleFormatPastEndOfFileOn32BitSamples)]
     public void Decode_InconsistentLayout_ThrowsInvalidImageContentException(Corruption corruption)
     {
         byte[] tiff = BuildCorrupt(corruption);
@@ -124,13 +126,7 @@ public partial class TiffDecoderMalformedInputTests
     [Fact]
     public void Decode_ArithmeticCodedJpegStrip_ThrowsNotSupportedException()
     {
-        using MemoryStream jpeg = new();
-        using (Image<L8> source = new(8, 8))
-        {
-            source.SaveAsJpeg(jpeg);
-        }
-
-        byte[] strip = jpeg.ToArray();
+        byte[] strip = GrayJpeg();
         int sof = strip.AsSpan().IndexOf(new byte[] { 0xFF, 0xC0 });
         strip[sof + 1] = 0xC9;
         TiffPage page = TiffPage.Create(8, 8, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { strip });
@@ -182,12 +178,77 @@ public partial class TiffDecoderMalformedInputTests
         Assert.All(pixels.Skip(16), p => Assert.Equal(0, p));
     }
 
+    // The JPEG decoder reports a component count it does not handle as unsupported. In a TIFF strip the count
+    // must match the samples per pixel, so a strip that disagrees is corrupt.
+    [Fact]
+    public void Decode_JpegStripComponentCountNotSamplesPerPixel_ThrowsInvalidImageContentException()
+    {
+        byte[] strip = GrayJpeg();
+        int sof = strip.AsSpan().IndexOf(new byte[] { 0xFF, 0xC0 });
+        strip[sof + 9] = 126;
+        TiffPage page = TiffPage.Create(8, 8, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { strip });
+        page.Compression = TiffCompression.Jpeg;
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)).Dispose());
+    }
+
+    // A file cut short at its last entry value. YCbCrCoefficients and SampleFormat have a default that the
+    // decoder uses, and here it is the value the file held.
+    [Theory]
+    [InlineData(TestImages.Tiff.FlowerYCbCr888Contiguous, 24)]
+    [InlineData(TestImages.Tiff.FlowerRgb242424ContiguousLittleEndian, 6)]
+    public void Decode_EntryValueCutByEndOfFile_DecodesAsTheCompleteFile(string path, int cut)
+    {
+        byte[] complete = TestFile.Create(path).Bytes;
+
+        using Image<Rgba64> expected = Decode<Rgba64>(complete);
+        using Image<Rgba64> actual = Decode<Rgba64>(complete.AsSpan(0, complete.Length - cut).ToArray());
+
+        Assert.Equal(Pixels(expected), Pixels(actual));
+    }
+
+    [Fact]
+    public void Decode_UnusedColorMapPastEndOfFile_DecodesAsWithoutIt()
+    {
+        TiffPage page = TiffPage.Create(1, 1, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.Rgb, false, null, new[] { new byte[] { 10, 20, 30 } });
+        page.ExtraEntries.Add((ExifTagValue.ColorMap, ExifDataType.Short, new uint[768]));
+        byte[] tiff = BuildTiff(page);
+        MoveValuePastEndOfFile(tiff, ExifTagValue.ColorMap);
+
+        using Image<Rgb24> image = Decode<Rgb24>(tiff);
+
+        Assert.Equal(new Rgb24(10, 20, 30), image[0, 0]);
+    }
+
+    // The ExtraSamples entry names more extra samples than the file has. The surplus describes nothing.
+    [Fact]
+    public void Decode_GrayWithExtraSamplesButNoExtraSample_DecodesTheGraySamples()
+    {
+        TiffPage page = WithExtraSamples(TiffPage.Create(2, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[] { 10, 200 } }), 2);
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        Assert.Equal(new byte[] { 10, 200 }, Pixels(image).Select(p => p.PackedValue).ToArray());
+    }
+
+    // One BitsPerSample value applies to every sample.
+    [Fact]
+    public void Decode_RgbWithOneBitsPerSampleValue_DecodesEachSampleWithIt()
+    {
+        TiffPage page = WithEntry(TiffPage.Create(1, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.Rgb, false, null, new[] { new byte[] { 10, 20, 30 } }), ExifTagValue.SamplesPerPixel, ExifDataType.Short, 3);
+
+        using Image<Rgb24> image = Decode<Rgb24>(BuildTiff(page));
+
+        Assert.Equal(new Rgb24(10, 20, 30), image[0, 0]);
+    }
+
     private static byte[] BuildCorrupt(Corruption corruption)
     {
         TiffPage page = corruption switch
         {
             Corruption.ExtraSampleValueUndefined => Rgba(new uint[] { 65535 }),
-            Corruption.ExtraSamplesMoreThanSamplesAllow => Rgba(new uint[] { 2, 2 }),
+            Corruption.ExtraSamplesFewerThanExtraComponents => WithExtraSamples(TiffPage.Create(1, 1, new ushort[] { 8, 8, 8, 8, 8 }, TiffPhotometricInterpretation.Rgb, false, null, new[] { new byte[5] }), 2),
+            Corruption.SampleFormatPastEndOfFileOn32BitSamples => FloatRgb(),
             Corruption.SamplesPerPixelZero => WithEntry(Gray(TiffCompression.None), ExifTagValue.SamplesPerPixel, ExifDataType.Short, 0),
             Corruption.GrayWithFourSamples => TiffPage.Create(1, 1, new ushort[] { 8, 8, 8, 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[4] }),
             Corruption.BitsPerSampleCountNotSamplesPerPixel => WithEntry(TiffPage.Create(1, 1, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.Rgb, false, null, new[] { new byte[3] }), ExifTagValue.SamplesPerPixel, ExifDataType.Short, 4),
@@ -205,10 +266,38 @@ public partial class TiffDecoderMalformedInputTests
         {
             // Three SHORTs do not fit in the entry, so it holds an offset. Without the entry the decoder would
             // read 1 bit per sample.
-            BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(FindEntry(tiff, ExifTagValue.BitsPerSample) + 8), (uint)tiff.Length);
+            MoveValuePastEndOfFile(tiff, ExifTagValue.BitsPerSample);
+        }
+        else if (corruption == Corruption.SampleFormatPastEndOfFileOn32BitSamples)
+        {
+            // Without the entry the decoder would read the float samples as unsigned integers.
+            MoveValuePastEndOfFile(tiff, ExifTagValue.SampleFormat);
         }
 
         return tiff;
+    }
+
+    private static void MoveValuePastEndOfFile(byte[] tiff, ExifTagValue tag)
+        => BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(FindEntry(tiff, tag) + 8), (uint)tiff.Length);
+
+    private static byte[] GrayJpeg()
+    {
+        using MemoryStream jpeg = new();
+        using (Image<L8> source = new(8, 8))
+        {
+            source.SaveAsJpeg(jpeg);
+        }
+
+        return jpeg.ToArray();
+    }
+
+    // Three SampleFormat values do not fit in the entry, so it holds an offset.
+    private static TiffPage FloatRgb()
+    {
+        TiffPage page = TiffPage.Create(1, 1, new ushort[] { 32, 32, 32 }, TiffPhotometricInterpretation.Rgb, false, null, new[] { new byte[12] });
+        uint float32 = (uint)TiffSampleFormat.Float;
+        page.ExtraEntries.Add((ExifTagValue.SampleFormat, ExifDataType.Short, new[] { float32, float32, float32 }));
+        return page;
     }
 
     private static TiffPage Gray(TiffCompression compression, ushort bits = 8)
