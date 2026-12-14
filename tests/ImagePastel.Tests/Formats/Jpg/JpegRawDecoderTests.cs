@@ -125,8 +125,6 @@ public class JpegRawDecoderTests
         int padded = (width + 7) / 8 * 8;
         float[][] planes = { new float[padded], new float[padded], new float[padded], new float[padded] };
         byte[][] rgb = { new byte[padded], new byte[padded], new byte[padded] };
-        bool ycck = file is TestImages.Jpeg.Baseline.Ycck or TestImages.Jpeg.Baseline.MultiScanBaselineCMYK;
-        int clampedPixels = 0;
         for (int y = 0; y < normal.Height; y++)
         {
             ReadOnlySpan<byte> samples = raw.Samples.Span.Slice(y * width * 4, width * 4);
@@ -149,23 +147,9 @@ public class JpegRawDecoderTests
             for (int x = 0; x < width; x++)
             {
                 var fromRaw = new Rgb24(rgb[0][x], rgb[1][x], rgb[2][x]);
-                if (row[x] == fromRaw)
-                {
-                    continue;
-                }
-
-                // The normal decoder's YCCK conversion does not clamp the inverted R, G or B to a byte before it
-                // weights them by K, so a sample outside the gamut can differ from the stored, clamped ink by
-                // several levels (9 at most in ycck.jpg, in 471 of 262144 pixels). Every other pixel has to match exactly.
-                bool atTheClamp = samples[x * 4] is 0 or 255 || samples[(x * 4) + 1] is 0 or 255 || samples[(x * 4) + 2] is 0 or 255;
-                Assert.True(
-                    ycck && atTheClamp && Math.Abs(row[x].R - fromRaw.R) <= 10 && Math.Abs(row[x].G - fromRaw.G) <= 10 && Math.Abs(row[x].B - fromRaw.B) <= 10,
-                    $"{file} ({x},{y}): normal {row[x]}, from raw {fromRaw}");
-                clampedPixels++;
+                Assert.True(row[x] == fromRaw, $"{file} ({x},{y}): normal {row[x]}, from raw {fromRaw}");
             }
         }
-
-        Assert.True(ycck || clampedPixels == 0);
     }
 
     [Theory]

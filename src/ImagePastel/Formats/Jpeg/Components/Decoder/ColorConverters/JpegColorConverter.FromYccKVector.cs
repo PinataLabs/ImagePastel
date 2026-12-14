@@ -58,15 +58,26 @@ internal abstract partial class JpegColorConverterBase
                 Vector<float> g = y + (cb * gCbMult) + (cr * gCrMult);
                 Vector<float> b = y + (cb * bCbMult);
 
-                r = (max - r.FastRound()) * scaledK;
-                g = (max - g.FastRound()) * scaledK;
-                b = (max - b.FastRound()) * scaledK;
+                // Each channel is clamped to the sample range before K weights it, as libjpeg does.
+                r = (max - Clamp(r.FastRound(), max)) * scaledK;
+                g = (max - Clamp(g.FastRound(), max)) * scaledK;
+                b = (max - Clamp(b.FastRound(), max)) * scaledK;
 
                 c0 = r;
                 c1 = g;
                 c2 = b;
             }
         }
+
+        // The values are finite. From .NET 9, Vector.Min and Vector.Max add NaN and -0 handling that doubles the
+        // converter's run time, and the native forms skip it.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector<float> Clamp(Vector<float> value, Vector<float> max)
+#if NET9_0_OR_GREATER
+            => Vector.MinNative(Vector.MaxNative(value, Vector<float>.Zero), max);
+#else
+            => Vector.Min(Vector.Max(value, Vector<float>.Zero), max);
+#endif
 
         protected override void ConvertCoreInplace(in ComponentValues values) =>
             FromYccKScalar.ConvertCoreInplace(values, this.MaximumValue, this.HalfValue);
