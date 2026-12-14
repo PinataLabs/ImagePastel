@@ -1539,6 +1539,15 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         bool firstScan = !this.hasScan;
         this.hasScan = true;
 
+        // A sequential frame codes each component in exactly one scan (ITU T.81), and a first scan of every component
+        // decodes the frame into buffers one MCU row high. Skip any later scan unread, as libjpeg does, and keep the
+        // pixels of the first: the main loop steps over the entropy-coded data to the next marker (#451).
+        if (!firstScan && !this.Frame.Progressive && !this.Frame.Lossless && !this.Frame.MultiScan)
+        {
+            stream.Skip(remaining);
+            return;
+        }
+
         // 1 byte: Number of components in scan
         int selectorsCount = stream.ReadByte();
 
@@ -1559,15 +1568,10 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         // selectorsCount*2 bytes: component index + huffman tables indices
         stream.Read(this.temp, 0, selectorsBytes);
 
-        // The first scan of a sequential frame fixes its spectral buffers. A scan of every component decodes the
-        // frame one MCU row at a time into buffers one MCU row high, so the frame can have no later scan (#451).
+        // The first scan fixes the layout of the spectral buffers for the frame.
         if (firstScan)
         {
             this.Frame.MultiScan = this.Frame.ComponentCount != selectorsCount;
-        }
-        else if (!this.Frame.Progressive && !this.Frame.Lossless && !this.Frame.MultiScan)
-        {
-            JpegThrowHelper.ThrowInvalidImageContentException("A sequential JPEG frame has a scan after the scan of every component.");
         }
 
         for (int i = 0; i < selectorsBytes; i += 2)
