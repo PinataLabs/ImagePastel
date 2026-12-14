@@ -117,6 +117,13 @@ internal sealed class JpegComponent : IDisposable, IJpegComponent
         {
             JpegThrowHelper.ThrowBadSampling();
         }
+
+        // A component samples the image at a whole fraction of the largest sampling factor. With 3 and 2, a stride of
+        // the frame would convert more block rows of the component than its buffers hold (#451).
+        if (maxSubFactorH % this.HorizontalSamplingFactor != 0 || maxSubFactorV % this.VerticalSamplingFactor != 0)
+        {
+            JpegThrowHelper.ThrowNotSupportedException("Decoding jpeg files with fractional sampling factors is not supported.");
+        }
     }
 
     public void AllocateSpectral(bool fullScan)

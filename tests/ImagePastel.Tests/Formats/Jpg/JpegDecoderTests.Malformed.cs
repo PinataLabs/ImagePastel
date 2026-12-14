@@ -210,6 +210,132 @@ public partial class JpegDecoderTests
         });
     }
 
+    public enum LaterScan
+    {
+        Duplicate,
+        DuplicateTwice,
+        Empty,
+        Junk,
+        ShortLuma,
+        FullLuma,
+    }
+
+    public static TheoryData<JpegColorType, LaterScan> LaterScanData { get; } = BuildLaterScanData();
+
+    [Theory]
+    [MemberData(nameof(LaterScanData))]
+    public void Decode_ScanAfterTheScanOfEveryComponent_IsSkipped(JpegColorType colorType, LaterScan laterScan)
+    {
+        // A sequential frame codes each component in exactly one scan. A later scan is skipped, as djpeg does (#451).
+        byte[] original = EncodeTestJpeg(colorType);
+        int sos = FindSegment(original, JpegConstants.Markers.SOS);
+        int scanData = SegmentEnd(original, sos);
+        int eoi = original.Length - 2;
+        Assert.Equal(JpegConstants.Markers.EOI, original[eoi + 1]);
+
+        byte[] firstScan = original.AsSpan(sos, eoi - sos).ToArray();
+        byte[] entropyCodedData = original.AsSpan(scanData, eoi - scanData).ToArray();
+        byte[] lumaHeader = { JpegConstants.Markers.XFF, JpegConstants.Markers.SOS, 0, 8, 1, original[sos + 5], original[sos + 6], 0, 63, 0 };
+
+        // Ns 4 in a segment too short for it, an unknown component id and table selectors above 3.
+        byte[] junk = { JpegConstants.Markers.XFF, JpegConstants.Markers.SOS, 0, 10, 4, 7, 0x99, 1, 0x77, 0, 63, 0, 0x12, 0x34, 0x56, 0x78 };
+
+        byte[] later = laterScan switch
+        {
+            LaterScan.Duplicate => firstScan,
+            LaterScan.DuplicateTwice => Concat(firstScan, firstScan),
+            LaterScan.Empty => original.AsSpan(sos, scanData - sos).ToArray(),
+            LaterScan.Junk => junk,
+            LaterScan.ShortLuma => Concat(lumaHeader, entropyCodedData.AsSpan(0, 4).ToArray()),
+            _ => Concat(lumaHeader, entropyCodedData),
+        };
+
+        byte[] data = Insert(original, eoi, later);
+
+        IImageInfo info = Image.Identify(data);
+        Assert.Equal(new Size(32, 24), new Size(info.Width, info.Height));
+        AssertSamePixels<Rgba32>(original, data);
+        AssertSamePixels<Rgba64>(original, data);
+    }
+
+    [Fact]
+    public void Decode_ProgressiveScansUnderSequentialFrame_DecodesTheFirstScan()
+    {
+        // One bit turns SOF2 into SOF0. The first scan codes every component, so the later scans are skipped and the
+        // image is the one the first scan alone gives (#451).
+        byte[] data = (byte[])TestFile.Create(TestImages.Jpeg.Progressive.Progress).Bytes.Clone();
+        int sof = FindSegment(data, JpegConstants.Markers.SOF2);
+        data[sof + 1] = JpegConstants.Markers.SOF0;
+
+        int firstScanEnd = NextMarker(data, SegmentEnd(data, FindSegment(data, JpegConstants.Markers.SOS)));
+        Assert.NotEqual(-1, firstScanEnd);
+        byte[] firstScanOnly = Insert(data.AsSpan(0, firstScanEnd).ToArray(), firstScanEnd, JpegConstants.Markers.XFF, JpegConstants.Markers.EOI);
+
+        AssertSamePixels<Rgba32>(firstScanOnly, data);
+        AssertSamePixels<Rgba64>(firstScanOnly, data);
+    }
+
+    private static TheoryData<JpegColorType, LaterScan> BuildLaterScanData()
+    {
+        TheoryData<JpegColorType, LaterScan> data = new();
+        foreach (JpegColorType colorType in new[] { JpegColorType.YCbCrRatio420, JpegColorType.YCbCrRatio444, JpegColorType.Luminance })
+        {
+            foreach (LaterScan laterScan in Enum.GetValues<LaterScan>())
+            {
+                data.Add(colorType, laterScan);
+            }
+        }
+
+        return data;
+    }
+
+    private static void AssertSamePixels<TPixel>(byte[] expectedData, byte[] actualData)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        using Image<TPixel> expected = Image.Load<TPixel>(expectedData);
+        using Image<TPixel> actual = Image.Load<TPixel>(actualData);
+        ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    // Returns the offset of the next FF xx marker from the given offset, stepping over stuffed bytes and RSTn.
+    private static int NextMarker(byte[] data, int offset)
+    {
+        for (int i = offset; i + 1 < data.Length; i++)
+        {
+            byte next = data[i + 1];
+            if (data[i] == JpegConstants.Markers.XFF && next != 0 && next != JpegConstants.Markers.XFF
+                && (next < JpegConstants.Markers.RST0 || next > JpegConstants.Markers.RST7))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static byte[] Concat(byte[] first, byte[] second)
+    {
+        byte[] result = new byte[first.Length + second.Length];
+        first.CopyTo(result, 0);
+        second.CopyTo(result, first.Length);
+        return result;
+    }
+
+    [Fact]
+    public void Decode_FractionalSamplingFactors_ThrowsNotSupported()
+    {
+        // Luma samples 2x2 and Cb 1x3: the largest vertical factor, 3, is not a multiple of luma's 2.
+        byte[] data = EncodeTestJpeg(JpegColorType.YCbCrRatio420);
+        int sof = FindSegment(data, JpegConstants.Markers.SOF0);
+        Assert.Equal(0x22, data[sof + 11]);
+        data[sof + 14] = 0x13;
+
+        Assert.Throws<NotSupportedException>(() =>
+        {
+            using Image<Rgba32> image = Image.Load<Rgba32>(data);
+        });
+    }
+
     [Fact]
     public void Decode_ScanEndingInTheFirstStride_LeavesTheLaterRowsBlack()
     {
