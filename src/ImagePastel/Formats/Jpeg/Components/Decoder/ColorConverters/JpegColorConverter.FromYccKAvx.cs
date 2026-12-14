@@ -63,9 +63,10 @@ internal abstract partial class JpegColorConverterBase
                     Avx.Add(Avx.Multiply(cr, gCrMult), Avx.Add(Avx.Multiply(cb, gCbMult), y));
                 Vector256<float> b = Avx.Add(Avx.Multiply(cb, bCbMult), y);
 
-                r = Avx.Subtract(max, Avx.RoundToNearestInteger(r));
-                g = Avx.Subtract(max, Avx.RoundToNearestInteger(g));
-                b = Avx.Subtract(max, Avx.RoundToNearestInteger(b));
+                // Each channel is clamped to the sample range before K weights it, as libjpeg does.
+                r = Avx.Subtract(max, Avx.Min(Avx.Max(Avx.RoundToNearestInteger(r), Vector256<float>.Zero), max));
+                g = Avx.Subtract(max, Avx.Min(Avx.Max(Avx.RoundToNearestInteger(g), Vector256<float>.Zero), max));
+                b = Avx.Subtract(max, Avx.Min(Avx.Max(Avx.RoundToNearestInteger(b), Vector256<float>.Zero), max));
 
                 r = Avx.Multiply(r, scaledK);
                 g = Avx.Multiply(g, scaledK);

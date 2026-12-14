@@ -33,9 +33,14 @@ internal abstract partial class JpegColorConverterBase
                 float cr = c2[i] - halfValue;
                 float scaledK = c3[i] * scale;
 
-                c0[i] = (maxValue - MathF.Round(y + (FromYCbCrScalar.RCrMult * cr), MidpointRounding.ToEven)) * scaledK;
-                c1[i] = (maxValue - MathF.Round(y - (FromYCbCrScalar.GCbMult * cb) - (FromYCbCrScalar.GCrMult * cr), MidpointRounding.ToEven)) * scaledK;
-                c2[i] = (maxValue - MathF.Round(y + (FromYCbCrScalar.BCbMult * cb), MidpointRounding.ToEven)) * scaledK;
+                // Each channel is clamped to the sample range before K weights it, as libjpeg does.
+                float r = MathF.Round(y + (FromYCbCrScalar.RCrMult * cr), MidpointRounding.ToEven);
+                float g = MathF.Round(y - (FromYCbCrScalar.GCbMult * cb) - (FromYCbCrScalar.GCrMult * cr), MidpointRounding.ToEven);
+                float b = MathF.Round(y + (FromYCbCrScalar.BCbMult * cb), MidpointRounding.ToEven);
+
+                c0[i] = (maxValue - Numerics.Clamp(r, 0, maxValue)) * scaledK;
+                c1[i] = (maxValue - Numerics.Clamp(g, 0, maxValue)) * scaledK;
+                c2[i] = (maxValue - Numerics.Clamp(b, 0, maxValue)) * scaledK;
             }
         }
     }

@@ -317,6 +317,37 @@ public class JpegColorConverterTests
         Assert.True(mismatches.Count == 0, string.Join(Environment.NewLine, mismatches));
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(12)]
+    public void YccKConverters_NoChannelExceedsK(int precision)
+    {
+        // Each ink is clamped to the sample range before K weights it, so no channel can be lighter than K allows.
+        JpegColorConverterBase[] converters =
+        {
+            new JpegColorConverterBase.FromYccKScalar(precision),
+            new JpegColorConverterBase.FromYccKVector(precision),
+            new JpegColorConverterBase.FromYccKAvx(precision),
+        };
+
+        float max = (1 << precision) - 1;
+        float[][] planes = CreateIntegerPlanes(4, precision);
+        foreach (JpegColorConverterBase converter in converters.Where(c => c.IsAvailable))
+        {
+            float[][] actual = ConvertCopy(converter, planes);
+            for (int c = 0; c < 3; c++)
+            {
+                for (int i = 0; i < actual[c].Length; i++)
+                {
+                    float limit = planes[3][i] / max;
+                    Assert.True(
+                        actual[c][i] >= 0F && actual[c][i] <= limit * (1 + 1e-6F),
+                        $"{converter.GetType().Name} channel {c} at ({planes[0][i]}, {planes[1][i]}, {planes[2][i]}, K={planes[3][i]}): {actual[c][i]:R} outside [0, {limit:R}]");
+                }
+            }
+        }
+    }
+
     // Integer samples, as the decoder hands them to the converters, so that results land exactly on .5.
     private static float[][] CreateIntegerPlanes(int componentCount, int precision)
     {
@@ -486,11 +517,12 @@ public class JpegColorConverterTests
         float cr = values.Component2[i] - 128F;
         float k = values.Component3[i] / 255F;
 
-        float r = (255F - (float)Math.Round(y + (1.402F * cr), MidpointRounding.ToEven)) * k;
-        float g = (255F - (float)Math.Round(
-            y - (0.344136F * cb) - (0.714136F * cr),
-            MidpointRounding.ToEven)) * k;
-        float b = (255F - (float)Math.Round(y + (1.772F * cb), MidpointRounding.ToEven)) * k;
+        float r = (255F - Math.Clamp((float)Math.Round(y + (1.402F * cr), MidpointRounding.ToEven), 0F, 255F)) * k;
+        float g = (255F - Math.Clamp(
+            (float)Math.Round(y - (0.344136F * cb) - (0.714136F * cr), MidpointRounding.ToEven),
+            0F,
+            255F)) * k;
+        float b = (255F - Math.Clamp((float)Math.Round(y + (1.772F * cb), MidpointRounding.ToEven), 0F, 255F)) * k;
 
         r /= MaxColorChannelValue;
         g /= MaxColorChannelValue;
