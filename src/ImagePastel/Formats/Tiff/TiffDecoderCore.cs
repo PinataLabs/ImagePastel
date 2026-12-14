@@ -590,6 +590,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
                 this.Predictor,
                 this.FaxCompressionOptions,
                 this.JpegTables,
+                1,
                 this.FillOrder,
                 this.byteOrder);
 
@@ -681,6 +682,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
             this.Predictor,
             this.FaxCompressionOptions,
             this.JpegTables,
+            this.BitsPerSample.Channels,
             this.FillOrder,
             this.byteOrder);
 
