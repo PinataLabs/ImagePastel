@@ -6,12 +6,12 @@ using System;
 namespace PinataLabs.ImagePastel.Formats.Jpeg;
 
 /// <summary>
-/// A JPEG image as <see cref="JpegRawDecoder"/> returns it: the stored components at full resolution, and what the
-/// Adobe APP14 marker said.
+/// A JPEG image as <see cref="JpegRawDecoder"/> returns it: the stored components at full resolution, what the
+/// Adobe APP14 marker said, and the colour transform the decoder undid.
 /// </summary>
 public sealed class JpegRawImage
 {
-    internal JpegRawImage(int width, int height, int componentCount, byte[] samples, bool hasAdobeMarker, byte adobeTransform)
+    internal JpegRawImage(int width, int height, int componentCount, byte[] samples, bool hasAdobeMarker, byte adobeTransform, byte colorTransform)
     {
         this.Width = width;
         this.Height = height;
@@ -19,6 +19,7 @@ public sealed class JpegRawImage
         this.Samples = samples;
         this.HasAdobeMarker = hasAdobeMarker;
         this.AdobeTransform = adobeTransform;
+        this.ColorTransform = colorTransform;
     }
 
     /// <summary>Gets the width in samples.</summary>
@@ -40,8 +41,10 @@ public sealed class JpegRawImage
     public ReadOnlyMemory<byte> Samples { get; }
 
     /// <summary>
-    /// Gets a value indicating whether the file has an Adobe APP14 segment. The decoder reads only the last APP14
-    /// segment, and a segment shorter than 12 bytes or without the <c>Adobe</c> identifier counts as absent.
+    /// Gets a value indicating whether the decoder used an Adobe APP14 segment to choose the colour space. The last
+    /// APP14 segment of at least 12 bytes decides: if it starts with the <c>Adobe</c> identifier it is used, and if not,
+    /// there is none. APP14 segments shorter than 12 bytes are skipped, so they leave an earlier segment in effect. A
+    /// segment whose version, flags and transform are all zero is ignored by the decoder and reported as absent.
     /// </summary>
     public bool HasAdobeMarker { get; }
 
@@ -51,4 +54,13 @@ public sealed class JpegRawImage
     /// <see langword="false"/>, and a transform that does not fit the component count is reported as stored.
     /// </summary>
     public byte AdobeTransform { get; }
+
+    /// <summary>
+    /// Gets the colour transform the decoder undid to produce <see cref="Samples"/>, in the codes of
+    /// <see cref="AdobeTransform"/>: 0 for none, the samples are as stored; 1 for YCbCr, converted to RGB; 2 for YCCK,
+    /// converted to CMYK. It can differ from <see cref="AdobeTransform"/>: without an Adobe segment the decoder chooses
+    /// from a JFIF segment and the component ids, and a grey frame is never transformed. The
+    /// <see cref="JpegRawDecoder"/> remarks give the rule.
+    /// </summary>
+    public byte ColorTransform { get; }
 }

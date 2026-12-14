@@ -113,11 +113,6 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     private AdobeMarker adobe;
 
     /// <summary>
-    /// Whether the last APP14 segment was an Adobe one.
-    /// </summary>
-    private bool hasAdobe;
-
-    /// <summary>
     /// Scan decoder.
     /// </summary>
     private IJpegScanDecoder scanDecoder;
@@ -162,6 +157,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
     /// <inheritdoc/>
     public JpegColorSpace ColorSpace { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether an Adobe APP14 segment is in effect. An all-zero one counts as absent.
+    /// </summary>
+    private bool HasAdobe => !this.adobe.Equals(default);
 
     /// <summary>
     /// Gets the components.
@@ -266,13 +266,20 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         }
 
         byte[] samples = spectralConverter.GetSamples(cancellationToken);
+        byte colorTransform = this.ColorSpace switch
+        {
+            JpegColorSpace.YCbCr => JpegConstants.Adobe.ColorTransformYCbCr,
+            JpegColorSpace.Ycck => JpegConstants.Adobe.ColorTransformYcck,
+            _ => JpegConstants.Adobe.ColorTransformUnknown,
+        };
         return new JpegRawImage(
             spectralConverter.Width,
             spectralConverter.Height,
             spectralConverter.ComponentCount,
             samples,
-            this.hasAdobe,
-            this.hasAdobe ? this.adobe.ColorTransform : (byte)0);
+            this.HasAdobe,
+            this.adobe.ColorTransform,
+            colorTransform);
     }
 
     /// <inheritdoc/>
@@ -589,7 +596,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         {
             // We prioritize adobe marker over jfif marker, if somebody really encoded this image with redundant adobe marker,
             // then it's most likely an adobe jfif image.
-            if (!this.adobe.Equals(default))
+            if (this.HasAdobe)
             {
                 if (this.adobe.ColorTransform == JpegConstants.Adobe.ColorTransformYCbCr)
                 {
@@ -632,7 +639,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         if (componentCount == 4)
         {
             // jfif images doesn't not support 4 component images, so we only check adobe.
-            if (!this.adobe.Equals(default))
+            if (this.HasAdobe)
             {
                 if (this.adobe.ColorTransform == JpegConstants.Adobe.ColorTransformYcck)
                 {
@@ -1095,7 +1102,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         stream.Read(this.temp, 0, MarkerLength);
         remaining -= MarkerLength;
 
-        this.hasAdobe = AdobeMarker.TryParse(this.temp, out this.adobe);
+        AdobeMarker.TryParse(this.temp, out this.adobe);
 
         if (remaining > 0)
         {
@@ -1243,7 +1250,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                 return JpegColorSpace.Grayscale;
             case 3:
                 // Adobe TN 5116: transform 1 is YCbCr. JFIF 1.02: a JFIF file is YCbCr.
-                bool yCbCr = this.adobe.Equals(default)
+                bool yCbCr = !this.HasAdobe
                     ? this.hasJFif
                     : this.adobe.ColorTransform == JpegConstants.Adobe.ColorTransformYCbCr;
                 return yCbCr ? JpegColorSpace.YCbCr : JpegColorSpace.RGB;

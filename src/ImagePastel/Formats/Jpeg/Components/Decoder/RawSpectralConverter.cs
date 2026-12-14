@@ -86,6 +86,12 @@ internal sealed class RawSpectralConverter : SpectralConverter, IDisposable
 
         MemoryAllocator allocator = this.configuration.MemoryAllocator;
 
+        // The samples go to the caller in a plain array, which the allocator does not provide, so its limit is checked here.
+        if (total > allocator.MemoryGroupAllocationLimitBytes)
+        {
+            throw new InvalidMemoryOperationException($"Attempted to allocate a buffer of length={total} that exceeded the limit {allocator.MemoryGroupAllocationLimitBytes}.");
+        }
+
         int majorBlockWidth = frame.Components.Max((component) => component.SizeInBlocks.Width);
         int majorVerticalSamplingFactor = frame.Components.Max((component) => component.SamplingFactors.Height);
 
