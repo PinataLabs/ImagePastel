@@ -211,6 +211,46 @@ public partial class JpegDecoderTests
     }
 
     [Fact]
+    public void Decode_ProgressiveScansUnderSequentialFrame_ThrowsInvalidImageContent()
+    {
+        // One bit turns SOF2 into SOF0. The first scan codes every component, so the frame decodes in MCU-row
+        // strides; the later single-component scans have no rows to decode into (#451).
+        byte[] data = (byte[])TestFile.Create(TestImages.Jpeg.Progressive.Progress).Bytes.Clone();
+        int sof = FindSegment(data, JpegConstants.Markers.SOF2);
+        data[sof + 1] = JpegConstants.Markers.SOF0;
+
+        Assert.Throws<InvalidImageContentException>(() =>
+        {
+            using Image<Rgba64> image = Image.Load<Rgba64>(data);
+        });
+    }
+
+    [Fact]
+    public void Decode_SequentialComponentInASecondScan_ThrowsInvalidImageContent()
+    {
+        // A sequential frame codes each component in exactly one scan. Repeat the luma component in a second scan,
+        // reusing the first scan's entropy-coded data.
+        byte[] original = EncodeTestJpeg(JpegColorType.YCbCrRatio420);
+        int sos = FindSegment(original, JpegConstants.Markers.SOS);
+        int scanData = SegmentEnd(original, sos);
+        int eoi = original.Length - 2;
+        Assert.Equal(JpegConstants.Markers.EOI, original[eoi + 1]);
+
+        byte lumaId = original[sos + 5];
+        byte lumaTables = original[sos + 6];
+        byte[] lumaScanHeader = { JpegConstants.Markers.XFF, JpegConstants.Markers.SOS, 0, 8, 1, lumaId, lumaTables, 0, 63, 0 };
+        byte[] secondScan = new byte[lumaScanHeader.Length + (eoi - scanData)];
+        lumaScanHeader.CopyTo(secondScan, 0);
+        Buffer.BlockCopy(original, scanData, secondScan, lumaScanHeader.Length, eoi - scanData);
+        byte[] data = Insert(original, eoi, secondScan);
+
+        Assert.Throws<InvalidImageContentException>(() =>
+        {
+            using Image<Rgba32> image = Image.Load<Rgba32>(data);
+        });
+    }
+
+    [Fact]
     public void Decode_ScanEndingInTheFirstStride_LeavesTheLaterRowsBlack()
     {
         // 4:2:0 converts 16 rows a stride. The scan keeps a few bytes of the first MCU, so rows 16 on are never
