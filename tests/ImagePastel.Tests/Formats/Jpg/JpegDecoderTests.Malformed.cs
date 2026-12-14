@@ -251,6 +251,21 @@ public partial class JpegDecoderTests
     }
 
     [Fact]
+    public void Decode_FractionalSamplingFactors_ThrowsNotSupported()
+    {
+        // Luma samples 2x2 and Cb 1x3: the largest vertical factor, 3, is not a multiple of luma's 2.
+        byte[] data = EncodeTestJpeg(JpegColorType.YCbCrRatio420);
+        int sof = FindSegment(data, JpegConstants.Markers.SOF0);
+        Assert.Equal(0x22, data[sof + 11]);
+        data[sof + 14] = 0x13;
+
+        Assert.Throws<NotSupportedException>(() =>
+        {
+            using Image<Rgba32> image = Image.Load<Rgba32>(data);
+        });
+    }
+
+    [Fact]
     public void Decode_ScanEndingInTheFirstStride_LeavesTheLaterRowsBlack()
     {
         // 4:2:0 converts 16 rows a stride. The scan keeps a few bytes of the first MCU, so rows 16 on are never
