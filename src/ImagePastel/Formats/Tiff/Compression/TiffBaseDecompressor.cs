@@ -48,7 +48,23 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
         int byteCount = (int)Math.Min(stripByteCount, streamLength - stripStart);
 
         stream.Seek((long)stripStart, SeekOrigin.Begin);
-        this.Decompress(stream, byteCount, stripHeight, buffer);
+        if (byteCount == (long)stripByteCount)
+        {
+            this.Decompress(stream, byteCount, stripHeight, buffer);
+        }
+        else
+        {
+            // A strip cut by the end of the file keeps what was decoded before its data ran out, and the rest of
+            // the cleared buffer stays 0. LZW and Deflate stop at the end of their data; PackBits and CCITT find
+            // a code cut in two and throw, so every codec decodes a truncated file the same way.
+            try
+            {
+                this.Decompress(stream, byteCount, stripHeight, buffer);
+            }
+            catch (InvalidImageContentException)
+            {
+            }
+        }
 
         if ((long)stripStart + byteCount < stream.Position)
         {

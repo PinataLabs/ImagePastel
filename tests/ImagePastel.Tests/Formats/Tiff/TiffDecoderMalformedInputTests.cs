@@ -23,7 +23,7 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
 /// </summary>
 [Trait("Format", "Tiff")]
 [ValidateDisposedMemoryAllocations]
-public class TiffDecoderMalformedInputTests
+public partial class TiffDecoderMalformedInputTests
 {
     [Theory]
     [InlineData(false, 4000, null)]

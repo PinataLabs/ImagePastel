@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg;
@@ -22,6 +23,8 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
     private readonly byte[] jpegTables;
 
+    private readonly int samplesPerStrip;
+
     private readonly TiffPhotometricInterpretation photometricInterpretation;
 
     /// <summary>
@@ -32,6 +35,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     /// <param name="width">The image width.</param>
     /// <param name="bitsPerPixel">The bits per pixel.</param>
     /// <param name="jpegTables">The JPEG tables containing the quantization and/or Huffman tables.</param>
+    /// <param name="samplesPerStrip">The number of samples per pixel in a strip, which a JPEG frame holds as components.</param>
     /// <param name="photometricInterpretation">The photometric interpretation.</param>
     public JpegTiffCompression(
         Configuration configuration,
@@ -39,26 +43,79 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         int width,
         int bitsPerPixel,
         byte[] jpegTables,
+        int samplesPerStrip,
         TiffPhotometricInterpretation photometricInterpretation)
         : base(memoryAllocator, width, bitsPerPixel)
     {
         this.configuration = configuration;
         this.jpegTables = jpegTables;
+        this.samplesPerStrip = samplesPerStrip;
         this.photometricInterpretation = photometricInterpretation;
     }
 
     /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
+        // Checked before the JPEG decoder runs, which reports a component count it does not handle as unsupported.
+        if (ReadFrameComponentCount(stream, byteCount) is int components && components != this.samplesPerStrip)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip has {components} components, but the image has {this.samplesPerStrip} samples per pixel.");
+        }
+
         try
         {
             this.DecompressJpeg(stream, buffer);
         }
-        catch (Exception ex) when (ex is NotSupportedException or (ImageFormatException and not InvalidImageContentException))
+        catch (ImageFormatException ex) when (ex is not InvalidImageContentException)
         {
-            // As for the CR2 preview (#392): the strip is data of this file, so a JPEG stream the JPEG decoder
-            // cannot read is invalid content of the TIFF.
+            // The strip is data of this file, so a JPEG stream the JPEG decoder cannot parse is invalid content of
+            // the TIFF. A NotSupportedException, such as for arithmetic coding, names a JPEG feature and passes through.
             throw new InvalidImageContentException("TIFF strip is not a JPEG stream that can be read.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Reads the component count from the frame header of the JPEG stream in a strip, then returns to the start of
+    /// the strip. Returns null when the stream has no frame header before its first scan.
+    /// </summary>
+    private static int? ReadFrameComponentCount(BufferedReadStream stream, int byteCount)
+    {
+        long start = stream.Position;
+        long end = start + byteCount;
+        byte[] header = new byte[8];
+        try
+        {
+            if (stream.Read(header, 0, 2) != 2 || header[0] != 0xFF || header[1] != JpegConstants.Markers.SOI)
+            {
+                return null;
+            }
+
+            // ITU T.81 B.1.1.4: a marker, a 2-byte length that counts itself, then the segment. A fill byte before a
+            // marker is rare, and stops the check.
+            while (stream.Position + 4 <= end && stream.Read(header, 0, 4) == 4 && header[0] == 0xFF)
+            {
+                byte marker = header[1];
+                int length = (header[2] << 8) | header[3];
+                if (marker is 0xFF or JpegConstants.Markers.SOS or JpegConstants.Markers.EOI || length < 2)
+                {
+                    return null;
+                }
+
+                // SOF0 to SOF15, except DHT, JPG and DAC, which share the range.
+                if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
+                {
+                    // Precision, height and width come before the component count.
+                    return stream.Position + 6 <= end && stream.Read(header, 0, 6) == 6 ? header[5] : null;
+                }
+
+                stream.Seek(length - 2, SeekOrigin.Current);
+            }
+
+            return null;
+        }
+        finally
+        {
+            stream.Position = start;
         }
     }
 

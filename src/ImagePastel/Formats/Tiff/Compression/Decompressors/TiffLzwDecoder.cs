@@ -185,7 +185,7 @@ internal sealed class TiffLzwDecoder
 
     private void AddStringToTable(LzwString lzwString)
     {
-        if (this.tableLength > this.table.Length)
+        if (this.tableLength >= this.table.Length)
         {
             TiffThrowHelper.ThrowInvalidImageContentException($"TIFF LZW with more than {MaxBits} bits per code encountered (table overflow)");
         }

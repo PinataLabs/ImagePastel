@@ -26,9 +26,13 @@ public class TiffDecoderDirectoryBudgetTests
     // charges.
     private const long MaxAllocatedBytes = 512L << 20;
 
+    // The allocation bound detects a regression. The timeout only guards against a hang: these tests take
+    // well under a second, and a loaded machine can make them take many times longer.
+    private const int HangTimeout = 30_000;
+
     // A thousand GPS directories that each start 12 bytes after the one before declare about 65 million
     // entries. Before #430 Identify took about 55 s and allocated about 27 GB.
-    [Theory(Timeout = 20_000)]
+    [Theory(Timeout = HangTimeout)]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ThousandOverlappingSubDirectories_ThrowsWithBoundedMemory(bool decode)
@@ -43,7 +47,7 @@ public class TiffDecoderDirectoryBudgetTests
 
     // A thousand directories in the chain that each point at one shared directory of 65,534 entries. Each
     // directory reads the shared one again. Before #430 Identify took about 55 s and allocated about 26 GB.
-    [Theory(Timeout = 20_000)]
+    [Theory(Timeout = HangTimeout)]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ThousandDirectoriesSharingOneSubDirectory_ThrowsWithBoundedMemory(bool decode)
@@ -74,7 +78,7 @@ public class TiffDecoderDirectoryBudgetTests
     // 1,000 directories in the chain that each start one entry after the one before and declare 60,000
     // entries: 60 million entries from a file of about 61,000. Before #430 Identify took about 55 s and
     // allocated about 24 GB.
-    [Theory(Timeout = 20_000)]
+    [Theory(Timeout = HangTimeout)]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

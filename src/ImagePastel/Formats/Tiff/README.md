@@ -32,12 +32,41 @@
 
 `Image.Identify`, `Image.Load` and their async forms throw only these exceptions for a TIFF or BigTIFF file ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)):
 
-- `InvalidImageContentException` when the data is corrupt or inconsistent. Examples are a bad header, a directory that points outside the file, a tag with the wrong type or count, a `BitsPerSample` of 0, an invalid `PlanarConfiguration` or `YCbCrSubsampling`, `Compression` 0, and compressed data that does not decode.
-- `NotSupportedException` when a well-formed file uses a feature that the decoder does not implement. Examples are tiled images, old-style JPEG, an unknown compression code, an unsupported combination of photometric interpretation and bits per sample, the floating-point predictor, and frames of different sizes.
+- `InvalidImageContentException` when the file is corrupt or contradicts itself.
+- `NotSupportedException` when the file is well formed but uses a feature that the decoder does not implement.
 - `InvalidMemoryOperationException` when the image is larger than the allocator allows.
 - `OperationCanceledException` when the cancellation token is cancelled.
 
-A strip that ends past the end of the file is decoded from the bytes that the file holds. Samples that the file does not hold are 0.
+The line between the first two is this: a value that the TIFF specification does not define, or entries that disagree with each other, are corrupt. A value that the specification defines, or lets other specifications extend, but that the decoder does not implement, is unsupported.
+
+Corrupt, so `InvalidImageContentException`:
+
+- A bad header, no image file directory, or a directory chain that loops or points outside the file.
+- A missing `StripOffsets` or `StripByteCounts`, or a missing `ColorMap` for a palette image.
+- An entry whose value lies past the end of the file, where no default can stand for it: `BitsPerSample`, `JPEGTables` of a JPEG file, and `SampleFormat` of 32-bit samples. Other entries lost this way are ignored, and the decoder uses their default.
+- `SamplesPerPixel` of 0, a `BitsPerSample` count other than 1 or `SamplesPerPixel`, or a `BitsPerSample` of 0. A single `BitsPerSample` value applies to every sample.
+- A number of samples that does not fit the `PhotometricInterpretation` and `ExtraSamples`, such as a grey image with four samples and no `ExtraSamples`, or fewer `ExtraSamples` values than samples after the color samples. Values beyond those samples are ignored.
+- A value that TIFF 6.0 does not define: `Compression` 0, `PlanarConfiguration`, `FillOrder`, `Predictor` or `SampleFormat` outside the defined values, an `ExtraSamples` value above 2, a `YCbCrSubsampling` value other than 1, 2 or 4, or `T4Options` and `T6Options` bits that are not defined.
+- The floating-point predictor on integer samples.
+- Strip data that does not decode, such as a bad LZW code, deflate stream, PackBits run, CCITT code or JPEG stream, and a JPEG strip whose component count is not the number of samples per pixel.
+
+An entry with a type that the decoder does not expect for its tag is ignored, as TIFF 6.0 tells readers to do. The decoder then uses the default value of the tag, or reports the tag as missing.
+
+Unsupported, so `NotSupportedException`:
+
+- Tiled images, and frames of different sizes.
+- A compression code other than none, CCITT 1D, Group 3, Group 4, LZW, JPEG, Deflate and PackBits, including old-style JPEG (6).
+- Group 3 2D coding, and Group 4 uncompressed mode when `T6Options` allows it.
+- A `PhotometricInterpretation` other than white-is-zero, black-is-zero, RGB, palette, CMYK and YCbCr, and a separated image with an `InkSet` other than CMYK or other than 4 inks.
+- `SampleFormat` signed integer or undefined, and float CMYK.
+- Bits per sample that the color decoders do not handle, unequal bits per channel, YCbCr other than 8 bits per channel, and CMYK other than 8 or 16 bits.
+- More than one extra sample, an extra sample of unspecified data, and a grey or palette image with an extra sample.
+- The floating-point predictor on floating point samples, variable-sized strips (`StripRowCounts`), `FillOrder` 2 with more than 1 bit per pixel, and JPEG compression of a separated image.
+- A JPEG strip that uses a JPEG feature that the JPEG decoder does not implement, such as arithmetic coding.
+
+A strip that runs past the end of the file keeps what its codec decoded before the data ran out, for every compression, and the rest of the strip is 0. The decoder catches an `InvalidImageContentException` from inside such a strip, so a strip that is also corrupt keeps what decoded before the bad data, and the rest is 0. A codec can drop some bytes that the file holds: a PackBits literal run cut by the end of the file is dropped whole, so up to 128 bytes come out as 0. The result is the same on every run.
+
+The CR2 decoder ([#392](https://github.com/PinataLabs/ImagePastel/issues/392)) has the same allowed exceptions but a narrower `NotSupportedException`: only sRAW and mRAW files throw it, and a JPEG the CR2 file holds that the JPEG decoder cannot read is invalid content. A truncated CR2 strip throws `InvalidImageContentException`; a truncated TIFF strip decodes as 0.
 
 ### Compression Formats
 
