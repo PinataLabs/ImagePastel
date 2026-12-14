@@ -346,6 +346,30 @@ public class JpegRawDecoderTests
         Assert.Equal(bytes.Length, inner.Position);
     }
 
+    // A wide frame whose working buffers pass a 1 MB limit: disposing the half-built converter must not hide the
+    // InvalidMemoryOperationException. Image.Load wraps it, as it does for every decoder.
+    [Theory]
+    [InlineData(40000, 8, true)]
+    [InlineData(40000, 8, false)]
+    [InlineData(61681, 16, true)]
+    public void Decode_WorkingBufferAboveTheAllocationLimit_ThrowsInvalidMemoryOperation(int width, int height, bool grey)
+    {
+        using var encoded = new MemoryStream();
+        using (var image = new Image<Rgb24>(width, height))
+        {
+            image.SaveAsJpeg(encoded, new JpegEncoder { ColorType = grey ? JpegColorType.Luminance : JpegColorType.YCbCrRatio444 });
+        }
+
+        byte[] bytes = encoded.ToArray();
+        Configuration configuration = Configuration.Default.Clone();
+        configuration.MemoryAllocator = PinataLabs.ImagePastel.Memory.MemoryAllocator.Create(new PinataLabs.ImagePastel.Memory.MemoryAllocatorOptions { AllocationLimitMegabytes = 1 });
+
+        Assert.Throws<PinataLabs.ImagePastel.Memory.InvalidMemoryOperationException>(
+            () => JpegRawDecoder.Decode(bytes, new JpegRawDecoderOptions { Configuration = configuration }, TestContext.Current.CancellationToken));
+        InvalidImageContentException wrapped = Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(configuration, bytes));
+        Assert.IsType<PinataLabs.ImagePastel.Memory.InvalidMemoryOperationException>(wrapped.InnerException);
+    }
+
     [Fact]
     public void Decode_SeekableStream_ReadsFromItsPositionAndStopsAfterTheEndOfImageMarker()
     {

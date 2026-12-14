@@ -206,9 +206,10 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
     {
         if (this.componentProcessors != null)
         {
+            // A slot is null when an allocation failed while the processors were being created.
             foreach (JpegComponentPostProcessor cpp in this.componentProcessors)
             {
-                cpp.Dispose();
+                cpp?.Dispose();
             }
         }
 
