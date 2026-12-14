@@ -1536,6 +1536,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             JpegThrowHelper.ThrowInvalidImageContentException("No readable SOFn (Start Of Frame) marker found.");
         }
 
+        bool firstScan = !this.hasScan;
         this.hasScan = true;
 
         // 1 byte: Number of components in scan
@@ -1558,7 +1559,17 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         // selectorsCount*2 bytes: component index + huffman tables indices
         stream.Read(this.temp, 0, selectorsBytes);
 
-        this.Frame.MultiScan = this.Frame.ComponentCount != selectorsCount;
+        // The first scan of a sequential frame fixes its spectral buffers. A scan of every component decodes the
+        // frame one MCU row at a time into buffers one MCU row high, so the frame can have no later scan (#451).
+        if (firstScan)
+        {
+            this.Frame.MultiScan = this.Frame.ComponentCount != selectorsCount;
+        }
+        else if (!this.Frame.Progressive && !this.Frame.Lossless && !this.Frame.MultiScan)
+        {
+            JpegThrowHelper.ThrowInvalidImageContentException("A sequential JPEG frame has a scan after the scan of every component.");
+        }
+
         for (int i = 0; i < selectorsBytes; i += 2)
         {
             // 1 byte: Component id
