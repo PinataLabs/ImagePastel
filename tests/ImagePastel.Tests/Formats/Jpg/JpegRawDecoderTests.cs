@@ -274,6 +274,133 @@ public class JpegRawDecoderTests
         }
     }
 
+    // Calliphora's baseline working buffers fit in 1 MB and only its 2.9 MB of samples do not. Festzug is progressive,
+    // so its coefficient buffers pass the limit first. Both must throw the same exception.
+    [Theory]
+    [InlineData(TestImages.Jpeg.Baseline.Calliphora)]
+    [InlineData(TestImages.Jpeg.Progressive.Festzug)]
+    public void Decode_SamplesAboveTheAllocationLimit_ThrowInvalidMemoryOperation(string file)
+    {
+        Configuration configuration = Configuration.Default.Clone();
+        configuration.MemoryAllocator = PinataLabs.ImagePastel.Memory.MemoryAllocator.Create(new PinataLabs.ImagePastel.Memory.MemoryAllocatorOptions { AllocationLimitMegabytes = 1 });
+        var options = new JpegRawDecoderOptions { Configuration = configuration };
+
+        Assert.Throws<PinataLabs.ImagePastel.Memory.InvalidMemoryOperationException>(() => JpegRawDecoder.Decode(TestFile.Create(file).Bytes, options, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(TestImages.Jpeg.Baseline.Calliphora, 1)]
+    [InlineData(TestImages.Jpeg.Baseline.Jpeg400, 0)]
+    [InlineData(TestImages.Jpeg.Baseline.Lake, 1)]
+    [InlineData(TestImages.Jpeg.Baseline.JpegRgb, 0)]
+    [InlineData(TestImages.Jpeg.Baseline.Cmyk, 0)]
+    [InlineData(TestImages.Jpeg.Baseline.Ycck, 2)]
+    public void Decode_ReportsTheAppliedColorTransform(string file, byte colorTransform)
+        => Assert.Equal(colorTransform, JpegRawDecoder.Decode(TestFile.Create(file).Bytes, null, TestContext.Current.CancellationToken).ColorTransform);
+
+    [Fact]
+    public void Decode_AllZeroAdobeSegment_IsReportedAbsentAndConverted()
+    {
+        byte[] jfif = TestFile.Create(TestImages.Jpeg.Baseline.Calliphora).Bytes;
+        JpegRawImage plain = JpegRawDecoder.Decode(jfif, null, TestContext.Current.CancellationToken);
+
+        JpegRawImage allZero = JpegRawDecoder.Decode(WithApp14(jfif, AdobeSegment(version: 0, transform: 0)), null, TestContext.Current.CancellationToken);
+        JpegRawImage transformZero = JpegRawDecoder.Decode(WithApp14(jfif, AdobeSegment(version: 100, transform: 0)), null, TestContext.Current.CancellationToken);
+
+        Assert.False(allZero.HasAdobeMarker);
+        Assert.Equal(1, allZero.ColorTransform);
+        Assert.True(allZero.Samples.Span.SequenceEqual(plain.Samples.Span));
+
+        Assert.True(transformZero.HasAdobeMarker);
+        Assert.Equal(0, transformZero.AdobeTransform);
+        Assert.Equal(0, transformZero.ColorTransform);
+        Assert.False(transformZero.Samples.Span.SequenceEqual(plain.Samples.Span));
+    }
+
+    [Fact]
+    public void Decode_ShortApp14AfterAdobe_LeavesTheAdobeSegmentInEffect()
+    {
+        byte[] jfif = TestFile.Create(TestImages.Jpeg.Baseline.Calliphora).Bytes;
+        byte[] shortApp14 = { 0xFF, 0xEE, 0x00, 0x06, (byte)'A', (byte)'d', (byte)'o', (byte)'b' };
+        byte[] notAdobe = { 0xFF, 0xEE, 0x00, 0x0E, (byte)'N', (byte)'o', (byte)'t', (byte)'A', (byte)'d', 0, 0, 0, 0, 0, 0, 0 };
+
+        JpegRawImage shortLast = JpegRawDecoder.Decode(WithApp14(jfif, AdobeSegment(100, 0), shortApp14), null, TestContext.Current.CancellationToken);
+        JpegRawImage notAdobeLast = JpegRawDecoder.Decode(WithApp14(jfif, AdobeSegment(100, 0), notAdobe), null, TestContext.Current.CancellationToken);
+
+        Assert.True(shortLast.HasAdobeMarker);
+        Assert.Equal(0, shortLast.ColorTransform);
+        Assert.False(notAdobeLast.HasAdobeMarker);
+        Assert.Equal(1, notAdobeLast.ColorTransform);
+    }
+
+    [Fact]
+    public void Decode_NonSeekableStream_MatchesSpanAndIsReadToItsEnd()
+    {
+        byte[] bytes = TestFile.Create(TestImages.Jpeg.Progressive.Fb).Bytes;
+        JpegRawImage fromSpan = JpegRawDecoder.Decode(bytes, null, TestContext.Current.CancellationToken);
+
+        using var inner = new MemoryStream(bytes);
+        JpegRawImage fromStream = JpegRawDecoder.Decode(new NonSeekableStream(inner), null, TestContext.Current.CancellationToken);
+
+        Assert.True(fromSpan.Samples.Span.SequenceEqual(fromStream.Samples.Span));
+        Assert.Equal(bytes.Length, inner.Position);
+    }
+
+    // A wide frame whose working buffers pass a 1 MB limit: disposing the half-built converter must not hide the
+    // InvalidMemoryOperationException. Image.Load wraps it, as it does for every decoder.
+    [Theory]
+    [InlineData(40000, 8, true)]
+    [InlineData(40000, 8, false)]
+    [InlineData(61681, 16, true)]
+    public void Decode_WorkingBufferAboveTheAllocationLimit_ThrowsInvalidMemoryOperation(int width, int height, bool grey)
+    {
+        using var encoded = new MemoryStream();
+        using (var image = new Image<Rgb24>(width, height))
+        {
+            image.SaveAsJpeg(encoded, new JpegEncoder { ColorType = grey ? JpegColorType.Luminance : JpegColorType.YCbCrRatio444 });
+        }
+
+        byte[] bytes = encoded.ToArray();
+        Configuration configuration = Configuration.Default.Clone();
+        configuration.MemoryAllocator = PinataLabs.ImagePastel.Memory.MemoryAllocator.Create(new PinataLabs.ImagePastel.Memory.MemoryAllocatorOptions { AllocationLimitMegabytes = 1 });
+
+        Assert.Throws<PinataLabs.ImagePastel.Memory.InvalidMemoryOperationException>(
+            () => JpegRawDecoder.Decode(bytes, new JpegRawDecoderOptions { Configuration = configuration }, TestContext.Current.CancellationToken));
+        InvalidImageContentException wrapped = Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(configuration, bytes));
+        Assert.IsType<PinataLabs.ImagePastel.Memory.InvalidMemoryOperationException>(wrapped.InnerException);
+    }
+
+    [Fact]
+    public void Decode_SeekableStream_ReadsFromItsPositionAndStopsAfterTheEndOfImageMarker()
+    {
+        byte[] jpeg = TestFile.Create(TestImages.Jpeg.Baseline.Calliphora).Bytes;
+        byte[] padded = new byte[7 + jpeg.Length + 9];
+        jpeg.CopyTo(padded, 7);
+
+        using var stream = new MemoryStream(padded) { Position = 7 };
+        JpegRawImage raw = JpegRawDecoder.Decode(stream, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(raw.Width * raw.Height * 3, raw.Samples.Length);
+        Assert.Equal(7 + jpeg.Length, stream.Position);
+    }
+
+    private static byte[] AdobeSegment(short version, byte transform)
+        => new byte[] { 0xFF, 0xEE, 0x00, 0x0E, (byte)'A', (byte)'d', (byte)'o', (byte)'b', (byte)'e', (byte)(version >> 8), (byte)version, 0, 0, 0, 0, transform };
+
+    // Inserts the segments right after SOI.
+    private static byte[] WithApp14(byte[] jpeg, params byte[][] segments)
+    {
+        using var result = new MemoryStream();
+        result.Write(jpeg, 0, 2);
+        foreach (byte[] segment in segments)
+        {
+            result.Write(segment, 0, segment.Length);
+        }
+
+        result.Write(jpeg, 2, jpeg.Length - 2);
+        return result.ToArray();
+    }
+
     private static void AssertSizeMatches(JpegRawImage raw, Image<Rgb24> normal)
     {
         Assert.Equal(normal.Width, raw.Width);

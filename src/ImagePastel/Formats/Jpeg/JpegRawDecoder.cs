@@ -48,8 +48,10 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg;
 /// </para>
 /// <para>
 /// Every method throws <see cref="InvalidImageContentException"/> for malformed input,
-/// <see cref="Memory.InvalidMemoryOperationException"/> when <see cref="JpegRawDecoderOptions.MaxSamples"/> or an
-/// allocation limit of the configuration would be passed, and <see cref="OperationCanceledException"/> when the token is cancelled.
+/// <see cref="Memory.InvalidMemoryOperationException"/> when <see cref="JpegRawDecoderOptions.MaxSamples"/> or the
+/// allocation limit of the configuration's <see cref="Configuration.MemoryAllocator"/> would be passed, and
+/// <see cref="OperationCanceledException"/> when the token is cancelled. The allocation limit applies to each working
+/// buffer and to the returned samples.
 /// </para>
 /// </remarks>
 public static class JpegRawDecoder
@@ -65,19 +67,30 @@ public static class JpegRawDecoder
         return Decode(stream, options, cancellationToken);
     }
 
-    /// <summary>Decodes a JPEG file from a stream, which is read from its current position.</summary>
+    /// <summary>Decodes a JPEG file from a stream.</summary>
+    /// <remarks>
+    /// The stream is read as <see cref="Image.Load(Stream)"/> reads it. A seekable stream is read from its current
+    /// position, or from the start when the configuration's <see cref="Configuration.ReadOrigin"/> is
+    /// <see cref="ReadOrigin.Begin"/>, and after a decode it is left just past the end of image marker, or at its end
+    /// when the file has none. After an exception its position is undefined. A stream that cannot seek is first copied
+    /// to memory to its end, so it is left at its end.
+    /// </remarks>
     /// <param name="stream">The stream.</param>
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
     /// <param name="cancellationToken">The token to cancel the decode.</param>
     /// <returns>The decoded image.</returns>
+    /// <exception cref="NotSupportedException">The stream cannot be read.</exception>
     public static JpegRawImage Decode(Stream stream, JpegRawDecoderOptions options = null, CancellationToken cancellationToken = default)
     {
         Guard.NotNull(stream, nameof(stream));
         options ??= new JpegRawDecoderOptions();
         Configuration configuration = options.Configuration ?? Configuration.Default;
 
-        using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true });
-        using var buffered = new BufferedReadStream(configuration, stream);
-        return decoder.DecodeRaw(buffered, options.MaxSamples, cancellationToken);
+        return Image.WithSeekableStream(configuration, stream, seekable =>
+        {
+            using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true });
+            using var buffered = new BufferedReadStream(configuration, seekable);
+            return decoder.DecodeRaw(buffered, options.MaxSamples, cancellationToken);
+        });
     }
 }

@@ -10,7 +10,9 @@ public sealed class JpegRawDecoderOptions
 {
     /// <summary>
     /// Gets or sets the configuration whose <see cref="Configuration.MemoryAllocator"/> provides the decoder's working
-    /// memory, and so whose allocation limits apply. <see langword="null"/>, the default, uses <see cref="Configuration.Default"/>.
+    /// memory, and whose allocation limit applies to that memory and to the returned samples. Its
+    /// <see cref="Configuration.ReadOrigin"/> and <see cref="Configuration.StreamProcessingBufferSize"/> apply to a
+    /// stream. <see langword="null"/>, the default, uses <see cref="Configuration.Default"/>.
     /// </summary>
     public Configuration Configuration { get; set; }
 
