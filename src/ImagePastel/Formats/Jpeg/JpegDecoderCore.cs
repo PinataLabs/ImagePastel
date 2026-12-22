@@ -1179,18 +1179,20 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                 }
             }
 
-            // Estimating quality
+            // Estimating quality, unless a scan already used the table that this one replaces
+            bool replacesUsedTable = this.Frame != null
+                && Array.Exists(this.Components, c => c.QuantizationTableIndex == tableIndex && c.QuantizationTable.HasValue);
             switch (tableIndex)
             {
                 // luminance table
-                case 0:
+                case 0 when !replacesUsedTable:
                 {
                     jpegMetadata.LuminanceQuality = Quantization.EstimateLuminanceQuality(ref table);
                     break;
                 }
 
                 // chrominance table
-                case 1:
+                case 1 when !replacesUsedTable:
                 {
                     jpegMetadata.ChrominanceQuality = Quantization.EstimateChrominanceQuality(ref table);
                     break;
@@ -1606,6 +1608,14 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             {
                 // TODO: extract as separate method?
                 JpegThrowHelper.ThrowInvalidImageContentException($"Invalid huffman table for component:{componentSelectorId}: dc={dcTableIndex}, ac={acTableIndex}");
+            }
+
+            // ITU T.81 B.2.2: the table may change once all scans of the component are complete, and the samples may
+            // be converted after that. A table of zeros is one that no DQT segment has defined.
+            Block8x8F quantizationTable = this.QuantizationTables[component.QuantizationTableIndex];
+            if (component.QuantizationTable is null && !quantizationTable.Equals(default))
+            {
+                component.QuantizationTable = quantizationTable;
             }
 
             component.DCHuffmanTableId = dcTableIndex;
