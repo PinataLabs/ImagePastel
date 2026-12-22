@@ -201,15 +201,8 @@ jobs:
       # the Exif-oriented JPEG that JxlEncoderOrientationTests encodes.
       # The Linux build leg saves every LFS file under this key, so this job only restores it.
       # Without the cache, each run downloads about 170 MB of LFS bandwidth.
-      - name: Create LFS file list
-        run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
-
       - name: Restore LFS cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .git/lfs
-          key: ${{ runner.os }}-lfs-${{ hashFiles('.lfs-assets-id') }}-v1
-          restore-keys: ${{ runner.os }}-lfs-
+        uses: ./.github/actions/restore-lfs-cache
 
       - name: Pull LFS JPEG XL test data
         run: git lfs pull --include "tests/Images/Input/Jxl/**,tests/Images/External/ReferenceOutput/JxlDecoderTests/**,tests/Images/Input/Png/**,tests/Images/Input/Tiff/**,tests/Images/Input/Icc/**,tests/Images/Input/Jpg/baseline/jpeg420exif.jpg"
@@ -296,15 +289,8 @@ jobs:
           # MinVer computes the version from tags.
           fetch-depth: 0
 
-      - name: Create LFS file list
-        run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
-
       - name: Restore LFS cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .git/lfs
-          key: ${{ runner.os }}-lfs-${{ hashFiles('.lfs-assets-id') }}-v1
-          restore-keys: ${{ runner.os }}-lfs-
+        uses: ./.github/actions/restore-lfs-cache
 
       - name: Pull LFS CR2 samples
         run: git lfs pull --include "tests/Images/Input/Cr2/**,tests/Images/Input/Tiff/rgb_uncompressed.tiff,tests/Images/Input/Tiff/little_endian.tiff,tests/Images/Input/Tiff/grayscale_uncompressed.tiff"

@@ -11,7 +11,7 @@ Every sample is CC0 1.0 (public domain), released by its contributor on [raw.pix
 ## Tiers
 
 - **Committed.** The 6 smallest samples that cover each layout, 53.2 MiB in all, stored in this folder under Git LFS (`*.cr2` in `.gitattributes`). They run on every leg.
-- **Fetched.** The other 11, 245.3 MiB, are downloaded from raw.pixls.us by the test project into `tests/Images/External/Cr2/.cache/`, which Git ignores. Each download is checked against the SHA-256 in `source.json` before it lands in the cache. The tests that need them skip, unless `CR2_CORPUS=1`, in which case they download and a missing or mismatching file fails. The `cr2-corpus` CI job sets it and caches the folder by the hash of `source.json`.
+- **Fetched.** The other 11, 245.3 MiB, are downloaded from raw.pixls.us by the test project into `tests/Images/External/Cr2/.cache/<sha256>/`, which Git ignores. Each download is checked against the SHA-256 in `source.json` before it lands in the cache. The tests that need them skip, unless `CR2_CORPUS=1`, in which case they download and a missing or mismatching file fails. The `cr2-corpus` CI job sets it and caches the folder by the hashes of `source.json` and the Kodak manifest.
 
 ## Samples
 

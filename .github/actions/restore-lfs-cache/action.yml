@@ -1,0 +1,21 @@
+name: Restore LFS cache
+description: >
+  Restores the Git LFS objects that the Linux build leg saved, without saving a cache of its own.
+  Run it after checkout and before git lfs pull.
+
+runs:
+  using: composite
+  steps:
+    # The build job in ci.yml saves under this key, so its copy of these two steps must match.
+    # See https://github.com/actions/checkout/issues/165#issuecomment-657673315
+    - name: Create LFS file list
+      shell: bash
+      run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
+
+    # The fallback restores an older set, so git lfs pull downloads only the changed files.
+    - name: Restore LFS cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .git/lfs
+        key: ${{ runner.os }}-lfs-${{ hashFiles('.lfs-assets-id') }}-v1
+        restore-keys: ${{ runner.os }}-lfs-
