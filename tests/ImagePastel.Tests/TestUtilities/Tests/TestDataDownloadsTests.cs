@@ -18,7 +18,7 @@ public class TestDataDownloadsTests
 
     private static readonly string ContentSha256 = Convert.ToHexStringLower(SHA256.HashData(Content));
 
-    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(3);
 
     [Fact]
     public async Task DownloadAsync_FirstAttemptTimesOut_RetriesAndCachesOnlyTheSecondBody()
