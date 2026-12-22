@@ -2,9 +2,14 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
+using PinataLabs.ImagePastel.Metadata.Profiles.Iptc;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using Xunit;
@@ -484,6 +489,152 @@ public partial class JpegDecoderTests
         using var ms = new MemoryStream();
         image.SaveAsJpeg(ms, new JpegEncoder { ColorType = colorType, Quality = 90 });
         return ms.ToArray();
+    }
+
+    // The IPTC data set 2:80 (Byline) with the value "abc".
+    private static readonly byte[] BylineDataSet = { 0x1C, 0x02, 0x50, 0x00, 0x03, (byte)'a', (byte)'b', (byte)'c' };
+
+    public static TheoryData<string, byte[]> BlockBeforeIptcData { get; } = new()
+    {
+        { "no block", Array.Empty<byte>() },
+        { "even data", ImageResourceBlock(0x03ED, 0, new byte[] { 1, 2 }) },
+        { "odd data", ImageResourceBlock(0x03ED, 0, new byte[] { 1, 2, 3 }) },
+        { "no data", ImageResourceBlock(0x03ED, 0, Array.Empty<byte>()) },
+        { "odd name", ImageResourceBlock(0x03ED, 3, new byte[] { 1, 2 }) },
+        { "even name", ImageResourceBlock(0x03ED, 4, new byte[] { 1, 2 }) },
+        { "longest name", ImageResourceBlock(0x03ED, 255, new byte[] { 1 }) },
+        { "empty IPTC", ImageResourceBlock(0x0404, 0, Array.Empty<byte>()) },
+    };
+
+    // The name with its length byte, and the data, are each padded to an even size.
+    [Theory]
+    [MemberData(nameof(BlockBeforeIptcData))]
+    public void App13_IptcAfterAnotherResourceBlock_IsRead(string description, byte[] block)
+    {
+        Assert.NotNull(description);
+        byte[] file = InsertApp13(EncodeSmallJpeg(), Photoshop(block, ImageResourceBlock(0x0404, 0, BylineDataSet)));
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(file);
+
+        Assert.Equal("abc", Assert.Single(image.Metadata.IptcProfile.GetValues(IptcTag.Byline)).Value);
+        Assert.Equal("abc", Assert.Single(Image.Identify(file).Metadata.IptcProfile.GetValues(IptcTag.Byline)).Value);
+    }
+
+    [Theory]
+    [InlineData(int.MinValue)]
+    [InlineData(-12)]
+    [InlineData(-1)]
+    [InlineData(9)]
+    [InlineData(int.MaxValue - 5)]
+    [InlineData(int.MaxValue)]
+    public async Task App13_ResourceDataLengthOutsideSegment_DropsTheIptcProfile(int length)
+    {
+        byte[] jpeg = EncodeSmallJpeg();
+        foreach (int id in new[] { 0x0404, 0x03ED })
+        {
+            byte[] block = ImageResourceBlock(id, 0, BylineDataSet);
+            BinaryPrimitives.WriteInt32BigEndian(block.AsSpan(8), length);
+
+            Assert.False(await DecodesWithIptc(jpeg, Photoshop(block)));
+        }
+    }
+
+    // Corrupt or cut Photoshop resources cost the image its IPTC profile at most (#463).
+    [Fact]
+    public async Task App13_AnyCorruptByteOrTruncation_StillDecodes()
+    {
+        byte[] jpeg = EncodeSmallJpeg();
+        byte[] beforeIptc = ImageResourceBlock(0x03ED, 2, new byte[] { 1, 2, 3 });
+        byte[] iptc = ImageResourceBlock(0x0404, 3, BylineDataSet);
+
+        // The last block holds an EOI marker. A decoder that leaves the stream inside the segment ends the image there.
+        byte[] segment = Photoshop(beforeIptc, iptc, ImageResourceBlock(0x03EE, 0, new byte[] { 0xFF, JpegConstants.Markers.EOI }));
+        int iptcEnd = Photoshop(beforeIptc, iptc).Length;
+
+        for (int length = 0; length <= segment.Length; length++)
+        {
+            Assert.Equal(length >= iptcEnd, await DecodesWithIptc(jpeg, segment.AsSpan(0, length).ToArray()));
+        }
+
+        for (int i = 0; i < segment.Length; i++)
+        {
+            foreach (byte value in new byte[] { 0x00, 0x7F, 0x80, 0xFF })
+            {
+                byte[] corrupt = (byte[])segment.Clone();
+                corrupt[i] = value;
+                await DecodesWithIptc(jpeg, corrupt);
+            }
+        }
+    }
+
+    // Asserts that the segment does not change the pixels, and returns whether an IPTC profile was read.
+    private static async Task<bool> DecodesWithIptc(byte[] jpeg, byte[] app13)
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        byte[] file = InsertApp13(jpeg, app13);
+
+        using Image<Rgba32> expected = Image.Load<Rgba32>(jpeg);
+        using Image<Rgba32> image = Image.Load<Rgba32>(file);
+        using Image<Rgba32> asyncImage = await Image.LoadAsync<Rgba32>(new MemoryStream(file), cancellationToken);
+        IImageInfo info = Image.Identify(file);
+        IImageInfo asyncInfo = await Image.IdentifyAsync(new MemoryStream(file), cancellationToken);
+
+        ImageComparer.Exact.VerifySimilarity(expected, image);
+        ImageComparer.Exact.VerifySimilarity(expected, asyncImage);
+        Assert.Equal(expected.Size(), info.Size());
+        Assert.Equal(expected.Size(), asyncInfo.Size());
+
+        bool hasIptc = image.Metadata.IptcProfile is not null;
+        Assert.Equal(hasIptc, asyncImage.Metadata.IptcProfile is not null);
+        Assert.Equal(hasIptc, info.Metadata.IptcProfile is not null);
+        Assert.Equal(hasIptc, asyncInfo.Metadata.IptcProfile is not null);
+        return hasIptc;
+    }
+
+    private static byte[] EncodeSmallJpeg()
+    {
+        using var image = new Image<Rgba32>(8, 8, new Rgba32(200, 100, 50));
+        using var stream = new MemoryStream();
+        image.SaveAsJpeg(stream);
+        return stream.ToArray();
+    }
+
+    private static byte[] InsertApp13(byte[] jpeg, byte[] content)
+    {
+        int length = content.Length + 2;
+        var segment = new List<byte> { JpegConstants.Markers.XFF, JpegConstants.Markers.APP13, (byte)(length >> 8), (byte)length };
+        segment.AddRange(content);
+        return Insert(jpeg, 2, segment.ToArray());
+    }
+
+    private static byte[] Photoshop(params byte[][] blocks)
+    {
+        var content = new List<byte>(ProfileResolver.AdobePhotoshopApp13Marker.ToArray());
+        foreach (byte[] block in blocks)
+        {
+            content.AddRange(block);
+        }
+
+        return content.ToArray();
+    }
+
+    private static byte[] ImageResourceBlock(int id, byte nameLength, byte[] data)
+    {
+        var block = new List<byte> { (byte)'8', (byte)'B', (byte)'I', (byte)'M', (byte)(id >> 8), (byte)id, nameLength };
+        block.AddRange(new byte[nameLength]);
+        if (block.Count % 2 != 0)
+        {
+            block.Add(0);
+        }
+
+        block.AddRange(new byte[] { 0, 0, (byte)(data.Length >> 8), (byte)data.Length });
+        block.AddRange(data);
+        if (block.Count % 2 != 0)
+        {
+            block.Add(0);
+        }
+
+        return block.ToArray();
     }
 
     // Returns the offset just past the marker segment (FF xx + length) starting at the given offset.
