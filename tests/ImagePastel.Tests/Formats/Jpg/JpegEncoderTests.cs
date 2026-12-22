@@ -383,15 +383,47 @@ public partial class JpegEncoderTests
 
     [Theory]
     [InlineData(65507)]
-    [InlineData(65510)]
-    [InlineData(65533)]
-    public void Encode_IptcProfileOverTheSegmentLimit_Throws(int size)
+    [InlineData(65508)]
+    [InlineData(131025)]
+    [InlineData(131026)]
+    [InlineData(131027)]
+    [InlineData(300000)]
+    public void Encode_IptcProfileOverTheSegmentLimit_RoundTrips(int size)
     {
         using var input = new Image<Rgba32>(1, 1);
         input.Metadata.IptcProfile = IptcProfileOfSize(size);
 
         using var memStream = new MemoryStream();
-        Assert.Throws<ImageFormatException>(() => input.Save(memStream, JpegEncoder));
+        input.Save(memStream, JpegEncoder);
+
+        memStream.Position = 0;
+        using var output = Image.Load<Rgba32>(memStream);
+        Assert.Equal(size, output.Metadata.IptcProfile.Data.Length);
+        Assert.Equal(input.Metadata.IptcProfile.Values, output.Metadata.IptcProfile.Values);
+    }
+
+    // The decoder takes a segment that starts with 8BIM as a new block, so the data must not be split there.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void Encode_SplitIptcProfileThatHoldsTheResourceMarker_RoundTrips(int offset)
+    {
+        using var input = new Image<Rgba32>(1, 1);
+        input.Metadata.IptcProfile = new IptcProfile();
+        string value = new string('a', offset) + string.Concat(Enumerable.Repeat("8BIM", 7500));
+        for (int i = 0; i < 5; i++)
+        {
+            input.Metadata.IptcProfile.SetValue(IptcTag.Keywords, value, strict: false);
+        }
+
+        using var memStream = new MemoryStream();
+        input.Save(memStream, JpegEncoder);
+
+        memStream.Position = 0;
+        using var output = Image.Load<Rgba32>(memStream);
+        Assert.Equal(input.Metadata.IptcProfile.Values, output.Metadata.IptcProfile?.Values);
     }
 
     // Each value takes 5 bytes of header, and only a value below 32768 bytes has a header of that size.
