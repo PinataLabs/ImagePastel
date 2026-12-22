@@ -30,6 +30,8 @@
 
 - **A corrupt Photoshop segment no longer stops a JPEG from loading.** A name or data size that runs past the end of the APP13 segment threw `ArgumentOutOfRangeException` from `Image.Load` and `Image.Identify`. The IPTC profile is now dropped and the image loads. An IPTC profile that follows a Photoshop resource with an odd data size or a name of even length is now read. Before, it was ignored. Saving a JPEG with an IPTC profile of 65,508 to 65,533 bytes wrote a corrupt file. The limit is now 65,506 bytes, and a larger profile throws `ImageFormatException` ([#463](https://github.com/PinataLabs/ImagePastel/issues/463)).
 
+- **IPTC data split over several JPEG segments is read.** Photoshop resource blocks larger than 64 KB continue in the next `Photoshop 3.0` APP13 segment. `Image.Load` and `Image.Identify` read each segment on its own and dropped such an IPTC profile. They now join the segments. Saving is still limited to 65,506 bytes of IPTC data, so saving such an image as JPEG throws `ImageFormatException` unless `Metadata.IptcProfile` is reduced or set to `null` ([#467](https://github.com/PinataLabs/ImagePastel/issues/467)).
+
 - **`ExifTag.IccProfile` has a fixed type.** `ExifProfile.SetValue(ExifTag.IccProfile, ...)` now stores the value instead of throwing `NotSupportedException`, and the tag is written as `Undefined` in JPEG, PNG and WebP Exif. A profile read with another type is ignored ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)).
 
 ## v3.0.0 - 2026-12-10
