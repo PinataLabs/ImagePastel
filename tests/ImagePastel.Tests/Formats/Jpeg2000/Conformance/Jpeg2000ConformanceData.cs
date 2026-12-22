@@ -50,7 +50,7 @@ internal static class Jpeg2000ConformanceData
             throw new ArgumentException($"source.json does not pin '{path}'. Rerun pin.py.", nameof(path));
         }
 
-        string cached = Path.Combine(CacheDirectory, sha256, Path.GetFileName(path));
+        string cached = TestDataDownloads.GetCachePath(CacheDirectory, Path.GetFileName(path), sha256);
         if (File.Exists(cached))
         {
             return cached;
@@ -68,7 +68,7 @@ internal static class Jpeg2000ConformanceData
         }
 
         string url = source.FileUrl.Replace("{commit}", source.Commit).Replace("{path}", path);
-        return await TestDataDownloads.GetOrDownloadAsync(cached, url, sha256, RequiredVariable, cancellationToken);
+        return await TestDataDownloads.GetOrDownloadAsync(CacheDirectory, Path.GetFileName(path), url, sha256, RequiredVariable, cancellationToken);
     }
 
     private static Source Load()

@@ -13,14 +13,27 @@ using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.TestUtilities;
 
+/// <summary>
+/// Downloads test data into a cache. A file is checked against its sha256 before it lands there and is never
+/// re-hashed afterwards, so the sha256 is part of its path: a re-pinned file cannot reuse stale bytes.
+/// <c>build/cr2-corpus.py</c> builds the same path.
+/// </summary>
 internal static class TestDataDownloads
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+    private const int Attempts = 2;
+
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromMinutes(10);
+
+    // Each attempt brings its own deadline: HttpClient.Timeout stops at the response headers here.
+    private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> InFlightDownloads = new(StringComparer.OrdinalIgnoreCase);
 
-    public static async Task<string> GetOrDownloadAsync(string path, string url, string sha256, string requiredVariable, CancellationToken cancellationToken)
+    public static string GetCachePath(string directory, string fileName, string sha256) => Path.Combine(directory, sha256, fileName);
+
+    public static async Task<string> GetOrDownloadAsync(string directory, string fileName, string url, string sha256, string requiredVariable, CancellationToken cancellationToken)
     {
+        string path = GetCachePath(directory, fileName, sha256);
         if (File.Exists(path))
         {
             return path;
@@ -31,12 +44,13 @@ internal static class TestDataDownloads
             Assert.Skip($"Test data is not cached ({Path.GetFileName(path)}). Set {requiredVariable}=1 to download it.");
         }
 
-        return await DownloadAsync(path, sha256, url, (file, token) => FetchAsync(url, file, token), cancellationToken);
+        return await DownloadAsync(directory, fileName, sha256, url, (file, token) => FetchAsync(Http, url, file, token), AttemptTimeout, cancellationToken);
     }
 
-    internal static async Task<string> DownloadAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, CancellationToken waitCancellationToken)
+    internal static async Task<string> DownloadAsync(string directory, string fileName, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout, CancellationToken waitCancellationToken)
     {
-        Lazy<Task<string>> download = InFlightDownloads.GetOrAdd(path, _ => new Lazy<Task<string>>(() => DownloadOnceAsync(path, sha256, source, fetch)));
+        string path = GetCachePath(directory, fileName, sha256);
+        Lazy<Task<string>> download = InFlightDownloads.GetOrAdd(path, _ => new Lazy<Task<string>>(() => DownloadOnceAsync(path, sha256, source, fetch, attemptTimeout)));
         try
         {
             return await download.Value.WaitAsync(waitCancellationToken);
@@ -57,16 +71,13 @@ internal static class TestDataDownloads
         return Convert.ToHexStringLower(hash);
     }
 
-    private static async Task<string> DownloadOnceAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch)
+    private static async Task<string> DownloadOnceAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await using (FileStream file = File.Create(temp))
-            {
-                await fetch(file, CancellationToken.None);
-            }
+            await FetchWithRetryAsync(temp, source, fetch, attemptTimeout);
 
             string actual = await ComputeSha256Async(temp, CancellationToken.None);
             if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
@@ -86,6 +97,27 @@ internal static class TestDataDownloads
         }
     }
 
+    private static async Task FetchWithRetryAsync(string temp, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            using CancellationTokenSource deadline = new(attemptTimeout);
+            try
+            {
+                await using FileStream file = File.Create(temp);
+                await fetch(file, deadline.Token);
+                return;
+            }
+            catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+            {
+                if (attempt == Attempts)
+                {
+                    throw new TimeoutException($"Downloading {source} timed out {Attempts} times, after {attemptTimeout} each.", ex);
+                }
+            }
+        }
+    }
+
     private static void MoveUnlessAlreadyCached(string temp, string path)
     {
         try
@@ -97,9 +129,9 @@ internal static class TestDataDownloads
         }
     }
 
-    private static async Task FetchAsync(string url, Stream file, CancellationToken cancellationToken)
+    internal static async Task FetchAsync(HttpClient http, string url, Stream file, CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using HttpResponseMessage response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await response.Content.CopyToAsync(file, cancellationToken);
     }

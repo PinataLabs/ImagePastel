@@ -23,6 +23,11 @@ internal sealed record BayerMosaic(int Width, int Height, BayerPhase Phase, usho
 
     public RgbRaster DemosaicBilinear()
     {
+        if (this.Width < 2 || this.Height < 2)
+        {
+            throw new ArgumentException($"Demosaicing needs a mosaic of at least 2x2, not {this.Width}x{this.Height}.");
+        }
+
         var output = new RgbRaster(this.Width, this.Height, new ushort[this.Width * this.Height * 3]);
         for (int y = 0; y < this.Height; y++)
         {

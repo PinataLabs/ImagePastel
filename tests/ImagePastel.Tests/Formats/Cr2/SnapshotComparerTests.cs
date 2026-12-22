@@ -88,6 +88,36 @@ public sealed class SnapshotComparerTests : IDisposable
         Assert.True(new SnapshotComparer(this.directory, false).Compare("a", changed).IsSuccess);
     }
 
+    // Reads the real environment, so a CI run with the switch set fails here.
+    [Fact]
+    public void FromEnvironment_AcceptsTheEnvironmentOfThisRun() => Assert.NotNull(SnapshotComparer.FromEnvironment(this.directory));
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("TRUE")]
+    public void FromEnvironment_RegenerateUnderCi_Throws(string ci)
+    {
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
+            () => SnapshotComparer.FromEnvironment(this.directory, Variables("1", ci)));
+
+        Assert.Contains(SnapshotComparer.RegenerateVariable, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("1", null, nameof(SnapshotOutcome.Regenerated))]
+    [InlineData("1", "false", nameof(SnapshotOutcome.Regenerated))]
+    [InlineData(null, "true", nameof(SnapshotOutcome.Missing))]
+    [InlineData("0", "true", nameof(SnapshotOutcome.Missing))]
+    public void FromEnvironment_OtherwiseFollowsTheSwitch(string regenerate, string ci, string expected)
+    {
+        SnapshotComparer comparer = SnapshotComparer.FromEnvironment(this.directory, Variables(regenerate, ci));
+
+        Assert.Equal(expected, comparer.Compare("a", Picture(40, 32, offset: 0)).Outcome.ToString());
+    }
+
+    private static Func<string, string> Variables(string regenerate, string ci) =>
+        name => name == SnapshotComparer.RegenerateVariable ? regenerate : name == "CI" ? ci : null;
+
     private static RgbRaster Picture(int width, int height, int offset)
     {
         var raster = new RgbRaster(width, height, new ushort[width * height * 3]);

@@ -72,7 +72,8 @@ def sample_path(sample):
 
 
 def cache_name(sample):
-    return f"{sample['id']}.{sample['sha256'][:12]}.cr2"
+    """The path under CACHE, the same one the test project's TestDataDownloads.GetCachePath builds."""
+    return f"{sample['sha256']}/{sample['fileName']}"
 
 
 def ensure_sample(sample):

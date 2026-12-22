@@ -15,8 +15,7 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Jxl.Conformance;
 /// A test that needs a missing file is skipped, unless <c>JXL_CONFORMANCE=1</c> is set: then the file
 /// is downloaded, and a failed download fails the test.
 /// <para>
-/// Cached files are named by their sha256, and a download is checked before it lands in the cache.
-/// So a cached file is never re-hashed: a re-pinned file gets a new name rather than reusing stale bytes.
+/// <see cref="TestDataDownloads"/> caches each file under its sha256.
 /// </para>
 /// <para>
 /// Tests run in parallel, and CI starts with an empty cache, so several tests may need the same file at
@@ -42,12 +41,12 @@ internal static class JxlConformanceData
 
         JxlConformanceSource source = JxlConformanceVector.Source;
         string url = source.InputUrl.Replace("{commit}", source.Commit).Replace("{id}", vector.InputId);
-        return TestDataDownloads.GetOrDownloadAsync(GetFetchedInputCachePath(vector), url, source.FetchedInputs[vector.InputId], RequiredVariable, cancellationToken);
+        return TestDataDownloads.GetOrDownloadAsync(InputCacheDirectory, InputFileName(vector), url, source.FetchedInputs[vector.InputId], RequiredVariable, cancellationToken);
     }
 
-    /// <summary>Gets where a fetched input is cached: under its pinned sha256, never under its id.</summary>
+    /// <summary>Gets where a fetched input is cached: under its pinned sha256.</summary>
     public static string GetFetchedInputCachePath(JxlConformanceVector vector)
-        => Path.Combine(CacheDirectory, "inputs", JxlConformanceVector.Source.FetchedInputs[vector.InputId] + ".jxl");
+        => TestDataDownloads.GetCachePath(InputCacheDirectory, InputFileName(vector), JxlConformanceVector.Source.FetchedInputs[vector.InputId]);
 
     /// <summary>Gets the path of a reference file named in the vector's <c>test.json</c>, such as <c>reference_image.npy</c>.</summary>
     public static Task<string> GetReferencePathAsync(JxlConformanceVector vector, string fileName, CancellationToken cancellationToken)
@@ -65,10 +64,13 @@ internal static class JxlConformanceData
         }
 
         string url = JxlConformanceVector.Source.ReferenceUrl.Replace("{sha256}", sha256);
-        string path = Path.Combine(CacheDirectory, "objects", sha256);
-        return TestDataDownloads.GetOrDownloadAsync(path, url, sha256, RequiredVariable, cancellationToken);
+        return TestDataDownloads.GetOrDownloadAsync(Path.Combine(CacheDirectory, "objects"), fileName, url, sha256, RequiredVariable, cancellationToken);
     }
 
     public static async Task<NpyArray> LoadReferenceImageAsync(JxlConformanceVector vector, CancellationToken cancellationToken)
         => NpyArray.Load(await GetReferencePathAsync(vector, "reference_image.npy", cancellationToken));
+
+    private static string InputCacheDirectory => Path.Combine(CacheDirectory, "inputs");
+
+    private static string InputFileName(JxlConformanceVector vector) => vector.InputId + ".jxl";
 }

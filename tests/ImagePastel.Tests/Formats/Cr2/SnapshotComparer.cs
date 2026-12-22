@@ -17,9 +17,20 @@ internal sealed class SnapshotComparer(string directory, bool regenerate, int ma
 
     private const int EightBitStep = 257;
 
-    public static bool RegenerateRequested => Environment.GetEnvironmentVariable(RegenerateVariable) == "1";
+    public static SnapshotComparer FromEnvironment(string directory) => FromEnvironment(directory, Environment.GetEnvironmentVariable);
 
-    public static SnapshotComparer FromEnvironment(string directory) => new(directory, RegenerateRequested);
+    internal static SnapshotComparer FromEnvironment(string directory, Func<string, string> getVariable)
+    {
+        bool regenerate = getVariable(RegenerateVariable) == "1";
+
+        // A regenerated snapshot passes whatever the output is, so CI would test nothing.
+        if (regenerate && string.Equals(getVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"{RegenerateVariable}=1 must not be set in CI. Regenerate snapshots locally and commit them.");
+        }
+
+        return new SnapshotComparer(directory, regenerate);
+    }
 
     public SnapshotResult Compare(string name, RgbRaster output)
     {

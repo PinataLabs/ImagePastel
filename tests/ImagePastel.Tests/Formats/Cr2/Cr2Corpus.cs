@@ -48,7 +48,7 @@ internal static class Cr2Corpus
     public static Task<string> GetFileAsync(Cr2Sample sample, string cacheDirectory, string requiredVariable, CancellationToken cancellationToken) =>
         sample.Tier == Cr2Tier.Committed
             ? Task.FromResult(GetCommittedPath(sample))
-            : TestDataDownloads.GetOrDownloadAsync(Path.Combine(cacheDirectory, sample.CacheFileName), sample.Url, sample.Sha256, requiredVariable, cancellationToken);
+            : TestDataDownloads.GetOrDownloadAsync(cacheDirectory, sample.FileName, sample.Url, sample.Sha256, requiredVariable, cancellationToken);
 
     private sealed record Manifest(string Source, IReadOnlyList<Cr2Sample> Samples);
 }
