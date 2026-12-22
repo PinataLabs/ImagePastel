@@ -110,4 +110,13 @@
     <DiagnosticId>CP0001</DiagnosticId>
     <Target>T:PinataLabs.ImagePastel.Formats.Jpeg.JpegRawImage</Target>
   </Suppression>
+  <!-- Additions: smooth upsampling option, #464. -->
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegDecoder.get_SmoothUpsampling</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:PinataLabs.ImagePastel.Formats.Jpeg.JpegDecoder.set_SmoothUpsampling(System.Boolean)</Target>
+  </Suppression>
 </Suppressions>

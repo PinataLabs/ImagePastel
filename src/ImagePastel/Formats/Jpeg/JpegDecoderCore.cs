@@ -52,6 +52,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     private readonly IColorProfileDecoderOptions colorProfileOptions;
 
     /// <summary>
+    /// Whether a component stored at half resolution is interpolated, not repeated.
+    /// </summary>
+    private readonly bool smoothUpsampling;
+
+    /// <summary>
     /// Whether the image has an EXIF marker.
     /// </summary>
     private bool hasExif;
@@ -132,6 +137,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         this.Configuration = configuration ?? Configuration.Default;
         this.IgnoreMetadata = options.IgnoreMetadata;
         this.colorProfileOptions = options;
+        this.smoothUpsampling = options.SmoothUpsampling;
     }
 
     /// <inheritdoc />
@@ -225,7 +231,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         long startPosition = stream.Position;
-        using var spectralConverter = new SpectralConverter<TPixel>(this.Configuration);
+        using var spectralConverter = new SpectralConverter<TPixel>(this.Configuration, this.smoothUpsampling);
 
         var scanDecoder = new HuffmanScanDecoder(stream, spectralConverter, cancellationToken);
 
@@ -256,7 +262,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// <returns>The samples and the Adobe marker's content.</returns>
     public JpegRawImage DecodeRaw(BufferedReadStream stream, long maxSamples, CancellationToken cancellationToken)
     {
-        using var spectralConverter = new RawSpectralConverter(this.Configuration, maxSamples);
+        using var spectralConverter = new RawSpectralConverter(this.Configuration, maxSamples, this.smoothUpsampling);
         var scanDecoder = new HuffmanScanDecoder(stream, spectralConverter, cancellationToken);
 
         this.ParseStream(stream, scanDecoder, cancellationToken);

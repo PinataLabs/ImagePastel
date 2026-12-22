@@ -21,4 +21,11 @@ public sealed class JpegRawDecoderOptions
     /// 2^28. The decoder checks it against the frame header before it allocates.
     /// </summary>
     public long MaxSamples { get; set; } = 1L << 28;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a component stored at half the width, half the height or both is
+    /// interpolated with a triangle filter instead of repeated, as <see cref="JpegDecoder.SmoothUpsampling"/>
+    /// describes. Defaults to <see langword="false"/>.
+    /// </summary>
+    public bool SmoothUpsampling { get; set; }
 }

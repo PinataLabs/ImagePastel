@@ -131,6 +131,7 @@ public partial class JpegDecoderTests
         int count = frame >= MultiScanFrame.Cmyk ? 4 : 3;
         int maxH = frame is MultiScanFrame.YCbCr422 or MultiScanFrame.YCbCr420 ? 2 : 1;
         int maxV = frame is MultiScanFrame.YCbCr420 ? 2 : 1;
+        (int H, int V)[] sampling = Enumerable.Range(0, count).Select(c => c == 0 ? (maxH, maxV) : (1, 1)).ToArray();
 
         using var ms = new MemoryStream();
         ms.Write(new byte[] { 0xFF, JpegConstants.Markers.SOI });
@@ -161,19 +162,24 @@ public partial class JpegDecoderTests
 
         foreach (string scan in scans.Split(' '))
         {
-            WriteScan(ms, scan, maxH, maxV, restartInterval, dc: true, ac: !progressive);
+            WriteScan(ms, scan, sampling, MultiScanWidth, MultiScanHeight, restartInterval, dc: true, ac: !progressive);
         }
 
         for (int c = 0; progressive && c < count; c++)
         {
-            WriteScan(ms, c.ToString(), maxH, maxV, restartInterval, dc: false, ac: true);
+            WriteScan(ms, c.ToString(), sampling, MultiScanWidth, MultiScanHeight, restartInterval, dc: false, ac: true);
         }
 
         ms.Write(new byte[] { 0xFF, JpegConstants.Markers.EOI });
         return ms.ToArray();
     }
 
-    private static void WriteScan(MemoryStream ms, string scan, int maxH, int maxV, int restartInterval, bool dc, bool ac)
+    /// <summary>
+    /// Writes a scan of the components that the digits of <paramref name="scan"/> index. A block holds its DC
+    /// coefficient when <paramref name="dc"/> is set, and when <paramref name="ac"/> is set the first
+    /// <paramref name="acCount"/> AC coefficients and an end of block.
+    /// </summary>
+    private static void WriteScan(MemoryStream ms, string scan, (int H, int V)[] sampling, int width, int height, int restartInterval, bool dc, bool ac, int acCount = 1)
     {
         int[] components = scan.Select(c => c - '0').ToArray();
         byte[] header = { (byte)components.Length };
@@ -186,11 +192,11 @@ public partial class JpegDecoderTests
 
         // The MCU of a scan of one component is one block, whatever its sampling factors (ITU T.81 A.2.2).
         bool interleaved = components.Length > 1;
-        bool lumaOnly = !interleaved && components[0] == 0;
-        int mcuWidth = lumaOnly ? 8 : 8 * maxH;
-        int mcuHeight = lumaOnly ? 8 : 8 * maxV;
-        int mcusPerLine = (MultiScanWidth + mcuWidth - 1) / mcuWidth;
-        int mcusPerColumn = (MultiScanHeight + mcuHeight - 1) / mcuHeight;
+        int maxH = sampling.Max(s => s.H);
+        int maxV = sampling.Max(s => s.V);
+        (int H, int V) only = sampling[components[0]];
+        int mcusPerLine = interleaved ? DivideCeil(width, 8 * maxH) : DivideCeil(DivideCeil(width * only.H, maxH), 8);
+        int mcusPerColumn = interleaved ? DivideCeil(height, 8 * maxV) : DivideCeil(DivideCeil(height * only.V, maxV), 8);
 
         int[] predictors = new int[4];
         ulong bits = 0;
@@ -226,14 +232,25 @@ public partial class JpegDecoderTests
         {
             if (dc)
             {
-                int value = (((column * 37) + (row * 59) + (c * 83)) % 201) - 100;
+                int value = BlockDc(c, column, row);
                 PutCoefficient(value - predictors[c]);
                 predictors[c] = value;
             }
 
             if (ac)
             {
-                PutCoefficient(1 + ((column + (row * 3) + c) % 30));
+                // The first coefficient changes the samples along a row of the block, the second along a column.
+                if (acCount > 0)
+                {
+                    PutCoefficient(1 + ((column + (row * 3) + c) % 30));
+                }
+
+                if (acCount > 1)
+                {
+                    int value = 1 + (((column * 5) + row + (c * 7)) % 23);
+                    PutCoefficient((column + row) % 2 == 0 ? value : -value);
+                }
+
                 Put(0, 4);
             }
         }
@@ -251,8 +268,8 @@ public partial class JpegDecoderTests
             int mcuRow = mcu / mcusPerLine;
             foreach (int c in components)
             {
-                int h = interleaved && c == 0 ? maxH : 1;
-                int v = interleaved && c == 0 ? maxV : 1;
+                int h = interleaved ? sampling[c].H : 1;
+                int v = interleaved ? sampling[c].V : 1;
                 for (int i = 0; i < h * v; i++)
                 {
                     PutBlock(c, (mcuColumn * h) + (i % h), (mcuRow * v) + (i / h));
@@ -270,6 +287,10 @@ public partial class JpegDecoderTests
             }
         }
     }
+
+    private static int BlockDc(int c, int column, int row) => (((column * 37) + (row * 59) + (c * 83)) % 201) - 100;
+
+    private static int DivideCeil(int value, int divisor) => (value + divisor - 1) / divisor;
 
     private static void WriteSegment(MemoryStream ms, byte marker, byte[] content)
     {
