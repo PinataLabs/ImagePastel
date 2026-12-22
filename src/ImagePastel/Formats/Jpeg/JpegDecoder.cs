@@ -36,6 +36,30 @@ public sealed class JpegDecoder : IImageDecoder, IJpegDecoderOptions, IImageInfo
     /// </summary>
     public IccProfile ColorProfileConversionTarget { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether a component stored at half resolution is interpolated when it is
+    /// scaled to the size of the image. The default, <see langword="false"/>, repeats each stored sample.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When <see langword="true"/>, a component stored at half the width, half the height or both is interpolated
+    /// with a triangle filter. That covers the chroma of 4:2:2, 4:4:0 and 4:2:0 files and the subsampled inks of a
+    /// CMYK or YCCK file. On each halved axis an output sample is 3/4 of the nearest stored sample plus 1/4 of the
+    /// next nearest, which follows from the JFIF siting of chroma samples at the centre of the pixels they cover.
+    /// At the edges of the image the edge sample is repeated. libjpeg calls this fancy upsampling and applies it by
+    /// default, so the pixels are within a few levels of <c>djpeg</c>, and colour edges lose the blocks that
+    /// repeated samples leave.
+    /// </para>
+    /// <para>
+    /// A component at any other ratio is still repeated, such as the quarter-width chroma of 4:1:1. So is every
+    /// component of a lossless JPEG, and of a JPEG inside a TIFF or a Canon CR2 file.
+    /// </para>
+    /// <para>
+    /// The cost is decoding time and one more row of samples per component.
+    /// </para>
+    /// </remarks>
+    public bool SmoothUpsampling { get; set; }
+
     /// <inheritdoc/>
     public Image<TPixel> Decode<TPixel>(Configuration configuration, Stream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
