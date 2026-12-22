@@ -610,7 +610,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
             this.tokens[streamId] = new List<JxlToken>();
 
             // The width of the widest channel, which LZ77 uses.
-            this.imageWidths[streamId] = JxlModularEncoder.ModularCompress(this.streamImages[streamId], this.streamOptions[streamId], streamId, this.tree, this.streamHeaders[streamId], this.tokens[streamId]);
+            this.imageWidths[streamId] = JxlModularEncoder.ModularCompress(this.streamImages[streamId], this.streamOptions[streamId], streamId, this.tree, this.streamHeaders[streamId], this.tokens[streamId], this.cancellationToken);
         }
     }
 

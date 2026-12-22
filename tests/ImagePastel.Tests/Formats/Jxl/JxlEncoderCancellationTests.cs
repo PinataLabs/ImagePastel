@@ -162,6 +162,35 @@ public class JxlEncoderCancellationTests
         Assert.ThrowsAny<OperationCanceledException>(() => JxlEncoderInput<Rgb24>.CopyColorChannels(image, new JxlBitDepth(), gi, Cancelled()));
     }
 
+    // The planes of a 4096x4096 frame take most of the time before the first row is copied, so the token is
+    // checked before each one. It is cancelled as the first plane is allocated, and no other plane follows.
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(1f)]
+    public void ColorPlanes_CancelledAtTheFirst_ThrowsBeforeTheNext(float distance)
+    {
+        using Image<Rgb24> image = JxlEncoderRoundTrip.CreateImage<Rgb24>("noise", Size, Size);
+        using CancellationTokenSource source = new();
+        int planes = 0;
+        HookedAllocator allocator = new()
+        {
+            Allocating = length =>
+            {
+                if (length >= Size * Size)
+                {
+                    planes++;
+                    source.Cancel();
+                }
+            },
+        };
+        JxlEncoder encoder = new() { Distance = distance, Effort = JxlEffort.Fastest };
+        using MemoryStream stream = new();
+
+        Assert.ThrowsAny<OperationCanceledException>(() => new JxlEncoderCore(encoder, allocator).Encode(image, stream, source.Token));
+        Assert.Equal(1, planes);
+        Assert.Equal(0, allocator.Outstanding);
+    }
+
     // The global transforms of a lossless frame, after its colour copy: the range of each channel for the
     // channel palettes, the palettes, then the forward RCT.
     [Fact]
@@ -201,7 +230,7 @@ public class JxlEncoderCancellationTests
             image.Channel[0].Row(0)[1] = 200;
             int imageBuffers = allocator.Outstanding;
             bool cancelled = false;
-            allocator.Allocating = () =>
+            allocator.Allocating = _ =>
             {
                 cancelled = true;
                 source.Cancel();
@@ -230,6 +259,16 @@ public class JxlEncoderCancellationTests
         {
             JxlPlanes.DisposeAll(color);
         }
+    }
+
+    // The alpha copy of a lossy frame of straight alpha, between the XYB conversion and the invisible pixels.
+    [Fact]
+    public void LossyAlphaCopy_CancelledToken_Throws()
+    {
+        using Image<Rgba32> image = new(Size, Size);
+        using Buffer2D<float> alpha = Allocator.Allocate2D<float>(Size, Size);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlEncoderInput<Rgba32>.CopyAlphaPlane(image, alpha, Cancelled()));
     }
 
     // The cost estimate of the whole image, which the palette search at Thorough runs before the groups.
@@ -280,6 +319,29 @@ public class JxlEncoderCancellationTests
         Assert.ThrowsAny<OperationCanceledException>(() => JxlModularEncoder.GatherTreeData(image, 0, 0, new JxlWeightedHeader(), options, samples, ref totalPixels, Cancelled()));
     }
 
+    // The pixel samples of every stream are collected before the first stream's samples are gathered.
+    [Fact]
+    public void TreePixelSamples_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlTreeLearner.CollectPixelSamples(image, new JxlModularOptions(), 0, new List<uint>(), new List<uint>(), new List<int>(), new List<int>(), Cancelled()));
+    }
+
+    // Each channel's gathering first grows a list per predictor and property, which copies every sample so
+    // far. These samples are the first, so the table has none to rebuild and only the lists can throw.
+    [Fact]
+    public void TreeSampleLists_CancelledToken_ThrowsBeforeTheyGrow()
+    {
+        JxlModularOptions options = new();
+        JxlTreeSamples samples = new();
+        samples.SetPredictor(JxlPredictor.Best, options.WpTreeMode);
+        samples.SetProperties(options.SplittingHeuristicsProperties, options.WpTreeMode);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => samples.PrepareForSamples(1000, Cancelled()));
+        Assert.Equal(0, samples.RTokens(0).Capacity);
+    }
+
     // Each channel's gathering rebuilds the table that merges equal samples, which holds every sample so far.
     [Fact]
     public void TreeSampleTable_CancelledToken_Throws()
@@ -290,7 +352,7 @@ public class JxlEncoderCancellationTests
     }
 
     // The pass that counts the tokens and extra bits of each property value for one predictor checks the token
-    // every 1,048,576 samples, from the first.
+    // every 262,144 samples, from the first.
     [Fact]
     public void TreeSplitCounts_CancelledToken_Throws()
     {
@@ -302,13 +364,13 @@ public class JxlEncoderCancellationTests
         Assert.ThrowsAny<OperationCanceledException>(() => JxlTreeLearner.CollectExtraBitsIncrease(samples, false, samples.RTokens(0), countIncrease, extraBitsIncrease, 0, 1000, 0, maxSymbols, Cancelled()));
     }
 
-    // The partition of a node's samples checks the token every 1,048,576 samples of progress. This one starts
+    // The partition of a node's samples checks the token every 262,144 samples of progress. This one starts
     // one sample before the first check, and moves every sample before the position, as the property value of
     // each is at most the split value.
     [Fact]
     public void TreeSplitPartition_CancelledToken_Throws()
     {
-        const int Check = 1 << 20;
+        const int Check = 1 << 18;
         JxlTreeSamples samples = CreateSplittableSamples(Check + 10_000, propertyCount: 7);
         Assert.True(samples.NumDistinctSamples > Check + 100);
 
@@ -327,6 +389,16 @@ public class JxlEncoderCancellationTests
 
         source.Cancel();
         Assert.ThrowsAny<OperationCanceledException>(encoder.ComputeTokens);
+    }
+
+    // One stream of the token pass checks per row, past the check of the stream loop.
+    [Fact]
+    public void ModularStreamTokens_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+        List<JxlPropertyDecisionNode> tree = JxlModularEncoder.TokenizeTree(JxlModularEncoder.PredefinedTreeWpFixedDc(64 * 64 * 3, 8), new List<JxlToken>());
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlModularEncoder.ModularCompress(image, new JxlModularOptions(), 0, tree, new JxlGroupHeader(), new List<JxlToken>(), Cancelled()));
     }
 
     [Fact]
@@ -439,6 +511,17 @@ public class JxlEncoderCancellationTests
             {
                 JxlPlanes.DisposeAll(opsin);
             }
+        });
+
+    // The DC of one LF group checks per row, past the check of the group loop.
+    [Fact]
+    public void VarDctDc_CancelledToken_Throws()
+        => AssertProbeSiteThrows((frameHeader, encState) =>
+        {
+            using JxlModularFrameEncoder encModular = new(frameHeader, encState.SpeedTier, Allocator, encState.CancellationToken);
+            float[][] dc = new float[3][];
+            Array.Fill(dc, new float[encState.XSizeBlocks * encState.YSizeBlocks]);
+            encModular.AddVarDctDc(frameHeader, dc, encState.FrameDim.DcGroupRect(0), 0, encState);
         });
 
     [Fact]
@@ -604,16 +687,16 @@ public class JxlEncoderCancellationTests
 
     private static CancellationToken Cancelled() => new(canceled: true);
 
-    // Counts the buffers in use, and calls a hook at each allocation.
+    // Counts the buffers in use, and calls a hook with the length of each allocation.
     private sealed class HookedAllocator : MemoryAllocator
     {
         public int Outstanding { get; private set; }
 
-        public Action Allocating { get; set; }
+        public Action<int> Allocating { get; set; }
 
         public override IMemoryOwner<T> Allocate<T>(int length, AllocationOptions options = AllocationOptions.None)
         {
-            this.Allocating?.Invoke();
+            this.Allocating?.Invoke(length);
             this.Outstanding++;
             return new Owner<T>(this, new T[length]);
         }

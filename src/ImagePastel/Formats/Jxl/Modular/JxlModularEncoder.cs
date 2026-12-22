@@ -155,7 +155,7 @@ internal static class JxlModularEncoder
         for (int i = start; i < stop; i++)
         {
             maxC = Math.Max(images[i].Channel.Count, maxC);
-            JxlTreeLearner.CollectPixelSamples(images[i], options[i], (uint)i, groupPixelCount, channelPixelCount, pixelSamples, diffSamples);
+            JxlTreeLearner.CollectPixelSamples(images[i], options[i], (uint)i, groupPixelCount, channelPixelCount, pixelSamples, diffSamples, cancellationToken);
         }
 
         JxlStaticPropRange range = default;
@@ -292,8 +292,9 @@ internal static class JxlModularEncoder
     /// <param name="tree">The global tree, as the decoder reads it.</param>
     /// <param name="header">The group header to fill.</param>
     /// <param name="tokens">The tokens to add to.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
     /// <returns>The width of the widest channel coded.</returns>
-    public static int ModularCompress(JxlModularImage image, JxlModularOptions options, int groupId, List<JxlPropertyDecisionNode> tree, JxlGroupHeader header, List<JxlToken> tokens)
+    public static int ModularCompress(JxlModularImage image, JxlModularOptions options, int groupId, List<JxlPropertyDecisionNode> tree, JxlGroupHeader header, List<JxlToken> tokens, CancellationToken cancellationToken)
     {
         int nbChannels = image.Channel.Count;
 
@@ -353,7 +354,7 @@ internal static class JxlModularEncoder
                 continue;
             }
 
-            EncodeModularChannelMaAns(image, i, header.WpHeader, tree, tokens, groupId);
+            EncodeModularChannelMaAns(image, i, header.WpHeader, tree, tokens, groupId, cancellationToken);
         }
 
         // Make sure we actually wrote all tokens
@@ -509,7 +510,7 @@ internal static class JxlModularEncoder
     // libjxl takes a fast path here when the tree only uses the weighted predictor and its property
     // within a small range, which kWPFixedDC does. The port always takes the general path: it gives
     // the same tokens and shares the decoder's prediction code.
-    private static void EncodeModularChannelMaAns(JxlModularImage image, int chan, JxlWeightedHeader wpHeader, List<JxlPropertyDecisionNode> globalTree, List<JxlToken> tokens, int groupId)
+    private static void EncodeModularChannelMaAns(JxlModularImage image, int chan, JxlWeightedHeader wpHeader, List<JxlPropertyDecisionNode> globalTree, List<JxlToken> tokens, int groupId, CancellationToken cancellationToken)
     {
         JxlModularChannel channel = image.Channel[chan];
         DebugGuard.IsTrue(channel.W != 0 && channel.H != 0, "Channel is not empty");

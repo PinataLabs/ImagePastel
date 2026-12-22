@@ -70,7 +70,8 @@ internal static class JxlTreeLearner
     /// <param name="channelPixelCount">The pixel count of each channel, to add to.</param>
     /// <param name="pixelSamples">The sampled pixel values, to add to.</param>
     /// <param name="diffSamples">The sampled differences to the left neighbour, to add to.</param>
-    public static void CollectPixelSamples(JxlModularImage image, JxlModularOptions options, uint groupId, List<uint> groupPixelCount, List<uint> channelPixelCount, List<int> pixelSamples, List<int> diffSamples)
+    /// <param name="cancellationToken">The token that cancels the encode, checked once at the start.</param>
+    public static void CollectPixelSamples(JxlModularImage image, JxlModularOptions options, uint groupId, List<uint> groupPixelCount, List<uint> channelPixelCount, List<int> pixelSamples, List<int> diffSamples, CancellationToken cancellationToken)
     {
         if (options.NbRepeats == 0)
         {
