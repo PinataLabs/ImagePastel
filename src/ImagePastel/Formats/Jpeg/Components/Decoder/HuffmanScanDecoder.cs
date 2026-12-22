@@ -404,6 +404,8 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
 
         for (int j = 0; j < mcusPerColumn; j++)
         {
+            this.cancellationToken.ThrowIfCancellationRequested();
+
             for (int i = 0; i < mcusPerLine; i++)
             {
                 // Scan an interleaved mcu... process components in order
