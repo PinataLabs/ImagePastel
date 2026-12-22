@@ -499,6 +499,7 @@ public partial class JpegDecoderTests
         { "no block", Array.Empty<byte>() },
         { "even data", ImageResourceBlock(0x03ED, 0, new byte[] { 1, 2 }) },
         { "odd data", ImageResourceBlock(0x03ED, 0, new byte[] { 1, 2, 3 }) },
+        { "odd data without its pad byte", ImageResourceBlock(0x03ED, 0, new byte[] { 1, 2, 3 }).AsSpan(0, 15).ToArray() },
         { "no data", ImageResourceBlock(0x03ED, 0, Array.Empty<byte>()) },
         { "odd name", ImageResourceBlock(0x03ED, 3, new byte[] { 1, 2 }) },
         { "even name", ImageResourceBlock(0x03ED, 4, new byte[] { 1, 2 }) },

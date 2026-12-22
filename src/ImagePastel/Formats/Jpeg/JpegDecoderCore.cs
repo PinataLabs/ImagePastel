@@ -1037,8 +1037,15 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                     break;
                 }
 
-                // The data is padded to an even size, which the resource data size does not count.
-                blockDataSpan = blockDataSpan.Slice(Math.Min(resourceDataSize + (resourceDataSize & 1), blockDataSpan.Length));
+                blockDataSpan = blockDataSpan.Slice(resourceDataSize);
+
+                // Odd data has a pad byte that the data size does not count. Some writers may leave it out.
+                if ((resourceDataSize & 1) != 0
+                    && blockDataSpan.Length > 0
+                    && !ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
+                {
+                    blockDataSpan = blockDataSpan.Slice(1);
+                }
             }
         }
         else
