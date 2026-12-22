@@ -1,6 +1,7 @@
 // Copyright (c) PinataLabs.
 // Licensed under the Apache License, Version 2.0.
 
+using System;
 using System.Linq;
 using Xunit;
 
@@ -71,6 +72,17 @@ public class BayerMosaicTests
                 Assert.Equal(gradient[y, x, sampled], demosaiced[y, x, sampled]);
             }
         }
+    }
+
+    [Theory]
+    [InlineData(1, 4)]
+    [InlineData(4, 1)]
+    [InlineData(1, 1)]
+    public void DemosaicBilinear_RefusesAMosaicWithoutAWholeBayerBlock(int width, int height)
+    {
+        BayerMosaic mosaic = BayerMosaic.FromRgb(Gradient(width, height), BayerPhase.Rggb);
+
+        Assert.Throws<ArgumentException>(() => mosaic.DemosaicBilinear());
     }
 
     private static RgbRaster Gradient(int width, int height)

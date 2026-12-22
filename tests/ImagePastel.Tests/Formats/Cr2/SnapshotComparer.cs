@@ -17,9 +17,10 @@ internal sealed class SnapshotComparer(string directory, bool regenerate, int ma
 
     private const int EightBitStep = 257;
 
-    public static bool RegenerateRequested => Environment.GetEnvironmentVariable(RegenerateVariable) == "1";
+    public static SnapshotComparer FromEnvironment(string directory) => FromEnvironment(directory, Environment.GetEnvironmentVariable);
 
-    public static SnapshotComparer FromEnvironment(string directory) => new(directory, RegenerateRequested);
+    internal static SnapshotComparer FromEnvironment(string directory, Func<string, string> getVariable) =>
+        new(directory, getVariable(RegenerateVariable) == "1");
 
     public SnapshotResult Compare(string name, RgbRaster output)
     {
