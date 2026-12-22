@@ -44,7 +44,8 @@ internal sealed class JpegFrame : IDisposable
     /// Gets or sets a value indicating whether the frame is encoded using multiple scans (SOS markers).
     /// </summary>
     /// <remarks>
-    /// This is true for progressive and baseline non-interleaved images.
+    /// This is true for progressive images, and for baseline images whose first scan does not hold every component.
+    /// The spectral buffers then hold the whole image, which is converted after the last scan.
     /// </remarks>
     public bool MultiScan { get; set; }
 

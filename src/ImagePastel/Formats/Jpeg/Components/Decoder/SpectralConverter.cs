@@ -32,7 +32,7 @@ internal abstract class SpectralConverter
     /// </summary>
     /// <remarks>
     /// Called once per decoded spectral stride in <see cref="HuffmanScanDecoder"/>
-    /// only for baseline interleaved jpeg images.
+    /// only when the first scan of a baseline jpeg holds every component (see <see cref="JpegFrame.MultiScan"/>).
     /// Spectral 'stride' doesn't particularly mean 'single stride'.
     /// Actual stride height depends on the subsampling factor of the given image.
     /// </remarks>
@@ -42,7 +42,7 @@ internal abstract class SpectralConverter
     /// Marks current converter state as 'converted'.
     /// </summary>
     /// <remarks>
-    /// This must be called only for baseline interleaved jpeg's.
+    /// This must be called only after a conversion in strides, see <see cref="ConvertStrideBaseline"/>.
     /// </remarks>
     public void CommitConversion()
     {
