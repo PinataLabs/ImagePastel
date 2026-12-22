@@ -48,7 +48,7 @@ public sealed class JpegDecoder : IImageDecoder, IJpegDecoderOptions, IImageInfo
     /// next nearest, which follows from the JFIF siting of chroma samples at the centre of the pixels they cover.
     /// At the edges of the image the edge sample is repeated. libjpeg calls this fancy upsampling and applies it by
     /// default, so the pixels are within a few levels of <c>djpeg</c>, and colour edges lose the blocks that
-    /// repeated samples leave.
+    /// repeated samples leave. An image 4 pixels wide or less is an exception: <c>djpeg</c> repeats its samples.
     /// </para>
     /// <para>
     /// A component at any other ratio is still repeated, such as the quarter-width chroma of 4:1:1. So is every

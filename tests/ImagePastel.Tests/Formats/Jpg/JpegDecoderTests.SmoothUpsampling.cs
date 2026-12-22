@@ -2,11 +2,14 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.IO;
 using System.Linq;
 using PinataLabs.ImagePastel.ColorManagement;
 using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Memory;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using Xunit;
@@ -249,6 +252,31 @@ public partial class JpegDecoderTests
     }
 
     [Fact]
+    public void Decode_SmoothUpsampling_OutOfMemoryAtAnyAllocation_ReturnsEachBufferOnce()
+    {
+        byte[] jpeg = BuildSubsampledJpeg(SubsampledColour.YCbCr, "22 11 11", 37, 45);
+        bool completed = false;
+        for (int allowed = 0; !completed; allowed++)
+        {
+            var allocator = new FailingAllocator { AllocationsBeforeFailure = allowed };
+            allocator.EnableNonThreadSafeLogging();
+            var configuration = new Configuration(new JpegConfigurationModule()) { MemoryAllocator = allocator };
+            try
+            {
+                using Image<Rgba32> image = Image.Load<Rgba32>(configuration, jpeg, new JpegDecoder { SmoothUpsampling = true });
+                completed = true;
+            }
+            catch (OutOfMemoryException)
+            {
+            }
+
+            Assert.Equal(
+                allocator.AllocationLog.Select(x => x.HashCodeOfBuffer).OrderBy(x => x),
+                allocator.ReturnLog.Select(x => x.HashCodeOfBuffer).OrderBy(x => x));
+        }
+    }
+
+    [Fact]
     public void Decode_SmoothUpsampling_IsOffByDefault_AndRepeatsEachSample()
     {
         Assert.False(new JpegDecoder().SmoothUpsampling);
@@ -481,5 +509,21 @@ public partial class JpegDecoderTests
 
         ms.Write(new byte[] { 0xFF, JpegConstants.Markers.EOI });
         return ms.ToArray();
+    }
+
+    // Throws OutOfMemoryException once AllocationsBeforeFailure more allocations have been made.
+    private sealed class FailingAllocator : TestMemoryAllocator
+    {
+        public int AllocationsBeforeFailure { get; set; }
+
+        public override IMemoryOwner<T> Allocate<T>(int length, AllocationOptions options = AllocationOptions.None)
+        {
+            if (this.AllocationsBeforeFailure-- == 0)
+            {
+                throw new OutOfMemoryException();
+            }
+
+            return base.Allocate<T>(length, options);
+        }
     }
 }

@@ -84,7 +84,15 @@ internal class JpegComponentPostProcessor : IDisposable
 
         if (GetRowDelay(frame, smooth) > 0)
         {
-            this.carriedRow = memoryAllocator.Allocate<float>(postProcessorBufferSize.Width);
+            try
+            {
+                this.carriedRow = memoryAllocator.Allocate<float>(postProcessorBufferSize.Width);
+            }
+            catch
+            {
+                this.ColorBuffer.Dispose();
+                throw;
+            }
         }
     }
 
