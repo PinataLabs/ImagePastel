@@ -250,7 +250,7 @@ public class JxlEncAcStrategyTests
             const int bx = 40;
             const int by = 32;
 
-            JxlEncAcStrategy.ProcessRect(config, JxlSpeedTier.Squirrel, distance, new JxlRect(bx, by, 8, 8), cmap, acStrategy, new JxlAcsScratch());
+            JxlEncAcStrategy.ProcessRect(config, JxlSpeedTier.Squirrel, distance, new JxlRect(bx, by, 8, 8), cmap, acStrategy, new JxlAcsScratch(), CancellationToken.None);
 
             string[] rows = new string[8];
             for (int iy = 0; iy < 8; iy++)

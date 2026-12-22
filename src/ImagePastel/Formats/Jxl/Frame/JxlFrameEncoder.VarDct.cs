@@ -196,7 +196,7 @@ internal static partial class JxlFrameEncoder
             {
                 using Buffer2D<float> alpha = allocator.Allocate2D<float>(image.Width, image.Height);
                 JxlEncoderInput<TPixel>.CopyAlphaPlane(image, alpha);
-                SimplifyInvisible(color, alpha, image.Width, image.Height, lossless: false);
+                SimplifyInvisible(color, alpha, image.Width, image.Height, lossless: false, encState.CancellationToken);
             }
 
             PadImageToBlockMultipleInPlace(color, image.Width, image.Height, paddedX, paddedY);
@@ -211,6 +211,7 @@ internal static partial class JxlFrameEncoder
                 origOpsin = new Buffer2D<float>[3];
                 for (int c = 0; c < 3; c++)
                 {
+                    encState.CancellationToken.ThrowIfCancellationRequested();
                     origOpsin[c] = allocator.Allocate2D<float>((int)frameDim.XSize, (int)frameDim.YSize);
                     JxlPlanes.CopyRows(color[c], origOpsin[c], (int)frameDim.XSize, (int)frameDim.YSize);
                 }
@@ -289,12 +290,13 @@ internal static partial class JxlFrameEncoder
     // might be overkill...
     // The image is the xsize x ysize top-left of the planes; each plane is done in turn, in place, so a
     // pixel reads the new values of its left and upper neighbours.
-    private static void SimplifyInvisible(Buffer2D<float>[] image, Buffer2D<float> alpha, int xsize, int ysize, bool lossless)
+    internal static void SimplifyInvisible(Buffer2D<float>[] image, Buffer2D<float> alpha, int xsize, int ysize, bool lossless, CancellationToken cancellationToken)
     {
         for (int c = 0; c < 3; ++c)
         {
             for (int y = 0; y < ysize; ++y)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Span<float> row = image[c].DangerousGetRowSpan(y);
                 Span<float> prow = y > 0 ? image[c].DangerousGetRowSpan(y - 1) : default;
                 Span<float> nrow = y + 1 < ysize ? image[c].DangerousGetRowSpan(y + 1) : default;
@@ -424,7 +426,7 @@ internal static partial class JxlFrameEncoder
         JxlPixelStatsForChromacityAdjustment pixelStats = default;
         if (encState.SpeedTier <= JxlSpeedTier.Squirrel)
         {
-            pixelStats.Calc(opsin, rect);
+            pixelStats.Calc(opsin, rect, encState.CancellationToken);
         }
 
         // For X take the most severe adjustment.
@@ -482,7 +484,7 @@ internal static partial class JxlFrameEncoder
         }
     }
 
-    private static void ComputeAllCoeffOrders(JxlPassesEncoderState encState)
+    internal static void ComputeAllCoeffOrders(JxlPassesEncoderState encState)
     {
         (uint usedOrders, uint customizedOrders) = JxlEncCoeffOrder.ComputeUsedOrders(encState.SpeedTier, encState.AcStrategy);
         if (encState.NaturalCoeffOrders)
@@ -491,7 +493,7 @@ internal static partial class JxlFrameEncoder
         }
 
         uint allUsedOrders = 0;
-        JxlEncCoeffOrder.ComputeCoeffOrder(encState.SpeedTier, encState.Coeffs, encState.AcStrategy, encState.FrameDim, ref allUsedOrders, usedOrders, customizedOrders, encState.CoeffOrders);
+        JxlEncCoeffOrder.ComputeCoeffOrder(encState.SpeedTier, encState.Coeffs, encState.AcStrategy, encState.FrameDim, ref allUsedOrders, usedOrders, customizedOrders, encState.CoeffOrders, encState.CancellationToken);
         encState.UsedOrders = allUsedOrders;
         encState.UsedAcs |= usedOrders;
     }

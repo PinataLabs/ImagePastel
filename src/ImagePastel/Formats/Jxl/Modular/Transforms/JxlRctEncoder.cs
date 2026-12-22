@@ -5,6 +5,7 @@
 // Copyright (c) the JPEG XL Project Authors. BSD 3-Clause License; see THIRD-PARTY-NOTICES.TXT.
 
 using System;
+using System.Threading;
 using static PinataLabs.ImagePastel.Formats.Jxl.Modular.Transforms.JxlTransform;
 
 namespace PinataLabs.ImagePastel.Formats.Jxl.Modular.Transforms;
@@ -18,8 +19,9 @@ internal static class JxlRctEncoder
     /// <param name="input">The image.</param>
     /// <param name="beginC">The first channel.</param>
     /// <param name="rctType">The RCT type: permutation * 7 + decorrelation.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
     /// <returns><see langword="false"/> for type 0, which changes nothing; otherwise <see langword="true"/>.</returns>
-    public static bool FwdRct(JxlModularImage input, int beginC, int rctType)
+    public static bool FwdRct(JxlModularImage input, int beginC, int rctType, CancellationToken cancellationToken)
     {
         CheckEqualChannels(input, (uint)beginC, (uint)beginC + 2);
         if (rctType == 0)
@@ -29,7 +31,7 @@ internal static class JxlRctEncoder
         }
 
         JxlModularChannel[] chs = { input.Channel[beginC], input.Channel[beginC + 1], input.Channel[beginC + 2] };
-        FwdRct(chs, chs, rctType);
+        FwdRct(chs, chs, rctType, cancellationToken);
         return true;
     }
 
@@ -40,7 +42,8 @@ internal static class JxlRctEncoder
     /// <param name="input">The three input channels, all the same size.</param>
     /// <param name="output">The three output channels, the size of the input ones.</param>
     /// <param name="rctType">The RCT type: permutation * 7 + decorrelation.</param>
-    public static void FwdRct(JxlModularChannel[] input, JxlModularChannel[] output, int rctType)
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
+    public static void FwdRct(JxlModularChannel[] input, JxlModularChannel[] output, int rctType, CancellationToken cancellationToken)
     {
         // Permutation: 0=RGB, 1=GBR, 2=BRG, 3=RBG, 4=GRB, 5=BGR
         int permutation = rctType / 7;
@@ -60,6 +63,7 @@ internal static class JxlRctEncoder
         // result. Each sample reads all three inputs before it writes, so the rows can be the same.
         for (int y = 0; y < h; y++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             FwdRctRow(transform, w, inp[0].Row(y), inp[1].Row(y), inp[2].Row(y), output[0].Row(y), output[1].Row(y), output[2].Row(y));
         }
     }

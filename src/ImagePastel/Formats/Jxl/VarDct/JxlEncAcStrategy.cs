@@ -7,6 +7,7 @@
 // Copyright (c) the JPEG XL Project Authors. BSD 3-Clause License; see THIRD-PARTY-NOTICES.TXT.
 
 using System;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Memory;
@@ -158,7 +159,8 @@ internal static class JxlEncAcStrategy
     /// <param name="cmap">The chroma-from-luma map as it stands before this tile's fit.</param>
     /// <param name="acStrategy">The strategy image.</param>
     /// <param name="scratch">Working memory, or null from Cheetah up.</param>
-    public static void ProcessRect(JxlAcsConfig config, JxlSpeedTier speedTier, float distance, JxlRect rect, JxlColorCorrelation cmap, JxlAcStrategyImage acStrategy, JxlAcsScratch scratch)
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row of blocks in each step of the search.</param>
+    public static void ProcessRect(JxlAcsConfig config, JxlSpeedTier speedTier, float distance, JxlRect rect, JxlColorCorrelation cmap, JxlAcStrategyImage acStrategy, JxlAcsScratch scratch, CancellationToken cancellationToken)
     {
         // In Cheetah mode, use DCT8 everywhere and uniform quantization.
         if (speedTier >= JxlSpeedTier.Cheetah)
@@ -167,7 +169,7 @@ internal static class JxlEncAcStrategy
             return;
         }
 
-        ProcessRectAcs(config, speedTier, distance, rect, cmap, acStrategy, scratch);
+        ProcessRectAcs(config, speedTier, distance, rect, cmap, acStrategy, scratch, cancellationToken);
     }
 
     /// <summary>
@@ -407,7 +409,7 @@ internal static class JxlEncAcStrategy
 
     // libjxl's ProcessRectACS from Hare down: the best 8x8 strategy of each block of the tile, then the
     // aligned merges into larger DCTs, then below Hare the non-aligned ones.
-    private static void ProcessRectAcs(JxlAcsConfig config, JxlSpeedTier speedTier, float butteraugliTarget, JxlRect rect, JxlColorCorrelation cmap, JxlAcStrategyImage acStrategy, JxlAcsScratch scratch)
+    private static void ProcessRectAcs(JxlAcsConfig config, JxlSpeedTier speedTier, float butteraugliTarget, JxlRect rect, JxlColorCorrelation cmap, JxlAcStrategyImage acStrategy, JxlAcsScratch scratch, CancellationToken cancellationToken)
     {
         // Main philosophy here:
         // 1. First find best 8x8 transform for each area.
@@ -443,6 +445,7 @@ internal static class JxlEncAcStrategy
         float mul8x8 = K8x8Mul2 + (K8x8Mul1 / (butteraugliTarget + K8x8Base));
         for (int iy = 0; iy < rect.YSize; iy++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             for (int ix = 0; ix < rect.XSize; ix++)
             {
                 JxlAcStrategyType bestOf8x8s = FindBest8x8Transform(8 * (bx + ix), 8 * (by + iy), speedTier, butteraugliTarget, config, cmapFactors, scratch, out float entropy);
@@ -465,6 +468,7 @@ internal static class JxlEncAcStrategy
             JxlAcStrategy acs = JxlAcStrategy.FromRawStrategy((int)type);
             for (int cy = 0; cy + acs.CoveredBlocksY - 1 < ysize; cy += acs.CoveredBlocksY)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 for (int cx = 0; cx + acs.CoveredBlocksX - 1 < xsize; cx += acs.CoveredBlocksX)
                 {
                     if (cy + 7 < ysize && cx + 7 < xsize)
@@ -565,6 +569,7 @@ internal static class JxlEncAcStrategy
         // the non-2-aligned blocks.
         for (int cy = 0; cy + 1 < ysize; ++cy)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             for (int cx = 0; cx + 1 < xsize; ++cx)
             {
                 if ((cy | cx) % 2 != 0)
@@ -579,6 +584,7 @@ internal static class JxlEncAcStrategy
         int step = speedTier >= JxlSpeedTier.Tortoise ? 2 : 1;
         for (int cy = 0; cy + 3 < ysize; cy += step)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             for (int cx = 0; cx + 3 < xsize; cx += step)
             {
                 if ((cy | cx) % 4 == 0)

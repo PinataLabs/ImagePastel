@@ -68,7 +68,7 @@ internal static class JxlEntropyEncoder
     /// <param name="tokens">The token streams that share the codes; replaced when LZ77 is used.</param>
     /// <param name="codes">The codes to fill.</param>
     /// <param name="writer">The writer, or <see langword="null"/> to estimate the cost only.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per stream and per histogram.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per stream and as <see cref="JxlEntropyEncodingData.BuildAndStoreEntropyCodes"/> does.</param>
     /// <returns>The cost in bits.</returns>
     public static long BuildAndEncodeHistograms(JxlHistogramParams parameters, int numContexts, IReadOnlyList<List<JxlToken>> tokens, JxlEntropyEncodingData codes, JxlBitWriter writer, CancellationToken cancellationToken)
     {

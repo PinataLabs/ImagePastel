@@ -2,15 +2,18 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jxl;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
+using PinataLabs.ImagePastel.Formats.Jxl.Entropy;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Formats.Jxl.Headers;
 using PinataLabs.ImagePastel.Formats.Jxl.Modular;
+using PinataLabs.ImagePastel.Formats.Jxl.Modular.Transforms;
 using PinataLabs.ImagePastel.Formats.Jxl.RenderPipeline;
 using PinataLabs.ImagePastel.Formats.Jxl.VarDct;
 using PinataLabs.ImagePastel.Memory;
@@ -109,6 +112,28 @@ public class JxlEncoderCancellationTests
         Assert.ThrowsAny<OperationCanceledException>(() => encoder.EncodeGlobalInfo(new JxlBitWriter()));
     }
 
+    // The clustering of the contexts' histograms runs between the counts and the hybrid uint search, which
+    // check the token themselves. These two are far enough apart to become a cluster each, so no context is
+    // left for the assignment, which checks too: only the check per new cluster can throw.
+    [Fact]
+    public void HistogramClustering_CancelledToken_Throws()
+    {
+        JxlHistogram[] input = { new(), new() };
+        for (int i = 0; i < 100; i++)
+        {
+            input[0].Add(1);
+            input[1].Add(2);
+        }
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlHistogramClustering.ClusterHistograms(new JxlHistogramParams(), input, JxlHistogramClustering.ClustersLimit, new List<JxlHistogram>(), out _, Cancelled()));
+    }
+
+    // The hybrid uint search checks once per histogram, but one histogram can hold most of the frame's tokens,
+    // and the search reads them once per configuration it tries.
+    [Fact]
+    public void HybridUintCost_CancelledToken_Throws()
+        => Assert.ThrowsAny<OperationCanceledException>(() => JxlEntropyEncodingData.EstimateTokenCost(new List<uint> { 1 }, new JxlHybridUintConfig(4, 2, 0), new JxlHistogram(), Cancelled()));
+
     // Each section writes its streams one at a time, after the histograms of all of them.
     [Fact]
     public void ModularSections_CancelledToken_Throws()
@@ -135,6 +160,59 @@ public class JxlEncoderCancellationTests
         using JxlModularImage gi = JxlModularImage.Create(Allocator, Size, Size, 8, 3);
 
         Assert.ThrowsAny<OperationCanceledException>(() => JxlEncoderInput<Rgb24>.CopyColorChannels(image, new JxlBitDepth(), gi, Cancelled()));
+    }
+
+    // The global transforms of a lossless frame, after its colour copy: the range of each channel for the
+    // channel palettes, the palettes, then the forward RCT.
+    [Fact]
+    public void ForwardRct_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlRctEncoder.FwdRct(image, 0, 6, Cancelled()));
+    }
+
+    [Fact]
+    public void ChannelRange_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlTransformEncoder.ComputeMinMax(image.Channel[0], out _, out _, Cancelled()));
+    }
+
+    [Fact]
+    public void ForwardPalette_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => ForwardPalette(image, Cancelled()));
+    }
+
+    // The palette channel is allocated once the colours are counted, so the token is cancelled there and the
+    // pass that writes the indices is the next to check it. The palette is not in the image yet.
+    [Fact]
+    public void ForwardPalette_CancelledBeforeTheIndices_ThrowsAndFreesThePalette()
+    {
+        using CancellationTokenSource source = new();
+        HookedAllocator allocator = new();
+        using (JxlModularImage image = JxlModularImage.Create(allocator, 64, 64, 8, 3))
+        {
+            image.Channel[0].Row(0)[0] = 100;
+            image.Channel[0].Row(0)[1] = 200;
+            int imageBuffers = allocator.Outstanding;
+            bool cancelled = false;
+            allocator.Allocating = () =>
+            {
+                cancelled = true;
+                source.Cancel();
+            };
+
+            Assert.ThrowsAny<OperationCanceledException>(() => ForwardPalette(image, source.Token));
+            Assert.True(cancelled);
+            Assert.Equal(imageBuffers, allocator.Outstanding);
+        }
+
+        Assert.Equal(0, allocator.Outstanding);
     }
 
     // The colour copy and the XYB conversion of a lossy frame, before its first tile.
@@ -325,6 +403,27 @@ public class JxlEncoderCancellationTests
         }
     }
 
+    // One tile of the search checks per row of blocks in each step, past the check of the tile loop.
+    [Fact]
+    public void AcStrategySearch_CancelledToken_Throws()
+    {
+        const int TileSize = 64;
+        Buffer2D<float>[] opsin = AllocatePlanes(TileSize, TileSize);
+        using Buffer2D<float> quantField = Allocator.Allocate2D<float>(TileSize / 8, TileSize / 8, AllocationOptions.Clean);
+        using Buffer2D<float> mask1x1 = Allocator.Allocate2D<float>(TileSize, TileSize, AllocationOptions.Clean);
+        try
+        {
+            JxlAcsConfig config = JxlEncAcStrategy.Init(JxlSpeedTier.Squirrel, 1f, opsin, quantField, mask1x1, new JxlDequantMatrices());
+            JxlAcStrategyImage acStrategy = new(TileSize / 8, TileSize / 8);
+
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlEncAcStrategy.ProcessRect(config, JxlSpeedTier.Squirrel, 1f, new JxlRect(0, 0, TileSize / 8, TileSize / 8), new JxlColorCorrelation(TileSize, TileSize), acStrategy, new JxlAcsScratch(), Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
     // The coefficients of each group and the DC of each LF group.
     [Fact]
     public void VarDctGroups_CancelledToken_Throws()
@@ -360,6 +459,58 @@ public class JxlEncoderCancellationTests
     [Fact]
     public void Reconstruction_CancelledToken_Throws()
         => AssertProbeSiteThrows((frameHeader, encState) => JxlPlanes.DisposeAll(JxlEncReconstruct.ReconstructImage(frameHeader, encState, Allocator)));
+
+    // The error of each block of a reconstruction, after the reconstruction's own checks.
+    [Fact]
+    public void EpfErrorImage_CancelledToken_Throws()
+    {
+        Buffer2D<float>[] opsin = AllocatePlanes(Size, Size);
+        try
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlEncHeuristics.ComputeErrorImage(opsin, opsin, opsin[0], Size / 8, Size / 8, Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
+    // The count of the zero coefficients that sets the coefficient orders, before the AC tokenization.
+    [Fact]
+    public void CoefficientOrders_CancelledToken_Throws()
+        => AssertProbeSiteThrows((_, encState) => JxlFrameEncoder.ComputeAllCoeffOrders(encState));
+
+    // The colour of the invisible pixels, which a lossy encode of straight alpha replaces after the XYB conversion.
+    [Fact]
+    public void InvisiblePixels_CancelledToken_Throws()
+    {
+        Buffer2D<float>[] opsin = AllocatePlanes(Size, Size);
+        try
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlFrameEncoder.SimplifyInvisible(opsin, opsin[0], Size, Size, lossless: false, Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
+    // The largest steps of the X and B planes, before the adaptive quantization map.
+    [Fact]
+    public void ChromacityPixelStats_CancelledToken_Throws()
+    {
+        Buffer2D<float>[] opsin = AllocatePlanes(Size, Size);
+        JxlRect rect = new(0, 0, Size, Size);
+        try
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlPixelStatsForChromacityAdjustment.CalcPlane(opsin[0], rect, Cancelled()));
+            Assert.ThrowsAny<OperationCanceledException>(() => default(JxlPixelStatsForChromacityAdjustment).CalcExposedBlue(opsin[1], opsin[2], rect, Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
 
     // A Thorough lossy encode whose token is cancelled in the probe, where the site runs on the encoder's
     // own state. The encode then stops at its next check.
@@ -443,5 +594,53 @@ public class JxlEncoderCancellationTests
         return planes;
     }
 
+    private static bool ForwardPalette(JxlModularImage image, CancellationToken cancellationToken)
+    {
+        uint nbColors = 16;
+        uint nbDeltas = 0;
+        JxlPredictor predictor = JxlPredictor.Zero;
+        return JxlPaletteEncoder.FwdPalette(image, 0, 2, ref nbColors, ref nbDeltas, ordered: true, ref predictor, cancellationToken);
+    }
+
     private static CancellationToken Cancelled() => new(canceled: true);
+
+    // Counts the buffers in use, and calls a hook at each allocation.
+    private sealed class HookedAllocator : MemoryAllocator
+    {
+        public int Outstanding { get; private set; }
+
+        public Action Allocating { get; set; }
+
+        public override IMemoryOwner<T> Allocate<T>(int length, AllocationOptions options = AllocationOptions.None)
+        {
+            this.Allocating?.Invoke();
+            this.Outstanding++;
+            return new Owner<T>(this, new T[length]);
+        }
+
+        protected internal override int GetBufferCapacityInBytes() => int.MaxValue;
+
+        private sealed class Owner<T> : IMemoryOwner<T>
+        {
+            private readonly HookedAllocator allocator;
+            private bool disposed;
+
+            public Owner(HookedAllocator allocator, T[] array)
+            {
+                this.allocator = allocator;
+                this.Memory = array;
+            }
+
+            public Memory<T> Memory { get; }
+
+            public void Dispose()
+            {
+                if (!this.disposed)
+                {
+                    this.disposed = true;
+                    this.allocator.Outstanding--;
+                }
+            }
+        }
+    }
 }
