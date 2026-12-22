@@ -3,6 +3,7 @@
 
 using System;
 using System.Globalization;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Memory;
 using Xunit;
@@ -64,7 +65,7 @@ public class JxlPixelStatsForChromacityAdjustmentTests
         try
         {
             JxlPixelStatsForChromacityAdjustment stats = default;
-            stats.Calc(opsin, rect);
+            stats.Calc(opsin, rect, CancellationToken.None);
 
             Assert.Equal(expectedDx, BitConverter.SingleToUInt32Bits(stats.Dx));
             Assert.Equal(expectedDb, BitConverter.SingleToUInt32Bits(stats.Db));

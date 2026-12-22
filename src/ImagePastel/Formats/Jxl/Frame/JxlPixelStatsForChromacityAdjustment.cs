@@ -5,6 +5,7 @@
 // Copyright (c) the JPEG XL Project Authors. BSD 3-Clause License; see THIRD-PARTY-NOTICES.TXT.
 
 using System;
+using System.Threading;
 using PinataLabs.ImagePastel.Memory;
 
 namespace PinataLabs.ImagePastel.Formats.Jxl.Frame;
@@ -28,14 +29,16 @@ internal struct JxlPixelStatsForChromacityAdjustment
     /// <summary>The largest horizontal or vertical step of the plane inside the rect.</summary>
     /// <param name="plane">The plane.</param>
     /// <param name="rect">The rect.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
     /// <returns>The largest step.</returns>
-    public static float CalcPlane(Buffer2D<float> plane, JxlRect rect)
+    public static float CalcPlane(Buffer2D<float> plane, JxlRect rect, CancellationToken cancellationToken)
     {
         float xmax = 0;
         float ymax = 0;
         int x0 = (int)rect.X0;
         for (long ty = 1; ty < rect.YSize; ++ty)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Span<float> row = plane.DangerousGetRowSpan((int)(rect.Y0 + ty)).Slice(x0);
             Span<float> prevRow = plane.DangerousGetRowSpan((int)(rect.Y0 + ty - 1)).Slice(x0);
             for (int tx = 1; tx < rect.XSize; ++tx)
@@ -55,7 +58,8 @@ internal struct JxlPixelStatsForChromacityAdjustment
     /// <param name="planeY">The Y plane.</param>
     /// <param name="planeB">The B plane.</param>
     /// <param name="rect">The rect.</param>
-    public void CalcExposedBlue(Buffer2D<float> planeY, Buffer2D<float> planeB, JxlRect rect)
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
+    public void CalcExposedBlue(Buffer2D<float> planeY, Buffer2D<float> planeB, JxlRect rect, CancellationToken cancellationToken)
     {
         float eb = 0;
         float xmax = 0;
@@ -63,6 +67,7 @@ internal struct JxlPixelStatsForChromacityAdjustment
         int x0 = (int)rect.X0;
         for (long ty = 1; ty < rect.YSize; ++ty)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Span<float> rowY = planeY.DangerousGetRowSpan((int)(rect.Y0 + ty)).Slice(x0);
             Span<float> rowB = planeB.DangerousGetRowSpan((int)(rect.Y0 + ty)).Slice(x0);
             Span<float> prevRowY = planeY.DangerousGetRowSpan((int)(rect.Y0 + ty - 1)).Slice(x0);
@@ -96,10 +101,11 @@ internal struct JxlPixelStatsForChromacityAdjustment
     /// <summary>Measures the XYB image inside the rect.</summary>
     /// <param name="opsin">The X, Y and B planes.</param>
     /// <param name="rect">The rect.</param>
-    public void Calc(Buffer2D<float>[] opsin, JxlRect rect)
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
+    public void Calc(Buffer2D<float>[] opsin, JxlRect rect, CancellationToken cancellationToken)
     {
-        this.Dx = CalcPlane(opsin[0], rect);
-        this.CalcExposedBlue(opsin[1], opsin[2], rect);
+        this.Dx = CalcPlane(opsin[0], rect, cancellationToken);
+        this.CalcExposedBlue(opsin[1], opsin[2], rect, cancellationToken);
     }
 
     /// <summary>How much to raise the X scale above 2, from 0 to 3.</summary>

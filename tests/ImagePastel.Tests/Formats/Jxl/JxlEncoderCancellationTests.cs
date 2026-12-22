@@ -480,6 +480,23 @@ public class JxlEncoderCancellationTests
     public void CoefficientOrders_CancelledToken_Throws()
         => AssertProbeSiteThrows((_, encState) => JxlFrameEncoder.ComputeAllCoeffOrders(encState));
 
+    // The largest steps of the X and B planes, before the adaptive quantization map.
+    [Fact]
+    public void ChromacityPixelStats_CancelledToken_Throws()
+    {
+        Buffer2D<float>[] opsin = AllocatePlanes(Size, Size);
+        JxlRect rect = new(0, 0, Size, Size);
+        try
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlPixelStatsForChromacityAdjustment.CalcPlane(opsin[0], rect, Cancelled()));
+            Assert.ThrowsAny<OperationCanceledException>(() => default(JxlPixelStatsForChromacityAdjustment).CalcExposedBlue(opsin[1], opsin[2], rect, Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
     // A Thorough lossy encode whose token is cancelled in the probe, where the site runs on the encoder's
     // own state. The encode then stops at its next check.
     private static void AssertProbeSiteThrows(Action<JxlFrameHeader, JxlPassesEncoderState> site)

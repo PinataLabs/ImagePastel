@@ -211,6 +211,7 @@ internal static partial class JxlFrameEncoder
                 origOpsin = new Buffer2D<float>[3];
                 for (int c = 0; c < 3; c++)
                 {
+                    encState.CancellationToken.ThrowIfCancellationRequested();
                     origOpsin[c] = allocator.Allocate2D<float>((int)frameDim.XSize, (int)frameDim.YSize);
                     JxlPlanes.CopyRows(color[c], origOpsin[c], (int)frameDim.XSize, (int)frameDim.YSize);
                 }
@@ -424,7 +425,7 @@ internal static partial class JxlFrameEncoder
         JxlPixelStatsForChromacityAdjustment pixelStats = default;
         if (encState.SpeedTier <= JxlSpeedTier.Squirrel)
         {
-            pixelStats.Calc(opsin, rect);
+            pixelStats.Calc(opsin, rect, encState.CancellationToken);
         }
 
         // For X take the most severe adjustment.
