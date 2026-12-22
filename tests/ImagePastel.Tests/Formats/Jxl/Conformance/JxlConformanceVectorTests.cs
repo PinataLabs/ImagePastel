@@ -80,7 +80,7 @@ public class JxlConformanceVectorTests
 
         string path = JxlConformanceData.GetFetchedInputCachePath(vector);
 
-        Assert.Equal(JxlConformanceVector.Source.FetchedInputs[vector.InputId] + ".jxl", Path.GetFileName(path));
+        Assert.Equal(JxlConformanceVector.Source.FetchedInputs[vector.InputId], Path.GetFileName(Path.GetDirectoryName(path)));
     }
 
     [Fact]

@@ -30,7 +30,7 @@ public class Cr2FetcherTests
         string path = await Cr2Corpus.GetFileAsync(Sample(server.Url, Sha256(Content)), cache, variable, CancellationToken);
 
         Assert.Equal(Content, await File.ReadAllBytesAsync(path, CancellationToken));
-        Assert.Equal(cache, Path.GetDirectoryName(path));
+        Assert.Equal(Path.Combine(cache, Sha256(Content), "fake.cr2"), path);
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public class Cr2FetcherTests
 
         await Assert.ThrowsAsync<InvalidDataException>(() => Cr2Corpus.GetFileAsync(Sample(server.Url, Sha256(new byte[] { 1 })), cache, variable, CancellationToken));
 
-        Assert.Empty(Directory.GetFiles(cache));
+        Assert.Empty(Directory.GetFiles(cache, "*", SearchOption.AllDirectories));
     }
 
     [Fact]
@@ -79,7 +79,8 @@ public class Cr2FetcherTests
     {
         string cache = NewCache();
         Cr2Sample sample = Sample(UnusedUrl(), Sha256(Content));
-        string cached = Path.Combine(cache, sample.CacheFileName);
+        string cached = Path.Combine(cache, sample.Sha256, sample.FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(cached));
         await File.WriteAllBytesAsync(cached, Content, CancellationToken);
 
         Assert.Equal(cached, await Cr2Corpus.GetFileAsync(sample, cache, NewVariable(null), CancellationToken));
