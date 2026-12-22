@@ -429,11 +429,20 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
     /// Writes the IPTC metadata.
     /// </summary>
     /// <param name="iptcProfile">The iptc metadata to write.</param>
+    /// <exception cref="ImageFormatException">
+    /// Thrown if an IPTC value exceeds the limit of 65535 bytes.
+    /// </exception>
     private void WriteIptcProfile(IptcProfile iptcProfile)
     {
         if (iptcProfile is null || !iptcProfile.Values.Any())
         {
             return;
+        }
+
+        // The profile stores the size of a value in two bytes.
+        if (iptcProfile.Values.Any(value => value.Length > ushort.MaxValue))
+        {
+            throw new ImageFormatException($"Iptc value size exceeds limit of {ushort.MaxValue} bytes");
         }
 
         iptcProfile.UpdateData();

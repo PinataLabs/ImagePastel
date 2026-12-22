@@ -402,6 +402,17 @@ public partial class JpegEncoderTests
         Assert.Equal(input.Metadata.IptcProfile.Values, output.Metadata.IptcProfile.Values);
     }
 
+    [Fact]
+    public void Encode_IptcValueOverTheSizeField_Throws()
+    {
+        using var input = new Image<Rgba32>(1, 1);
+        input.Metadata.IptcProfile = new IptcProfile();
+        input.Metadata.IptcProfile.SetValue(IptcTag.Caption, new string('a', 65536), strict: false);
+
+        using var memStream = new MemoryStream();
+        Assert.Throws<ImageFormatException>(() => input.Save(memStream, JpegEncoder));
+    }
+
     // The decoder takes a segment that starts with 8BIM as a new block, so the data must not be split there.
     [Theory]
     [InlineData(0)]
