@@ -239,7 +239,7 @@ internal sealed class JxlTreeSamples
     /// called before adding any sample.
     /// </summary>
     /// <param name="extraNumSamples">The number of samples about to be added.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per list as it grows and once per 4,096 samples as the table is rebuilt.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per list as it grows, before and after the table grows, and once per 4,096 samples as it is rebuilt.</param>
     public void PrepareForSamples(ulong extraNumSamples, CancellationToken cancellationToken)
     {
         int extra = (int)Math.Min(extraNumSamples, int.MaxValue / 2);
@@ -565,9 +565,12 @@ internal sealed class JxlTreeSamples
             return;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         // std::vector::resize keeps the entries it has and fills the new ones.
         int oldSize = this.dedupTable.Length;
         Array.Resize(ref this.dedupTable, size);
+        cancellationToken.ThrowIfCancellationRequested();
         if (size > oldSize)
         {
             Array.Fill(this.dedupTable, DedupEntryUnused, oldSize, size - oldSize);

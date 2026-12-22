@@ -101,6 +101,7 @@ internal sealed class JxlEncoderCore : IImageEncoderInternals
         // In a container, the codestream splits here into the header's jxlp box and the frame's.
         int headerSize = (int)(writer.BitsWritten / 8);
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (lossy)
         {
             JxlFrameEncoder.EncodeLossyFrame(metadata, image, ToSpeedTier(this.effort), this.distance, this.testHooks, this.memoryAllocator, writer, cancellationToken);
