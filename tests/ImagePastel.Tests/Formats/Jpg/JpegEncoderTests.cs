@@ -357,6 +357,58 @@ public partial class JpegEncoderTests
         Assert.Equal(values, actual.Values);
     }
 
+    // An odd profile gets a pad byte, and 65506 bytes is the most that fits in the segment.
+    [Theory]
+    [InlineData(9)]
+    [InlineData(65505)]
+    [InlineData(65506)]
+    public void Encode_IptcProfileUpToTheSegmentLimit_RoundTrips(int size)
+    {
+        using var input = new Image<Rgba32>(1, 1);
+        input.Metadata.IptcProfile = IptcProfileOfSize(size);
+
+        using var memStream = new MemoryStream();
+        input.Save(memStream, JpegEncoder);
+
+        byte[] file = memStream.ToArray();
+        int app13 = file.AsSpan().IndexOf(new byte[] { 0xFF, 0xED });
+        int segmentEnd = app13 + 2 + ((file[app13 + 2] << 8) | file[app13 + 3]);
+        Assert.Equal(0, (segmentEnd - app13) % 2);
+        Assert.Equal(0xFF, file[segmentEnd]);
+
+        using var output = Image.Load<Rgba32>(file);
+        Assert.Equal(size, output.Metadata.IptcProfile.Data.Length);
+        Assert.Equal(input.Metadata.IptcProfile.Values, output.Metadata.IptcProfile.Values);
+    }
+
+    [Theory]
+    [InlineData(65507)]
+    [InlineData(65510)]
+    [InlineData(65533)]
+    public void Encode_IptcProfileOverTheSegmentLimit_Throws(int size)
+    {
+        using var input = new Image<Rgba32>(1, 1);
+        input.Metadata.IptcProfile = IptcProfileOfSize(size);
+
+        using var memStream = new MemoryStream();
+        Assert.Throws<ImageFormatException>(() => input.Save(memStream, JpegEncoder));
+    }
+
+    // Each value takes 5 bytes of header, and only a value below 32768 bytes has a header of that size.
+    private static IptcProfile IptcProfileOfSize(int size)
+    {
+        const int MaxValue = 30000;
+        var profile = new IptcProfile();
+        while (size > MaxValue + 5)
+        {
+            profile.SetValue(IptcTag.Keywords, new string('a', MaxValue), strict: false);
+            size -= MaxValue + 5;
+        }
+
+        profile.SetValue(IptcTag.Keywords, new string('b', size - 5), strict: false);
+        return profile;
+    }
+
     [Fact]
     public void Encode_PreservesExifProfile()
     {

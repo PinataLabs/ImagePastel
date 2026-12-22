@@ -1010,41 +1010,41 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         {
             byte[] resourceBlockData = new byte[remaining];
             stream.Read(resourceBlockData, 0, remaining);
-            Span<byte> blockDataSpan = resourceBlockData.AsSpan();
+            ReadOnlySpan<byte> blockDataSpan = resourceBlockData;
 
-            while (blockDataSpan.Length > 12)
+            // A block is the 8BIM marker, a two byte ID, the name, the data size in four bytes and the data.
+            while (blockDataSpan.Length > 12 && ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
             {
-                if (!ProfileResolver.IsProfile(blockDataSpan.Slice(0, 4), ProfileResolver.AdobeImageResourceBlockMarker))
+                bool isIptc = ProfileResolver.IsProfile(blockDataSpan.Slice(4), ProfileResolver.AdobeIptcMarker);
+                int resourceDataSizeIdx = 6 + ReadImageResourceNameLength(blockDataSpan.Slice(6));
+                if (blockDataSpan.Length < resourceDataSizeIdx + 4)
                 {
-                    return;
+                    break;
                 }
 
-                blockDataSpan = blockDataSpan.Slice(4);
-                Span<byte> imageResourceBlockId = blockDataSpan.Slice(0, 2);
-                if (ProfileResolver.IsProfile(imageResourceBlockId, ProfileResolver.AdobeIptcMarker))
+                int resourceDataSize = BinaryPrimitives.ReadInt32BigEndian(blockDataSpan.Slice(resourceDataSizeIdx));
+                blockDataSpan = blockDataSpan.Slice(resourceDataSizeIdx + 4);
+                if (resourceDataSize < 0 || resourceDataSize > blockDataSpan.Length)
                 {
-                    int resourceBlockNameLength = ReadImageResourceNameLength(blockDataSpan);
-                    int resourceDataSize = ReadResourceDataLength(blockDataSpan, resourceBlockNameLength);
-                    int dataStartIdx = 2 + resourceBlockNameLength + 4;
-                    if (resourceDataSize > 0 && blockDataSpan.Length >= dataStartIdx + resourceDataSize)
-                    {
-                        this.hasIptc = true;
-                        this.iptcData = blockDataSpan.Slice(dataStartIdx, resourceDataSize).ToArray();
-                        break;
-                    }
+                    // Not enough data or the resource data size is wrong.
+                    break;
                 }
-                else
-                {
-                    int resourceBlockNameLength = ReadImageResourceNameLength(blockDataSpan);
-                    int resourceDataSize = ReadResourceDataLength(blockDataSpan, resourceBlockNameLength);
-                    int dataStartIdx = 2 + resourceBlockNameLength + 4;
-                    if (blockDataSpan.Length < dataStartIdx + resourceDataSize)
-                    {
-                        // Not enough data or the resource data size is wrong.
-                        break;
-                    }
 
-                    blockDataSpan = blockDataSpan.Slice(dataStartIdx + resourceDataSize);
+                if (isIptc && resourceDataSize > 0)
+                {
+                    this.hasIptc = true;
+                    this.iptcData = blockDataSpan.Slice(0, resourceDataSize).ToArray();
+                    break;
+                }
+
+                blockDataSpan = blockDataSpan.Slice(resourceDataSize);
+
+                // Odd data has a pad byte that the data size does not count. Some writers may leave it out.
+                if ((resourceDataSize & 1) != 0
+                    && blockDataSpan.Length > 0
+                    && !ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
+                {
+                    blockDataSpan = blockDataSpan.Slice(1);
                 }
             }
         }
@@ -1056,32 +1056,12 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     }
 
     /// <summary>
-    /// Reads the adobe image resource block name: a Pascal string (padded to make size even).
+    /// Reads the size of the adobe image resource block name: a Pascal string (padded to make size even).
     /// </summary>
-    /// <param name="blockDataSpan">The span holding the block resource data.</param>
-    /// <returns>The length of the name.</returns>
+    /// <param name="nameSpan">The span starting at the length byte of the name.</param>
+    /// <returns>The size of the name, with its length byte and padding.</returns>
     [MethodImpl(InliningOptions.ShortMethod)]
-    private static int ReadImageResourceNameLength(Span<byte> blockDataSpan)
-    {
-        byte nameLength = blockDataSpan[2];
-        int nameDataSize = nameLength == 0 ? 2 : nameLength;
-        if (nameDataSize % 2 != 0)
-        {
-            nameDataSize++;
-        }
-
-        return nameDataSize;
-    }
-
-    /// <summary>
-    /// Reads the length of a adobe image resource data block.
-    /// </summary>
-    /// <param name="blockDataSpan">The span holding the block resource data.</param>
-    /// <param name="resourceBlockNameLength">The length of the block name.</param>
-    /// <returns>The block length.</returns>
-    [MethodImpl(InliningOptions.ShortMethod)]
-    private static int ReadResourceDataLength(Span<byte> blockDataSpan, int resourceBlockNameLength)
-        => BinaryPrimitives.ReadInt32BigEndian(blockDataSpan.Slice(2 + resourceBlockNameLength, 4));
+    private static int ReadImageResourceNameLength(ReadOnlySpan<byte> nameSpan) => (nameSpan[0] + 2) & ~1;
 
     /// <summary>
     /// Processes the application header containing the Adobe identifier

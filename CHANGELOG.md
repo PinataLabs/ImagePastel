@@ -24,6 +24,8 @@
 
 - **A sequential JPEG skips scans after the scan of every component.** A baseline or extended JPEG codes each component in exactly one scan. When the first scan codes every component, a later scan is now skipped and the image keeps the first scan's pixels, as djpeg does. Before, a later scan of fewer components, such as one made by a changed bit in the frame marker of a progressive file, threw `ArgumentOutOfRangeException`. A JPEG whose sampling factors do not divide the largest factor, such as 3 and 2, threw `ArgumentOutOfRangeException` or decoded garbage. It now throws `NotSupportedException`, as djpeg rejects it too ([#451](https://github.com/PinataLabs/ImagePastel/issues/451)).
 
+- **A corrupt Photoshop segment no longer stops a JPEG from loading.** A name or data size that runs past the end of the APP13 segment threw `ArgumentOutOfRangeException` from `Image.Load` and `Image.Identify`. The IPTC profile is now dropped and the image loads. An IPTC profile that follows a Photoshop resource with an odd data size or a name of even length is now read. Before, it was ignored. Saving a JPEG with an IPTC profile of 65,508 to 65,533 bytes wrote a corrupt file. The limit is now 65,506 bytes, and a larger profile throws `ImageFormatException` ([#463](https://github.com/PinataLabs/ImagePastel/issues/463)).
+
 - **`ExifTag.IccProfile` has a fixed type.** `ExifProfile.SetValue(ExifTag.IccProfile, ...)` now stores the value instead of throwing `NotSupportedException`, and the tag is written as `Undefined` in JPEG, PNG and WebP Exif. A profile read with another type is ignored ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)).
 
 ## v3.0.0 - 2026-12-10

@@ -430,11 +430,12 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
     /// </summary>
     /// <param name="iptcProfile">The iptc metadata to write.</param>
     /// <exception cref="ImageFormatException">
-    /// Thrown if the IPTC profile size exceeds the limit of 65533 bytes.
+    /// Thrown if the IPTC profile size exceeds the limit of 65506 bytes.
     /// </exception>
     private void WriteIptcProfile(IptcProfile iptcProfile)
     {
-        const int Max = 65533;
+        // The largest even size that leaves room for the 28 other bytes the segment length counts.
+        const int Max = 65506;
         if (iptcProfile is null || !iptcProfile.Values.Any())
         {
             return;
@@ -455,7 +456,7 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
         int app13Length = 2 + ProfileResolver.AdobePhotoshopApp13Marker.Length +
                           ProfileResolver.AdobeImageResourceBlockMarker.Length +
                           ProfileResolver.AdobeIptcMarker.Length +
-                          2 + 4 + data.Length;
+                          2 + 4 + data.Length + (data.Length & 1);
         this.WriteAppHeader(app13Length, JpegConstants.Markers.APP13);
         this.outputStream.Write(ProfileResolver.AdobePhotoshopApp13Marker);
         this.outputStream.Write(ProfileResolver.AdobeImageResourceBlockMarker);
@@ -465,6 +466,10 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
         BinaryPrimitives.WriteInt32BigEndian(this.buffer, data.Length);
         this.outputStream.Write(this.buffer, 0, 4);
         this.outputStream.Write(data, 0, data.Length);
+        if ((data.Length & 1) != 0)
+        {
+            this.outputStream.WriteByte(0);
+        }
     }
 
     /// <summary>
