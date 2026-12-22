@@ -4,6 +4,7 @@
 using System;
 using System.Buffers;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder.ColorConverters;
 using PinataLabs.ImagePastel.Memory;
@@ -47,9 +48,16 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
     private JpegColorConverterBase colorConverter;
 
     /// <summary>
-    /// Intermediate buffer of RGB components used in color conversion.
+    /// Intermediate buffer of RGB components used in color conversion. It is null when the frame has more than
+    /// 8 bits per sample.
     /// </summary>
     private IMemoryOwner<byte> rgbBuffer;
+
+    /// <summary>
+    /// Intermediate row of scaled RGBA vectors, which keep the precision that bytes would drop. It is null when the
+    /// frame has 8 bits per sample.
+    /// </summary>
+    private IMemoryOwner<Vector4> vectorBuffer;
 
     /// <summary>
     /// Proxy buffer used in packing from RGB to target TPixel pixels.
@@ -145,7 +153,6 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
             frame.PixelHeight,
             this.configuration.PreferContiguousImageBuffers,
             AllocationOptions.Clean);
-        this.paddedProxyPixelRow = allocator.Allocate<TPixel>(frame.PixelWidth + 3);
 
         // component processors from spectral to Rgba32
         const int blockPixelWidth = 8;
@@ -156,8 +163,16 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
             this.componentProcessors[i] = new JpegComponentPostProcessor(allocator, frame, jpegData, postProcessorBufferSize, frame.Components[i], this.smoothUpsampling);
         }
 
-        // single 'stride' rgba32 buffer for conversion between spectral and TPixel
-        this.rgbBuffer = allocator.Allocate<byte>(frame.PixelWidth * 3);
+        // single 'stride' buffer for conversion between spectral and TPixel
+        if (frame.Precision > 8)
+        {
+            this.vectorBuffer = allocator.Allocate<Vector4>(frame.PixelWidth);
+        }
+        else
+        {
+            this.rgbBuffer = allocator.Allocate<byte>(frame.PixelWidth * 3);
+            this.paddedProxyPixelRow = allocator.Allocate<TPixel>(frame.PixelWidth + 3);
+        }
 
         // color converter from Rgba32 to TPixel
         this.colorConverter = this.GetColorConverter(frame, jpegData);
@@ -218,6 +233,12 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
         this.colorConverter.ConvertToRgbInplace(values);
         values = values.Slice(0, width); // slice away Jpeg padding
 
+        if (this.vectorBuffer != null)
+        {
+            this.PackFromVectors(values, this.pixelBuffer.DangerousGetRowSpan(yy));
+            return;
+        }
+
         Span<byte> r = this.rgbBuffer.Slice(0, width);
         Span<byte> g = this.rgbBuffer.Slice(width, width);
         Span<byte> b = this.rgbBuffer.Slice(width * 2, width);
@@ -242,6 +263,25 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
         }
     }
 
+    /// <summary>
+    /// Packs normalized RGB values to pixels without rounding them to bytes first.
+    /// </summary>
+    private void PackFromVectors(in JpegColorConverterBase.ComponentValues values, Span<TPixel> destination)
+    {
+        Span<Vector4> vectors = this.vectorBuffer.GetSpan();
+        Span<float> r = values.Component0;
+        Span<float> g = values.Component1;
+        Span<float> b = values.Component2;
+
+        for (int x = 0; x < vectors.Length; x++)
+        {
+            // Not every pixel format clamps, and the YCbCr transform can leave the range.
+            vectors[x] = Numerics.Clamp(new Vector4(r[x], g[x], b[x], 1F), Vector4.Zero, Vector4.One);
+        }
+
+        PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, vectors, destination, PixelConversionModifiers.Scale);
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -255,6 +295,7 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
         }
 
         this.rgbBuffer?.Dispose();
+        this.vectorBuffer?.Dispose();
         this.paddedProxyPixelRow?.Dispose();
         this.pixelBuffer?.Dispose();
     }
