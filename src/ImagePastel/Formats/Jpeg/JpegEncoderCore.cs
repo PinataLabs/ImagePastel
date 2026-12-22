@@ -430,7 +430,7 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
     /// </summary>
     /// <param name="iptcProfile">The iptc metadata to write.</param>
     /// <exception cref="ImageFormatException">
-    /// Thrown if an IPTC value exceeds the limit of 65535 bytes.
+    /// Thrown if an IPTC value exceeds the limit of 32767 bytes.
     /// </exception>
     private void WriteIptcProfile(IptcProfile iptcProfile)
     {
@@ -439,10 +439,10 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
             return;
         }
 
-        // The profile stores the size of a value in two bytes.
-        if (iptcProfile.Values.Any(value => value.Length > ushort.MaxValue))
+        // The size field holds 15 bits. The top bit marks an extended size, which the decoder does not support.
+        if (iptcProfile.Values.Any(value => value.Length > short.MaxValue))
         {
-            throw new ImageFormatException($"Iptc value size exceeds limit of {ushort.MaxValue} bytes");
+            throw new ImageFormatException($"Iptc value size exceeds limit of {short.MaxValue} bytes");
         }
 
         iptcProfile.UpdateData();

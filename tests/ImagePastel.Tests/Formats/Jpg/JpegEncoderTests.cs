@@ -407,7 +407,7 @@ public partial class JpegEncoderTests
     {
         using var input = new Image<Rgba32>(1, 1);
         input.Metadata.IptcProfile = new IptcProfile();
-        input.Metadata.IptcProfile.SetValue(IptcTag.Caption, new string('a', 65536), strict: false);
+        input.Metadata.IptcProfile.SetValue(IptcTag.Caption, new string('a', 32768), strict: false);
 
         using var memStream = new MemoryStream();
         Assert.Throws<ImageFormatException>(() => input.Save(memStream, JpegEncoder));
