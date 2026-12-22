@@ -342,6 +342,12 @@ public class JxlEncoderCancellationTests
         Assert.Equal(0, samples.RTokens(0).Capacity);
     }
 
+    // The table then grows to a power of two over the sample count. With no predictor and no property there are
+    // no lists to grow, and with no sample there is nothing to rebuild, so only the growth can throw.
+    [Fact]
+    public void TreeSampleTableGrowth_CancelledToken_Throws()
+        => Assert.ThrowsAny<OperationCanceledException>(() => new JxlTreeSamples().PrepareForSamples(1000, Cancelled()));
+
     // Each channel's gathering rebuilds the table that merges equal samples, which holds every sample so far.
     [Fact]
     public void TreeSampleTable_CancelledToken_Throws()
