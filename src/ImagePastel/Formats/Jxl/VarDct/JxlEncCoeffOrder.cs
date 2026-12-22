@@ -85,6 +85,7 @@ internal static class JxlEncCoeffOrder
     /// <param name="currentUsedAcs">The order buckets used.</param>
     /// <param name="currentUsedOrders">The order buckets to customise.</param>
     /// <param name="order">The orders, laid out by <see cref="JxlCoeffOrder.Offset"/>.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per group.</param>
     public static void ComputeCoeffOrder(
         JxlSpeedTier speedTier,
         int[][][] acImage,
@@ -93,7 +94,8 @@ internal static class JxlEncCoeffOrder
         ref uint allUsedOrders,
         uint currentUsedAcs,
         uint currentUsedOrders,
-        Span<uint> order)
+        Span<uint> order,
+        CancellationToken cancellationToken)
     {
         // Departure (ADR 0001): libjxl sizes this for every bucket (kCoeffOrderMaxSize). The counts are
         // written for every bucket used (64x64 and 64x32 too, whose orders stay natural) and read for the
@@ -110,7 +112,7 @@ internal static class JxlEncCoeffOrder
         // No need to compute number of zero coefficients if all orders are the default.
         if (currentUsedOrders != 0)
         {
-            CountZeros(acImage, acStrategy, frameDim, (ulong)((ulong.MaxValue >> 32) * blockFraction), numZeros);
+            CountZeros(acImage, acStrategy, frameDim, (ulong)((ulong.MaxValue >> 32) * blockFraction), numZeros, cancellationToken);
         }
 
         ulong[] countAndIdx = Array.Empty<ulong>();
@@ -314,7 +316,7 @@ internal static class JxlEncCoeffOrder
     // Counts the zero coefficients of each position, separately for each bucket and channel, over a sample
     // of the blocks: libjxl's xorshift128+ keeps a block when the high half of its output is at most
     // threshold. The LLF positions are set to -1 so that they come first in the order.
-    private static void CountZeros(int[][][] acImage, JxlAcStrategyImage acStrategy, JxlFrameDimensions frameDim, ulong threshold, long[] numZeros)
+    private static void CountZeros(int[][][] acImage, JxlAcStrategyImage acStrategy, JxlFrameDimensions frameDim, ulong threshold, long[] numZeros, CancellationToken cancellationToken)
     {
         // Xorshift128+ adapted from xorshift128+-inl.h. The state runs on across the groups.
         ulong s0State = 0x94D049BB133111EBUL;
@@ -333,6 +335,7 @@ internal static class JxlEncCoeffOrder
 
         for (long groupIndex = 0; groupIndex < frameDim.NumGroups; groupIndex++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             JxlRect rect = frameDim.BlockGroupRect(groupIndex);
             DebugGuard.IsTrue(rect.XSize <= GroupDimInBlocks && rect.YSize <= GroupDimInBlocks, "A group has at most 32x32 blocks");
             int[][] rows = acImage[groupIndex];

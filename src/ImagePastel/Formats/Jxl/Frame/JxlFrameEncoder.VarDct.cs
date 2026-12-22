@@ -482,7 +482,7 @@ internal static partial class JxlFrameEncoder
         }
     }
 
-    private static void ComputeAllCoeffOrders(JxlPassesEncoderState encState)
+    internal static void ComputeAllCoeffOrders(JxlPassesEncoderState encState)
     {
         (uint usedOrders, uint customizedOrders) = JxlEncCoeffOrder.ComputeUsedOrders(encState.SpeedTier, encState.AcStrategy);
         if (encState.NaturalCoeffOrders)
@@ -491,7 +491,7 @@ internal static partial class JxlFrameEncoder
         }
 
         uint allUsedOrders = 0;
-        JxlEncCoeffOrder.ComputeCoeffOrder(encState.SpeedTier, encState.Coeffs, encState.AcStrategy, encState.FrameDim, ref allUsedOrders, usedOrders, customizedOrders, encState.CoeffOrders);
+        JxlEncCoeffOrder.ComputeCoeffOrder(encState.SpeedTier, encState.Coeffs, encState.AcStrategy, encState.FrameDim, ref allUsedOrders, usedOrders, customizedOrders, encState.CoeffOrders, encState.CancellationToken);
         encState.UsedOrders = allUsedOrders;
         encState.UsedAcs |= usedOrders;
     }

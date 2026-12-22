@@ -403,6 +403,27 @@ public class JxlEncoderCancellationTests
         }
     }
 
+    // One tile of the search checks per row of blocks in each step, past the check of the tile loop.
+    [Fact]
+    public void AcStrategySearch_CancelledToken_Throws()
+    {
+        const int TileSize = 64;
+        Buffer2D<float>[] opsin = AllocatePlanes(TileSize, TileSize);
+        using Buffer2D<float> quantField = Allocator.Allocate2D<float>(TileSize / 8, TileSize / 8, AllocationOptions.Clean);
+        using Buffer2D<float> mask1x1 = Allocator.Allocate2D<float>(TileSize, TileSize, AllocationOptions.Clean);
+        try
+        {
+            JxlAcsConfig config = JxlEncAcStrategy.Init(JxlSpeedTier.Squirrel, 1f, opsin, quantField, mask1x1, new JxlDequantMatrices());
+            JxlAcStrategyImage acStrategy = new(TileSize / 8, TileSize / 8);
+
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlEncAcStrategy.ProcessRect(config, JxlSpeedTier.Squirrel, 1f, new JxlRect(0, 0, TileSize / 8, TileSize / 8), new JxlColorCorrelation(TileSize, TileSize), acStrategy, new JxlAcsScratch(), Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
     // The coefficients of each group and the DC of each LF group.
     [Fact]
     public void VarDctGroups_CancelledToken_Throws()
@@ -438,6 +459,26 @@ public class JxlEncoderCancellationTests
     [Fact]
     public void Reconstruction_CancelledToken_Throws()
         => AssertProbeSiteThrows((frameHeader, encState) => JxlPlanes.DisposeAll(JxlEncReconstruct.ReconstructImage(frameHeader, encState, Allocator)));
+
+    // The error of each block of a reconstruction, after the reconstruction's own checks.
+    [Fact]
+    public void EpfErrorImage_CancelledToken_Throws()
+    {
+        Buffer2D<float>[] opsin = AllocatePlanes(Size, Size);
+        try
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlEncHeuristics.ComputeErrorImage(opsin, opsin, opsin[0], Size / 8, Size / 8, Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
+    // The count of the zero coefficients that sets the coefficient orders, before the AC tokenization.
+    [Fact]
+    public void CoefficientOrders_CancelledToken_Throws()
+        => AssertProbeSiteThrows((_, encState) => JxlFrameEncoder.ComputeAllCoeffOrders(encState));
 
     // A Thorough lossy encode whose token is cancelled in the probe, where the site runs on the encoder's
     // own state. The encode then stops at its next check.

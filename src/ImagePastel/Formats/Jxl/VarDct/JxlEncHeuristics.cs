@@ -7,6 +7,7 @@
 // Copyright (c) the JPEG XL Project Authors. BSD 3-Clause License; see THIRD-PARTY-NOTICES.TXT.
 
 using System;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Formats.Jxl.RenderPipeline;
@@ -166,7 +167,7 @@ internal static class JxlEncHeuristics
             }
 
             // Choose block sizes.
-            JxlEncAcStrategy.ProcessRect(acsConfig, speedTier, encState.Distance, r, encState.Cmap, encState.AcStrategy, acsScratch);
+            JxlEncAcStrategy.ProcessRect(acsConfig, speedTier, encState.Distance, r, encState.Cmap, encState.AcStrategy, acsScratch, encState.CancellationToken);
             JxlEncAdaptiveQuantization.AdjustQuantField(encState.AcStrategy, r, encState.Distance, encState.InitialQuantField);
             encState.Quantizer.SetQuantFieldRect(encState.InitialQuantField, r, encState.RawQuantField, encState.XSizeBlocks);
 
@@ -232,16 +233,7 @@ internal static class JxlEncHeuristics
             Buffer2D<float>[] decoded = JxlEncReconstruct.ReconstructImage(frameHeader, encState, allocator);
             try
             {
-                float[] errors = new float[xsizeBlocks * ysizeBlocks];
-                for (int by = 0; by < ysizeBlocks; by++)
-                {
-                    for (int bx = 0; bx < xsizeBlocks; bx++)
-                    {
-                        errors[(by * xsizeBlocks) + bx] = ComputeBlockL2Distance(origOpsin, decoded, encState.InitialQuantMasking1x1, by, bx);
-                    }
-                }
-
-                errorImages[val] = errors;
+                errorImages[val] = ComputeErrorImage(origOpsin, decoded, encState.InitialQuantMasking1x1, xsizeBlocks, ysizeBlocks, encState.CancellationToken);
             }
             finally
             {
@@ -250,6 +242,29 @@ internal static class JxlEncHeuristics
         }
 
         ChooseEpfSharpness(encState.Distance, epfSteps, errorImages, encState.EpfSharpness, xsizeBlocks, ysizeBlocks);
+    }
+
+    /// <summary>Returns the error of each block between two opsin images, row-major (<see cref="ComputeBlockL2Distance"/>).</summary>
+    /// <param name="a">The first image (the original opsin), whose size clips the blocks.</param>
+    /// <param name="b">The second image (the reconstruction), at least <paramref name="a"/>'s size.</param>
+    /// <param name="mask1x1">The per-pixel masking (<see cref="JxlPassesEncoderState.InitialQuantMasking1x1"/>).</param>
+    /// <param name="xsizeBlocks">The width in blocks.</param>
+    /// <param name="ysizeBlocks">The height in blocks.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row of blocks.</param>
+    /// <returns>The errors.</returns>
+    internal static float[] ComputeErrorImage(Buffer2D<float>[] a, Buffer2D<float>[] b, Buffer2D<float> mask1x1, int xsizeBlocks, int ysizeBlocks, CancellationToken cancellationToken)
+    {
+        float[] errors = new float[xsizeBlocks * ysizeBlocks];
+        for (int by = 0; by < ysizeBlocks; by++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            for (int bx = 0; bx < xsizeBlocks; bx++)
+            {
+                errors[(by * xsizeBlocks) + bx] = ComputeBlockL2Distance(a, b, mask1x1, by, bx);
+            }
+        }
+
+        return errors;
     }
 
     /// <summary>
