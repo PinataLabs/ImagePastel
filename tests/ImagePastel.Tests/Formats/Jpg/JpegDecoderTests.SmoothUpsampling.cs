@@ -5,6 +5,7 @@ using System;
 using System.Buffers;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using PinataLabs.ImagePastel.ColorManagement;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Memory;
@@ -202,7 +203,7 @@ public partial class JpegDecoderTests
     [InlineData(SubsampledScans.ScanPerComponent)]
     public void Decode_SmoothUpsampling_12BitFrame_PixelsAreTheFilteredSamples(SubsampledScans scans)
     {
-        // Flat blocks with a quantization step of 128 hold the samples 2048 + 16 * DC, which a pixel shows as 8 bits.
+        // Flat blocks with a quantization step of 128 hold the samples 2048 + 16 * DC, one 8-bit level apart.
         const int width = 37;
         const int height = 45;
         const string sampling = "22 11 11";
@@ -212,6 +213,10 @@ public partial class JpegDecoderTests
         using Image<Rgb24> smooth = Image.Load<Rgb24>(data, new JpegDecoder { SmoothUpsampling = true });
         byte[] actual = new byte[width * height * 3];
         smooth.CopyPixelDataTo(actual);
+
+        using Image<Rgb48> smooth48 = Image.Load<Rgb48>(data, new JpegDecoder { SmoothUpsampling = true });
+        ushort[] actual48 = new ushort[actual.Length];
+        smooth48.CopyPixelDataTo(MemoryMarshal.Cast<ushort, Rgb48>(actual48.AsSpan()));
 
         int[] stored = new int[actual.Length];
         for (int i = 0; i < stored.Length; i++)
@@ -229,6 +234,7 @@ public partial class JpegDecoderTests
         for (int i = 0; i < expected.Length; i++)
         {
             Assert.InRange(actual[i] - ((expected[i] / 16D) * 255 / 4095), -0.51, 0.51);
+            Assert.InRange(actual48[i] - ((expected[i] / 16D) * 65535 / 4095), -0.51, 0.51);
         }
     }
 
