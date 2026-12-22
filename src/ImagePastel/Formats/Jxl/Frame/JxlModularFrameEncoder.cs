@@ -271,7 +271,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
             if (this.speedTier > JxlSpeedTier.Hare)
             {
                 JxlTransform ycocg = new() { Id = JxlTransformId.Rct, RctType = 6, BeginC = (uint)gi.NbMetaChannels };
-                DoTransform(gi, ycocg);
+                DoTransform(gi, ycocg, this.cancellationToken);
                 maxBitdepth++;
             }
         }
@@ -887,7 +887,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
                 }
                 else
                 {
-                    JxlRctEncoder.FwdRct(orig, output, rctType);
+                    JxlRctEncoder.FwdRct(orig, output, rctType, cancellationToken);
                     float cost = JxlModularCostEstimate.EstimateCost(gi, cancellationToken);
                     if (cost < bestCost)
                     {
@@ -916,7 +916,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
         // Apply the best RCT to the image for future encoding.
         if (bestRct != 0)
         {
-            DoTransform(gi, new JxlTransform { Id = JxlTransformId.Rct, BeginC = (uint)gi.NbMetaChannels, RctType = (uint)bestRct });
+            DoTransform(gi, new JxlTransform { Id = JxlTransformId.Rct, BeginC = (uint)gi.NbMetaChannels, RctType = (uint)bestRct }, cancellationToken);
         }
     }
 
@@ -1071,9 +1071,9 @@ internal sealed class JxlModularFrameEncoder : IDisposable
 
     // libjxl's do_transform: applies the transform and, when it took, adds it to the image's list.
     // libjxl copies the transform first; callers here pass a new one.
-    private static bool DoTransform(JxlModularImage image, JxlTransform tr)
+    private static bool DoTransform(JxlModularImage image, JxlTransform tr, CancellationToken cancellationToken)
     {
-        bool didIt = JxlTransformEncoder.TransformForward(tr, image);
+        bool didIt = JxlTransformEncoder.TransformForward(tr, image, cancellationToken);
         if (didIt)
         {
             image.Transform.Add(tr);
@@ -1091,7 +1091,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
     {
         if (this.speedTier >= JxlSpeedTier.Squirrel)
         {
-            return DoTransform(image, tr);
+            return DoTransform(image, tr, this.cancellationToken);
         }
 
         JxlThrowHelper.ThrowNotSupportedException("Keeping or undoing a transform by its estimated cost (libjxl effort 8 and up)");
@@ -1171,7 +1171,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
             // read again from Squirrel up.
             for (int i = didPalette; i < nbChannels + didPalette; i++)
             {
-                JxlTransformEncoder.ComputeMinMax(gi.Channel[gi.NbMetaChannels + i], out int min, out int max);
+                JxlTransformEncoder.ComputeMinMax(gi.Channel[gi.NbMetaChannels + i], out int min, out int max, this.cancellationToken);
                 long colors = (long)max - min + 1;
 
                 // simple heuristic: if less than X percent of the values in the range actually occur,
@@ -1188,7 +1188,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
                 if (didChPalette)
                 {
                     // effective bit depth is lower, adjust quantization accordingly
-                    JxlTransformEncoder.ComputeMinMax(gi.Channel[gi.NbMetaChannels + i], out min, out max);
+                    JxlTransformEncoder.ComputeMinMax(gi.Channel[gi.NbMetaChannels + i], out min, out max, this.cancellationToken);
                     if (max < maxval)
                     {
                         maxval = max;

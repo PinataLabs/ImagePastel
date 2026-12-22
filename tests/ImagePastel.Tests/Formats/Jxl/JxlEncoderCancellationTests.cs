@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -11,6 +12,7 @@ using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Formats.Jxl.Headers;
 using PinataLabs.ImagePastel.Formats.Jxl.Modular;
+using PinataLabs.ImagePastel.Formats.Jxl.Modular.Transforms;
 using PinataLabs.ImagePastel.Formats.Jxl.RenderPipeline;
 using PinataLabs.ImagePastel.Formats.Jxl.VarDct;
 using PinataLabs.ImagePastel.Memory;
@@ -135,6 +137,59 @@ public class JxlEncoderCancellationTests
         using JxlModularImage gi = JxlModularImage.Create(Allocator, Size, Size, 8, 3);
 
         Assert.ThrowsAny<OperationCanceledException>(() => JxlEncoderInput<Rgb24>.CopyColorChannels(image, new JxlBitDepth(), gi, Cancelled()));
+    }
+
+    // The global transforms of a lossless frame, after its colour copy: the range of each channel for the
+    // channel palettes, the palettes, then the forward RCT.
+    [Fact]
+    public void ForwardRct_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlRctEncoder.FwdRct(image, 0, 6, Cancelled()));
+    }
+
+    [Fact]
+    public void ChannelRange_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlTransformEncoder.ComputeMinMax(image.Channel[0], out _, out _, Cancelled()));
+    }
+
+    [Fact]
+    public void ForwardPalette_CancelledToken_Throws()
+    {
+        using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
+
+        Assert.ThrowsAny<OperationCanceledException>(() => ForwardPalette(image, Cancelled()));
+    }
+
+    // The palette channel is allocated once the colours are counted, so the token is cancelled there and the
+    // pass that writes the indices is the next to check it. The palette is not in the image yet.
+    [Fact]
+    public void ForwardPalette_CancelledBeforeTheIndices_ThrowsAndFreesThePalette()
+    {
+        using CancellationTokenSource source = new();
+        HookedAllocator allocator = new();
+        using (JxlModularImage image = JxlModularImage.Create(allocator, 64, 64, 8, 3))
+        {
+            image.Channel[0].Row(0)[0] = 100;
+            image.Channel[0].Row(0)[1] = 200;
+            int imageBuffers = allocator.Outstanding;
+            bool cancelled = false;
+            allocator.Allocating = () =>
+            {
+                cancelled = true;
+                source.Cancel();
+            };
+
+            Assert.ThrowsAny<OperationCanceledException>(() => ForwardPalette(image, source.Token));
+            Assert.True(cancelled);
+            Assert.Equal(imageBuffers, allocator.Outstanding);
+        }
+
+        Assert.Equal(0, allocator.Outstanding);
     }
 
     // The colour copy and the XYB conversion of a lossy frame, before its first tile.
@@ -443,5 +498,53 @@ public class JxlEncoderCancellationTests
         return planes;
     }
 
+    private static bool ForwardPalette(JxlModularImage image, CancellationToken cancellationToken)
+    {
+        uint nbColors = 16;
+        uint nbDeltas = 0;
+        JxlPredictor predictor = JxlPredictor.Zero;
+        return JxlPaletteEncoder.FwdPalette(image, 0, 2, ref nbColors, ref nbDeltas, ordered: true, ref predictor, cancellationToken);
+    }
+
     private static CancellationToken Cancelled() => new(canceled: true);
+
+    // Counts the buffers in use, and calls a hook at each allocation.
+    private sealed class HookedAllocator : MemoryAllocator
+    {
+        public int Outstanding { get; private set; }
+
+        public Action Allocating { get; set; }
+
+        public override IMemoryOwner<T> Allocate<T>(int length, AllocationOptions options = AllocationOptions.None)
+        {
+            this.Allocating?.Invoke();
+            this.Outstanding++;
+            return new Owner<T>(this, new T[length]);
+        }
+
+        protected internal override int GetBufferCapacityInBytes() => int.MaxValue;
+
+        private sealed class Owner<T> : IMemoryOwner<T>
+        {
+            private readonly HookedAllocator allocator;
+            private bool disposed;
+
+            public Owner(HookedAllocator allocator, T[] array)
+            {
+                this.allocator = allocator;
+                this.Memory = array;
+            }
+
+            public Memory<T> Memory { get; }
+
+            public void Dispose()
+            {
+                if (!this.disposed)
+                {
+                    this.disposed = true;
+                    this.allocator.Outstanding--;
+                }
+            }
+        }
+    }
 }

@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using static PinataLabs.ImagePastel.Formats.Jxl.Modular.Transforms.JxlTransform;
 
 namespace PinataLabs.ImagePastel.Formats.Jxl.Modular.Transforms;
@@ -32,15 +33,16 @@ internal static class JxlPaletteEncoder
     /// <param name="nbDeltas">On success, the number of delta entries: always 0.</param>
     /// <param name="ordered">Whether to sort the colours of a palette of three or more channels by luma.</param>
     /// <param name="predictor">On success, the predictor of delta entries: always <see cref="JxlPredictor.Zero"/>.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row of each pass over the pixels.</param>
     /// <returns>Whether the transform was applied.</returns>
-    public static bool FwdPalette(JxlModularImage input, uint beginC, uint endC, ref uint nbColors, ref uint nbDeltas, bool ordered, ref JxlPredictor predictor)
+    public static bool FwdPalette(JxlModularImage input, uint beginC, uint endC, ref uint nbColors, ref uint nbDeltas, bool ordered, ref JxlPredictor predictor, CancellationToken cancellationToken)
     {
         // libjxl makes a first pass here for a lossy palette, then the final one. The lossy pass and
         // its PaletteIterationData are not ported, so only the final pass runs.
-        return FwdPaletteIteration(input, beginC, endC, ref nbColors, ref nbDeltas, ordered, ref predictor);
+        return FwdPaletteIteration(input, beginC, endC, ref nbColors, ref nbDeltas, ordered, ref predictor, cancellationToken);
     }
 
-    private static bool FwdPaletteIteration(JxlModularImage input, uint beginC, uint endC, ref uint nbColors, ref uint nbDeltas, bool ordered, ref JxlPredictor predictor)
+    private static bool FwdPaletteIteration(JxlModularImage input, uint beginC, uint endC, ref uint nbColors, ref uint nbDeltas, bool ordered, ref JxlPredictor predictor, CancellationToken cancellationToken)
     {
         CheckEqualChannels(input, beginC, endC);
         if (beginC < input.NbMetaChannels)
@@ -64,7 +66,7 @@ internal static class JxlPaletteEncoder
 
         if (nb == 1)
         {
-            return FwdChannelPalette(input, (int)beginC, ref nbColors, ref predictor);
+            return FwdChannelPalette(input, (int)beginC, ref nbColors, ref predictor, cancellationToken);
         }
 
         nbDeltas = 0;
@@ -94,6 +96,7 @@ internal static class JxlPaletteEncoder
         uint implicitColorsUsed = 0;
         for (int y = 0; y < h; y++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             for (int x = 0; x < w; x++)
             {
                 for (int c = 0; c < nb; c++)
@@ -187,18 +190,27 @@ internal static class JxlPaletteEncoder
             clr++;
         }
 
-        for (int y = 0; y < h; y++)
+        try
         {
-            Span<int> p = channels[(int)beginC].Row(y);
-            for (int x = 0; x < w; x++)
+            for (int y = 0; y < h; y++)
             {
-                for (int c = 0; c < nb; c++)
+                cancellationToken.ThrowIfCancellationRequested();
+                Span<int> p = channels[(int)beginC].Row(y);
+                for (int x = 0; x < w; x++)
                 {
-                    color[c] = channels[(int)beginC + c].Row(y)[x];
-                }
+                    for (int c = 0; c < nb; c++)
+                    {
+                        color[c] = channels[(int)beginC + c].Row(y)[x];
+                    }
 
-                p[x] = invPalette[color];
+                    p[x] = invPalette[color];
+                }
             }
+        }
+        catch
+        {
+            pch.Dispose();
+            throw;
         }
 
         predictor = JxlPredictor.Zero;
@@ -216,7 +228,7 @@ internal static class JxlPaletteEncoder
 
     // Channel palette special case (libjxl's FLIF-style channel compaction): the values a single
     // channel uses, in ascending order.
-    private static bool FwdChannelPalette(JxlModularImage input, int beginC, ref uint nbColors, ref JxlPredictor predictor)
+    private static bool FwdChannelPalette(JxlModularImage input, int beginC, ref uint nbColors, ref JxlPredictor predictor, CancellationToken cancellationToken)
     {
         if (nbColors == 0)
         {
@@ -226,7 +238,7 @@ internal static class JxlPaletteEncoder
         JxlModularChannel channel = input.Channel[beginC];
         int w = channel.W;
         int h = channel.H;
-        JxlTransformEncoder.ComputeMinMax(channel, out int minval, out int maxval);
+        JxlTransformEncoder.ComputeMinMax(channel, out int minval, out int maxval, cancellationToken);
         long lookupTableSize = (long)maxval - minval + 1;
         int[] palette;
         if (lookupTableSize > JxlPalette.MaxPaletteLookupTableSize)
@@ -235,6 +247,7 @@ internal static class JxlPaletteEncoder
             SortedSet<int> chpalette = new();
             for (int y = 0; y < h; y++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Span<int> p = channel.Row(y);
                 for (int x = 0; x < w; x++)
                 {
@@ -248,6 +261,7 @@ internal static class JxlPaletteEncoder
             palette = chpalette.ToArray();
             for (int y = 0; y < h; y++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Span<int> p = channel.Row(y);
                 for (int x = 0; x < w; x++)
                 {
@@ -263,6 +277,7 @@ internal static class JxlPaletteEncoder
             int idx = 0;
             for (int y = 0; y < h; y++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Span<int> p = channel.Row(y);
                 for (int x = 0; x < w; x++)
                 {
@@ -292,6 +307,7 @@ internal static class JxlPaletteEncoder
 
             for (int y = 0; y < h; y++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Span<int> p = channel.Row(y);
                 for (int x = 0; x < w; x++)
                 {
