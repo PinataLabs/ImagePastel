@@ -196,7 +196,7 @@ internal static partial class JxlFrameEncoder
             {
                 using Buffer2D<float> alpha = allocator.Allocate2D<float>(image.Width, image.Height);
                 JxlEncoderInput<TPixel>.CopyAlphaPlane(image, alpha);
-                SimplifyInvisible(color, alpha, image.Width, image.Height, lossless: false);
+                SimplifyInvisible(color, alpha, image.Width, image.Height, lossless: false, encState.CancellationToken);
             }
 
             PadImageToBlockMultipleInPlace(color, image.Width, image.Height, paddedX, paddedY);
@@ -290,12 +290,13 @@ internal static partial class JxlFrameEncoder
     // might be overkill...
     // The image is the xsize x ysize top-left of the planes; each plane is done in turn, in place, so a
     // pixel reads the new values of its left and upper neighbours.
-    private static void SimplifyInvisible(Buffer2D<float>[] image, Buffer2D<float> alpha, int xsize, int ysize, bool lossless)
+    internal static void SimplifyInvisible(Buffer2D<float>[] image, Buffer2D<float> alpha, int xsize, int ysize, bool lossless, CancellationToken cancellationToken)
     {
         for (int c = 0; c < 3; ++c)
         {
             for (int y = 0; y < ysize; ++y)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Span<float> row = image[c].DangerousGetRowSpan(y);
                 Span<float> prow = y > 0 ? image[c].DangerousGetRowSpan(y - 1) : default;
                 Span<float> nrow = y + 1 < ysize ? image[c].DangerousGetRowSpan(y + 1) : default;

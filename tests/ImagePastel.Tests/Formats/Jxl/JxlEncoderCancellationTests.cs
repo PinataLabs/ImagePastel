@@ -480,6 +480,21 @@ public class JxlEncoderCancellationTests
     public void CoefficientOrders_CancelledToken_Throws()
         => AssertProbeSiteThrows((_, encState) => JxlFrameEncoder.ComputeAllCoeffOrders(encState));
 
+    // The colour of the invisible pixels, which a lossy encode of straight alpha replaces after the XYB conversion.
+    [Fact]
+    public void InvisiblePixels_CancelledToken_Throws()
+    {
+        Buffer2D<float>[] opsin = AllocatePlanes(Size, Size);
+        try
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => JxlFrameEncoder.SimplifyInvisible(opsin, opsin[0], Size, Size, lossless: false, Cancelled()));
+        }
+        finally
+        {
+            JxlPlanes.DisposeAll(opsin);
+        }
+    }
+
     // The largest steps of the X and B planes, before the adaptive quantization map.
     [Fact]
     public void ChromacityPixelStats_CancelledToken_Throws()
