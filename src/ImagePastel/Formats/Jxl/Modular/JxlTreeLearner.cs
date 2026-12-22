@@ -21,8 +21,8 @@ internal static class JxlTreeLearner
 {
     private const int NumStaticProperties = JxlModularPredict.NumStaticProperties;
 
-    // A pass over the samples of a node checks the token every 1,048,576 samples.
-    private const int SampleCheckInterval = 1 << 20;
+    // A pass over the samples of a node checks the token every 262,144 samples.
+    private const int SampleCheckInterval = 1 << 18;
 
     private const int SampleCheckMask = SampleCheckInterval - 1;
 
@@ -42,7 +42,7 @@ internal static class JxlTreeLearner
     /// <param name="mulInfo">The multiplier boxes, which force splits.</param>
     /// <param name="staticPropRange">The channels and streams the tree covers.</param>
     /// <param name="fastDecodeMultiplier">How much costlier a split that is faster to decode may be.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per node, once per property of a node and every 1,048,576 samples of a pass over a node.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per node, once per property of a node and every 262,144 samples of a pass over a node.</param>
     /// <returns>The tree, with children indexed into it; leaf ids are set when it is tokenised.</returns>
     public static List<JxlPropertyDecisionNode> ComputeBestTree(JxlTreeSamples treeSamples, float threshold, List<JxlModularMultiplierInfo> mulInfo, JxlStaticPropRange staticPropRange, float fastDecodeMultiplier, CancellationToken cancellationToken)
     {
@@ -73,6 +73,7 @@ internal static class JxlTreeLearner
     /// <param name="cancellationToken">The token that cancels the encode, checked once at the start.</param>
     public static void CollectPixelSamples(JxlModularImage image, JxlModularOptions options, uint groupId, List<uint> groupPixelCount, List<uint> channelPixelCount, List<int> pixelSamples, List<int> diffSamples, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (options.NbRepeats == 0)
         {
             return;
@@ -265,7 +266,7 @@ internal static class JxlTreeLearner
     /// <param name="end">The sample after the last of the node.</param>
     /// <param name="prop">The property, among the static or the other properties.</param>
     /// <param name="val">The split value.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked every 1,048,576 samples.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked every 262,144 samples.</param>
     internal static void SplitTreeSamples(JxlTreeSamples treeSamples, bool isStatic, int begin, int pos, int end, int prop, uint val, CancellationToken cancellationToken)
     {
         int beginPos = begin;
@@ -296,7 +297,7 @@ internal static class JxlTreeLearner
         while (beginPos < pos && endPos < end);
     }
 
-    // Checks the token when the index is a multiple of 1,048,576. The partition uses it because it moves two
+    // Checks the token when the index is a multiple of 262,144. The partition uses it because it moves two
     // positions through the samples, not one; the passes over a node check once per chunk of that many samples.
     private static void CheckEvery(int index, CancellationToken cancellationToken)
     {
@@ -319,7 +320,7 @@ internal static class JxlTreeLearner
     /// <param name="end">The sample after the last.</param>
     /// <param name="propIdx">The property, among the static or the other properties.</param>
     /// <param name="maxSymbols">The number of token values.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked every 1,048,576 samples.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked every 262,144 samples.</param>
     internal static void CollectExtraBitsIncrease(JxlTreeSamples treeSamples, bool isStatic, List<JxlTreeSamples.ResidualToken> rtokens, int[] countIncrease, ulong[] extraBitsIncrease, int begin, int end, int propIdx, int maxSymbols, CancellationToken cancellationToken)
     {
         for (int chunk = begin; chunk < end; chunk += SampleCheckInterval)
@@ -349,7 +350,7 @@ internal static class JxlTreeLearner
     /// <param name="initialStaticPropRange">The channels and streams the tree covers.</param>
     /// <param name="fastDecodeMultiplier">How much costlier a split that is faster to decode may be.</param>
     /// <param name="tree">The tree, to add the splits to.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per node, once per property of a node and every 1,048,576 samples of a pass over a node.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per node, once per property of a node and every 262,144 samples of a pass over a node.</param>
     internal static void FindBestSplit(JxlTreeSamples treeSamples, float threshold, List<JxlModularMultiplierInfo> mulInfo, JxlStaticPropRange initialStaticPropRange, float fastDecodeMultiplier, List<JxlPropertyDecisionNode> tree, CancellationToken cancellationToken)
     {
         List<NodeInfo> nodes = new() { new NodeInfo(0, 0, treeSamples.NumDistinctSamples, initialStaticPropRange) };

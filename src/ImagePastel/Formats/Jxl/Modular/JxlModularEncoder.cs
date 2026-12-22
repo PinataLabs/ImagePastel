@@ -527,6 +527,7 @@ internal static class JxlModularEncoder
         int w = channel.W;
         for (int y = 0; y < channel.H; y++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ReadOnlySpan<int> p = channel.Row(y);
             ReadOnlySpan<int> top = y > 0 ? channel.Row(y - 1) : Span<int>.Empty;
             ReadOnlySpan<int> topTop = y > 1 ? channel.Row(y - 2) : Span<int>.Empty;
