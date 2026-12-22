@@ -4,7 +4,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.PixelFormats;
 using Xunit;
@@ -35,6 +34,9 @@ public partial class JpegDecoderTests
     private static readonly string[] ThreeComponentScans =
     {
         "0 12", "12 0", "01 2", "2 01", "02 1", "1 02", "0 1 2", "0 2 1", "1 0 2", "1 2 0", "2 0 1", "2 1 0",
+
+        // A component coded again, which djpeg decodes too.
+        "0 12 0", "0 12 12", "0 1 2 1", "0 12 012",
     };
 
     private static readonly string[] FourComponentScans =
@@ -53,16 +55,55 @@ public partial class JpegDecoderTests
 
         AssertSamePixels<Rgba32>(oneScan, severalScans);
         AssertSamePixels<Rgba64>(oneScan, severalScans);
-        AssertSameRawSamples(oneScan, severalScans);
+        Assert.True(DecodeRawSamples(oneScan).AsSpan().SequenceEqual(DecodeRawSamples(severalScans)), "The raw samples differ.");
     }
 
-    private static void AssertSameRawSamples(byte[] expectedData, byte[] actualData)
+    [Theory]
+    [InlineData("0 123", 0)]
+    [InlineData("01 23", 0)]
+    [InlineData("01 23", 7)]
+    [InlineData("0 1 2 3", 0)]
+    public void Decode_LastScanMissing_LeavesItsComponentsAtMidGrey(string scans, int restartInterval)
     {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        JpegRawImage expected = JpegRawDecoder.Decode(expectedData, cancellationToken: cancellationToken);
-        JpegRawImage actual = JpegRawDecoder.Decode(actualData, cancellationToken: cancellationToken);
-        Assert.True(expected.Samples.Span.SequenceEqual(actual.Samples.Span), "The raw samples differ.");
+        // The raw samples of a CMYK frame are the stored components. djpeg gives 128 for a component no scan codes too.
+        string presentScans = scans[..scans.LastIndexOf(' ')];
+        byte[] expected = DecodeRawSamples(BuildMultiScanJpeg(MultiScanFrame.Cmyk, "0123"));
+        byte[] actual = DecodeRawSamples(BuildMultiScanJpeg(MultiScanFrame.Cmyk, presentScans, restartInterval));
+
+        for (int i = 0; i < expected.Length; i++)
+        {
+            bool present = presentScans.Contains((char)('0' + (i % 4)));
+            Assert.Equal(present ? expected[i] : 128, actual[i]);
+        }
     }
+
+    [Theory]
+    [InlineData("0 123")]
+    [InlineData("01 23")]
+    public void Decode_LastScanTruncated_KeepsWhatWasDecoded(string scans)
+    {
+        byte[] complete = BuildMultiScanJpeg(MultiScanFrame.Cmyk, scans);
+        int lastScanLength = complete.Length - BuildMultiScanJpeg(MultiScanFrame.Cmyk, scans[..scans.LastIndexOf(' ')]).Length;
+        byte[] truncated = complete[..^(lastScanLength / 2)];
+
+        byte[] expected = DecodeRawSamples(BuildMultiScanJpeg(MultiScanFrame.Cmyk, "0123"));
+        byte[] actual = DecodeRawSamples(truncated);
+
+        // Two of the six block rows lie well before the cut.
+        int intactSamples = 16 * MultiScanWidth * 4;
+        Assert.True(expected.AsSpan(0, intactSamples).SequenceEqual(actual.AsSpan(0, intactSamples)), "The rows before the cut differ.");
+
+        for (int i = 0; i < expected.Length; i++)
+        {
+            if (!scans[scans.LastIndexOf(' ')..].Contains((char)('0' + (i % 4))))
+            {
+                Assert.Equal(expected[i], actual[i]);
+            }
+        }
+    }
+
+    private static byte[] DecodeRawSamples(byte[] data)
+        => JpegRawDecoder.Decode(data, cancellationToken: TestContext.Current.CancellationToken).Samples.ToArray();
 
     private static TheoryData<MultiScanFrame, string, int, bool> BuildMultiScanData()
     {
