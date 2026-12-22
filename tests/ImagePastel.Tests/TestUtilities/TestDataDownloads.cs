@@ -15,6 +15,8 @@ namespace PinataLabs.ImagePastel.Tests.TestUtilities;
 
 internal static class TestDataDownloads
 {
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromMinutes(10);
+
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
 
     private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> InFlightDownloads = new(StringComparer.OrdinalIgnoreCase);
@@ -31,10 +33,10 @@ internal static class TestDataDownloads
             Assert.Skip($"Test data is not cached ({Path.GetFileName(path)}). Set {requiredVariable}=1 to download it.");
         }
 
-        return await DownloadAsync(path, sha256, url, (file, token) => FetchAsync(url, file, token), cancellationToken);
+        return await DownloadAsync(path, sha256, url, (file, token) => FetchAsync(Http, url, file, token), AttemptTimeout, cancellationToken);
     }
 
-    internal static async Task<string> DownloadAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, CancellationToken waitCancellationToken)
+    internal static async Task<string> DownloadAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout, CancellationToken waitCancellationToken)
     {
         Lazy<Task<string>> download = InFlightDownloads.GetOrAdd(path, _ => new Lazy<Task<string>>(() => DownloadOnceAsync(path, sha256, source, fetch)));
         try
@@ -97,9 +99,9 @@ internal static class TestDataDownloads
         }
     }
 
-    private static async Task FetchAsync(string url, Stream file, CancellationToken cancellationToken)
+    internal static async Task FetchAsync(HttpClient http, string url, Stream file, CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using HttpResponseMessage response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await response.Content.CopyToAsync(file, cancellationToken);
     }

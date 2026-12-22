@@ -38,8 +38,8 @@ public class JxlConformanceDataTests
             await file.WriteAsync(Content, token);
         }
 
-        Task<string> first = TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, CancellationToken);
-        Task<string> second = TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, CancellationToken);
+        Task<string> first = TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken);
+        Task<string> second = TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken);
         release.SetResult();
 
         Assert.Equal(path, await first);
@@ -64,7 +64,7 @@ public class JxlConformanceDataTests
 
         try
         {
-            Assert.Equal(path, await TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, CancellationToken));
+            Assert.Equal(path, await TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken));
         }
         finally
         {
@@ -81,7 +81,7 @@ public class JxlConformanceDataTests
         string path = CachePath();
         Task Fetch(Stream file, CancellationToken token) => file.WriteAsync(Content, token).AsTask();
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => TestDataDownloads.DownloadAsync(path, new string('0', 64), "fake", Fetch, CancellationToken));
+        await Assert.ThrowsAsync<InvalidDataException>(() => TestDataDownloads.DownloadAsync(path, new string('0', 64), "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken));
 
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)));
     }
