@@ -568,8 +568,145 @@ public partial class JpegDecoderTests
         }
     }
 
-    // Asserts that the segment does not change the pixels, and returns whether an IPTC profile was read.
-    private static async Task<bool> DecodesWithIptc(byte[] jpeg, byte[] app13)
+    // A Photoshop resource that does not fit in one segment continues in the next one, right after its identifier (#467).
+    [Fact]
+    public async Task App13_ResourceBlocksSplitAtAnyByte_AreJoined()
+    {
+        byte[] jpeg = EncodeSmallJpeg();
+        byte[] blocks = Photoshop(
+            ImageResourceBlock(0x03ED, 2, new byte[] { 1, 2, 3 }),
+            ImageResourceBlock(0x0404, 3, BylineDataSet),
+            ImageResourceBlock(0x03EE, 0, new byte[] { 4, 5 })).AsSpan(Photoshop().Length).ToArray();
+
+        for (int first = 4; first < blocks.Length; first++)
+        {
+            Assert.True(await DecodesWithIptc(jpeg, SplitPhotoshop(blocks, first)));
+            Assert.True(await DecodesWithIptc(jpeg, SplitPhotoshop(blocks, first, first + 1, first + 1)));
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public async Task App13_IptcOverSeveralFullSegments_IsRead(int segmentCount)
+    {
+        const int SegmentData = 65535 - 2 - 14;
+        var iptc = new IptcProfile();
+        for (int i = 0; i < segmentCount * 5; i++)
+        {
+            iptc.SetValue(IptcTag.Keywords, new string((char)('a' + i), 12000), strict: false);
+        }
+
+        iptc.UpdateData();
+        byte[] block = LargeIptcBlock(iptc.Data);
+        Assert.InRange(block.Length, ((segmentCount - 1) * SegmentData) + 1, segmentCount * SegmentData);
+        int[] splits = new int[segmentCount - 1];
+        for (int i = 0; i < splits.Length; i++)
+        {
+            splits[i] = (i + 1) * SegmentData;
+        }
+
+        // Another marker between the parts does not end the profile, as for an EXIF or ICC profile.
+        byte[][] segments = SplitPhotoshop(block, splits);
+        var withOthers = new List<byte[]>();
+        foreach (byte[] segment in segments)
+        {
+            withOthers.Add(segment);
+            withOthers.Add(new byte[] { (byte)'A', (byte)'d', (byte)'o', (byte)'b', (byte)'e', (byte)'_', (byte)'C', (byte)'M', 0 });
+        }
+
+        foreach (byte[][] content in new[] { segments, withOthers.ToArray() })
+        {
+            byte[] file = InsertApp13(EncodeSmallJpeg(), content);
+            using Image<Rgba32> image = Image.Load<Rgba32>(file);
+            using Image<Rgba32> nonSeekable = await Image.LoadAsync<Rgba32>(
+                new NonSeekableStream(new MemoryStream(file)),
+                TestContext.Current.CancellationToken);
+
+            Assert.Equal(iptc.Data, image.Metadata.IptcProfile.Data);
+            Assert.Equal(iptc.Values, image.Metadata.IptcProfile.Values);
+            Assert.Equal(iptc.Data, nonSeekable.Metadata.IptcProfile.Data);
+            Assert.Equal(iptc.Data, Image.Identify(file).Metadata.IptcProfile.Data);
+        }
+    }
+
+    public static TheoryData<string, byte[][], string> SeparateApp13Segments { get; } = BuildSeparateApp13Segments();
+
+    // A segment that starts with a resource block does not continue the one before it.
+    [Theory]
+    [MemberData(nameof(SeparateApp13Segments))]
+    public async Task App13_SegmentsThatStartWithAResourceBlock_AreReadOnTheirOwn(string description, byte[][] segments, string byline)
+    {
+        Assert.NotNull(description);
+        byte[] jpeg = EncodeSmallJpeg();
+
+        Assert.Equal(byline is not null, await DecodesWithIptc(jpeg, segments));
+        using Image<Rgba32> image = Image.Load<Rgba32>(InsertApp13(jpeg, segments));
+        Assert.Equal(byline, image.Metadata.IptcProfile is { } iptc ? Assert.Single(iptc.Values).Value : null);
+    }
+
+    [Fact]
+    public void App13_SplitIptc_IgnoreMetadata_IsNotRead()
+    {
+        byte[] file = InsertApp13(EncodeSmallJpeg(), SplitPhotoshop(ImageResourceBlock(0x0404, 0, BylineDataSet), 15));
+
+        using Image image = Image.Load(Configuration.Default, file, new JpegDecoder { IgnoreMetadata = true });
+
+        Assert.Null(image.Metadata.IptcProfile);
+    }
+
+    private static TheoryData<string, byte[][], string> BuildSeparateApp13Segments()
+    {
+        byte[] abc = Photoshop(ImageResourceBlock(0x0404, 0, BylineDataSet));
+        byte[] xyz = Photoshop(ImageResourceBlock(0x0404, 0, new byte[] { 0x1C, 0x02, 0x50, 0x00, 0x03, (byte)'x', (byte)'y', (byte)'z' }));
+        byte[] other = Photoshop(ImageResourceBlock(0x03ED, 0, new byte[] { 1, 2 }));
+        byte[] garbage = Photoshop(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 });
+        byte[] oversized = (byte[])abc.Clone();
+        BinaryPrimitives.WriteInt32BigEndian(oversized.AsSpan(Photoshop().Length + 8), 40);
+        byte[] cut = abc.AsSpan(0, abc.Length - 3).ToArray();
+
+        return new()
+        {
+            { "two profiles: the last one", new[] { abc, xyz }, "xyz" },
+            { "two profiles in one segment: the first one", new[] { Photoshop(abc.AsSpan(14).ToArray(), xyz.AsSpan(14).ToArray()) }, "abc" },
+            { "profile, other block", new[] { abc, other }, "abc" },
+            { "other block, profile", new[] { other, abc }, "abc" },
+            { "size too large, then a profile", new[] { oversized, xyz }, "xyz" },
+            { "profile, then a size too large", new[] { abc, oversized }, "abc" },
+            { "cut, then a profile", new[] { cut, xyz }, "xyz" },
+            { "garbage, then a profile", new[] { garbage, xyz }, "xyz" },
+            { "profile, then garbage", new[] { abc, garbage }, "abc" },
+            { "size too large, then too little", new[] { oversized, Photoshop(new byte[] { 0 }) }, null },
+        };
+    }
+
+    private static byte[][] SplitPhotoshop(byte[] blocks, params int[] offsets)
+    {
+        var segments = new List<byte[]>();
+        int start = 0;
+        foreach (int offset in offsets)
+        {
+            int end = Math.Min(offset, blocks.Length);
+            segments.Add(Photoshop(blocks.AsSpan(start, end - start).ToArray()));
+            start = end;
+        }
+
+        segments.Add(Photoshop(blocks.AsSpan(start).ToArray()));
+        return segments.ToArray();
+    }
+
+    // Unlike ImageResourceBlock, the data may be larger than 65535 bytes.
+    private static byte[] LargeIptcBlock(byte[] data)
+    {
+        byte[] block = new byte[12 + data.Length + (data.Length & 1)];
+        ImageResourceBlock(0x0404, 0, Array.Empty<byte>()).CopyTo(block, 0);
+        BinaryPrimitives.WriteInt32BigEndian(block.AsSpan(8), data.Length);
+        data.CopyTo(block, 12);
+        return block;
+    }
+
+    // Asserts that the segments do not change the pixels, and returns whether an IPTC profile was read.
+    private static async Task<bool> DecodesWithIptc(byte[] jpeg, params byte[][] app13)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         byte[] file = InsertApp13(jpeg, app13);
@@ -600,12 +737,17 @@ public partial class JpegDecoderTests
         return stream.ToArray();
     }
 
-    private static byte[] InsertApp13(byte[] jpeg, byte[] content)
+    private static byte[] InsertApp13(byte[] jpeg, params byte[][] contents)
     {
-        int length = content.Length + 2;
-        var segment = new List<byte> { JpegConstants.Markers.XFF, JpegConstants.Markers.APP13, (byte)(length >> 8), (byte)length };
-        segment.AddRange(content);
-        return Insert(jpeg, 2, segment.ToArray());
+        var segments = new List<byte>();
+        foreach (byte[] content in contents)
+        {
+            int length = content.Length + 2;
+            segments.AddRange(new byte[] { JpegConstants.Markers.XFF, JpegConstants.Markers.APP13, (byte)(length >> 8), (byte)length });
+            segments.AddRange(content);
+        }
+
+        return Insert(jpeg, 2, segments.ToArray());
     }
 
     private static byte[] Photoshop(params byte[][] blocks)
