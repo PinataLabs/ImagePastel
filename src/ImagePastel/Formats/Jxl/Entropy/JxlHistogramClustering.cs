@@ -7,6 +7,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace PinataLabs.ImagePastel.Formats.Jxl.Entropy;
 
@@ -29,7 +30,8 @@ internal static class JxlHistogramClustering
     /// <param name="maxHistograms">The largest number of clusters.</param>
     /// <param name="output">The clustered histograms; empty on entry.</param>
     /// <param name="histogramSymbols">The cluster of each context.</param>
-    public static void ClusterHistograms(JxlHistogramParams parameters, IReadOnlyList<JxlHistogram> input, int maxHistograms, List<JxlHistogram> output, out int[] histogramSymbols)
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per new cluster, then once per context.</param>
+    public static void ClusterHistograms(JxlHistogramParams parameters, IReadOnlyList<JxlHistogram> input, int maxHistograms, List<JxlHistogram> output, out int[] histogramSymbols, CancellationToken cancellationToken)
     {
         // libjxl can also extend histograms from an earlier stream (prev_histograms), which only its
         // streaming mode does; the port always starts from none.
@@ -41,7 +43,7 @@ internal static class JxlHistogramClustering
             maxHistograms = Math.Min(maxHistograms, 4);
         }
 
-        FastClusterHistograms(input, maxHistograms, parameters.ForceHuffman, output, out histogramSymbols);
+        FastClusterHistograms(input, maxHistograms, parameters.ForceHuffman, output, out histogramSymbols, cancellationToken);
 
         // libjxl's kBest clustering then merges pairs of clusters while that lowers their ANS cost. Only
         // the higher efforts use it (E2), so until then kBest clusters as kFast does.
@@ -118,7 +120,7 @@ internal static class JxlHistogramClustering
     }
 
     // First step of a k-means clustering with a fancy distance metric.
-    private static void FastClusterHistograms(IReadOnlyList<JxlHistogram> input, int maxHistograms, bool prefixCodes, List<JxlHistogram> output, out int[] histogramSymbols)
+    private static void FastClusterHistograms(IReadOnlyList<JxlHistogram> input, int maxHistograms, bool prefixCodes, List<JxlHistogram> output, out int[] histogramSymbols, CancellationToken cancellationToken)
     {
         histogramSymbols = new int[input.Count];
         Array.Fill(histogramSymbols, maxHistograms);
@@ -144,6 +146,7 @@ internal static class JxlHistogramClustering
 
         while (output.Count < maxHistograms)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             histogramSymbols[largestIdx] = output.Count;
             output.Add(input[largestIdx].Clone());
             dists[largestIdx] = 0.0f;
@@ -175,6 +178,7 @@ internal static class JxlHistogramClustering
                 continue;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             int best = 0;
             float bestDist = float.MaxValue;
             for (int j = 0; j < output.Count; j++)

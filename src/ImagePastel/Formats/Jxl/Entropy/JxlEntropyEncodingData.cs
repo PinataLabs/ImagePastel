@@ -19,6 +19,9 @@ namespace PinataLabs.ImagePastel.Formats.Jxl.Entropy;
 /// </summary>
 internal sealed class JxlEntropyEncodingData
 {
+    // The cost estimate of a hybrid uint configuration checks the token every 1,048,576 values.
+    private const int ValueCheckInterval = 1 << 20;
+
     /// <summary>Gets the encoding of each symbol, per clustered histogram.</summary>
     public List<JxlAnsEncSymbolInfo[]> EncodingInfo { get; } = new();
 
@@ -46,7 +49,7 @@ internal sealed class JxlEntropyEncodingData
     /// <param name="tokens">The token streams that <paramref name="builder"/> counts.</param>
     /// <param name="builder">The histogram of each context.</param>
     /// <param name="writer">The writer, or <see langword="null"/> to estimate the cost only.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per stream and per histogram.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked in the clustering, the hybrid uint search and once per stream.</param>
     /// <returns>The cost in bits: exact for the headers, estimated for the data.</returns>
     public long BuildAndStoreEntropyCodes(JxlHistogramParams parameters, IReadOnlyList<List<JxlToken>> tokens, IReadOnlyList<JxlHistogram> builder, JxlBitWriter writer, CancellationToken cancellationToken)
     {
@@ -62,7 +65,7 @@ internal sealed class JxlEntropyEncodingData
 
         if (builder.Count > 1)
         {
-            JxlHistogramClustering.ClusterHistograms(parameters, builder, JxlHistogramClustering.ClustersLimit, clusteredHistograms, out int[] histogramSymbols);
+            JxlHistogramClustering.ClusterHistograms(parameters, builder, JxlHistogramClustering.ClustersLimit, clusteredHistograms, out int[] histogramSymbols, cancellationToken);
             for (int c = 0; c < builder.Count; ++c)
             {
                 this.ContextMap[contextOffset + c] = (byte)histogramSymbols[c];
@@ -264,7 +267,7 @@ internal sealed class JxlEntropyEncodingData
                 }
 
                 JxlHistogram histo = new();
-                uint extraBits = EstimateTokenCost(values[h], cfg, histo);
+                uint extraBits = EstimateTokenCost(values[h], cfg, histo, cancellationToken);
                 float cost = AnsPopulationCost(histo);
                 cost += extraBits;
 
@@ -318,14 +321,19 @@ internal sealed class JxlEntropyEncodingData
 
     // libjxl's EstimateTokenCost, in its scalar form: adds the token of each value to histo and
     // returns the number of raw bits.
-    private static uint EstimateTokenCost(List<uint> values, JxlHybridUintConfig cfg, JxlHistogram histo)
+    internal static uint EstimateTokenCost(List<uint> values, JxlHybridUintConfig cfg, JxlHistogram histo, CancellationToken cancellationToken)
     {
         uint extraBits = 0;
-        foreach (uint v in values)
+        for (int chunk = 0; chunk < values.Count; chunk += ValueCheckInterval)
         {
-            cfg.Encode(v, out uint tok, out uint nbits, out _);
-            extraBits += nbits;
-            histo.Add((int)tok);
+            cancellationToken.ThrowIfCancellationRequested();
+            int chunkEnd = Math.Min(chunk + ValueCheckInterval, values.Count);
+            for (int i = chunk; i < chunkEnd; i++)
+            {
+                cfg.Encode(values[i], out uint tok, out uint nbits, out _);
+                extraBits += nbits;
+                histo.Add((int)tok);
+            }
         }
 
         return extraBits;

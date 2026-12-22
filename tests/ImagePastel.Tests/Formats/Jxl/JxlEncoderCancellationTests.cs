@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jxl;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
+using PinataLabs.ImagePastel.Formats.Jxl.Entropy;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
 using PinataLabs.ImagePastel.Formats.Jxl.Headers;
 using PinataLabs.ImagePastel.Formats.Jxl.Modular;
@@ -110,6 +111,28 @@ public class JxlEncoderCancellationTests
         source.Cancel();
         Assert.ThrowsAny<OperationCanceledException>(() => encoder.EncodeGlobalInfo(new JxlBitWriter()));
     }
+
+    // The clustering of the contexts' histograms runs between the counts and the hybrid uint search, which
+    // check the token themselves. These two are far enough apart to become a cluster each, so no context is
+    // left for the assignment, which checks too: only the check per new cluster can throw.
+    [Fact]
+    public void HistogramClustering_CancelledToken_Throws()
+    {
+        JxlHistogram[] input = { new(), new() };
+        for (int i = 0; i < 100; i++)
+        {
+            input[0].Add(1);
+            input[1].Add(2);
+        }
+
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlHistogramClustering.ClusterHistograms(new JxlHistogramParams(), input, JxlHistogramClustering.ClustersLimit, new List<JxlHistogram>(), out _, Cancelled()));
+    }
+
+    // The hybrid uint search checks once per histogram, but one histogram can hold most of the frame's tokens,
+    // and the search reads them once per configuration it tries.
+    [Fact]
+    public void HybridUintCost_CancelledToken_Throws()
+        => Assert.ThrowsAny<OperationCanceledException>(() => JxlEntropyEncodingData.EstimateTokenCost(new List<uint> { 1 }, new JxlHybridUintConfig(4, 2, 0), new JxlHistogram(), Cancelled()));
 
     // Each section writes its streams one at a time, after the histograms of all of them.
     [Fact]
