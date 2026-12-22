@@ -24,44 +24,45 @@ public class TestDataDownloadsTests
     public async Task DownloadAsync_FirstAttemptTimesOut_RetriesAndCachesOnlyTheSecondBody()
     {
         using StallingHandler handler = new(stalledRequests: 1);
-        string path = CachePath();
+        string directory = CacheDirectory();
 
-        await DownloadAsync(handler, path, ContentSha256);
+        await DownloadAsync(handler, directory, ContentSha256);
 
         Assert.Equal(2, handler.Requests);
+        string path = TestDataDownloads.GetCachePath(directory, "file", ContentSha256);
         Assert.Equal(Content, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
-        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)));
+        Assert.Equal(new[] { path }, Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
     }
 
     [Fact]
     public async Task DownloadAsync_BothAttemptsTimeOut_FailsAndCachesNothing()
     {
         using StallingHandler handler = new(stalledRequests: int.MaxValue);
-        string path = CachePath();
+        string directory = CacheDirectory();
 
-        await Assert.ThrowsAsync<TimeoutException>(() => DownloadAsync(handler, path, ContentSha256));
+        await Assert.ThrowsAsync<TimeoutException>(() => DownloadAsync(handler, directory, ContentSha256));
 
         Assert.Equal(2, handler.Requests);
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)));
+        Assert.Empty(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
     }
 
     [Fact]
     public async Task DownloadAsync_WrongHash_FailsWithoutARetry()
     {
         using StallingHandler handler = new(stalledRequests: 0);
-        string path = CachePath();
+        string directory = CacheDirectory();
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => DownloadAsync(handler, path, new string('0', 64)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => DownloadAsync(handler, directory, new string('0', 64)));
 
         Assert.Equal(1, handler.Requests);
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)));
+        Assert.Empty(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
     }
 
     [Fact]
     public async Task DownloadAsync_Cancelled_IsNotRetried()
     {
         int fetches = 0;
-        string path = CachePath();
+        string directory = CacheDirectory();
         Task Fetch(Stream file, CancellationToken token)
         {
             fetches++;
@@ -69,20 +70,21 @@ public class TestDataDownloadsTests
         }
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, AttemptTimeout, TestContext.Current.CancellationToken));
+            () => TestDataDownloads.DownloadAsync(directory, "file", ContentSha256, "fake", Fetch, AttemptTimeout, TestContext.Current.CancellationToken));
 
         Assert.Equal(1, fetches);
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)));
+        Assert.Empty(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
     }
 
     // The wait is bounded so that a download without a timeout fails the test rather than hanging it.
-    private static async Task DownloadAsync(StallingHandler handler, string path, string sha256)
+    private static async Task DownloadAsync(StallingHandler handler, string directory, string sha256)
     {
         using HttpClient http = new(handler, disposeHandler: false);
         using CancellationTokenSource wait = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         wait.CancelAfter(TimeSpan.FromSeconds(30));
         await TestDataDownloads.DownloadAsync(
-            path,
+            directory,
+            "file",
             sha256,
             "fake",
             (file, token) => TestDataDownloads.FetchAsync(http, "http://test.invalid/file", file, token),
@@ -90,11 +92,11 @@ public class TestDataDownloadsTests
             wait.Token);
     }
 
-    private static string CachePath()
+    private static string CacheDirectory()
     {
         string directory = Path.Combine(TestEnvironment.CreateOutputDirectory("TestUtilities", nameof(TestDataDownloadsTests)), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
-        return Path.Combine(directory, ContentSha256);
+        return directory;
     }
 
     // Answers the headers at once, and for the first requests stops halfway through the body.

@@ -17,10 +17,7 @@ internal sealed record Cr2Sample(
     string Licence,
     string Author,
     Cr2Header Header,
-    string Notes)
-{
-    public string CacheFileName => $"{this.Id}.{this.Sha256[..12]}.cr2";
-}
+    string Notes);
 
 internal enum Cr2Kind
 {

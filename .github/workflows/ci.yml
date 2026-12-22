@@ -233,7 +233,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/Images/External/Jxl/.cache
-          key: jxl-conformance-${{ hashFiles('tests/Images/Input/Jxl/Conformance/**/test.json', 'tests/Images/Input/Jxl/Conformance/source.json') }}
+          key: jxl-conformance-v2-${{ hashFiles('tests/Images/Input/Jxl/Conformance/**/test.json', 'tests/Images/Input/Jxl/Conformance/source.json') }}
 
       - name: Restore libjxl tools cache
         id: jxl-tools-cache
@@ -326,7 +326,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/Images/External/Cr2/.cache
-          key: cr2-corpus-${{ hashFiles('tests/Images/Input/Cr2/source.json') }}
+          key: cr2-corpus-v2-${{ hashFiles('tests/Images/Input/Cr2/source.json', 'tests/ImagePastel.Tests/Formats/Cr2/Kodak/kodak-manifest.json') }}
 
       - name: Build
         run: dotnet build tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release -f net11.0

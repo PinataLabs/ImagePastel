@@ -13,6 +13,11 @@ using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.TestUtilities;
 
+/// <summary>
+/// Downloads test data into a cache. A file is checked against its sha256 before it lands there and is never
+/// re-hashed afterwards, so the sha256 is part of its path: a re-pinned file cannot reuse stale bytes.
+/// <c>build/cr2-corpus.py</c> builds the same path.
+/// </summary>
 internal static class TestDataDownloads
 {
     private const int Attempts = 2;
@@ -24,8 +29,11 @@ internal static class TestDataDownloads
 
     private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> InFlightDownloads = new(StringComparer.OrdinalIgnoreCase);
 
-    public static async Task<string> GetOrDownloadAsync(string path, string url, string sha256, string requiredVariable, CancellationToken cancellationToken)
+    public static string GetCachePath(string directory, string fileName, string sha256) => Path.Combine(directory, sha256, fileName);
+
+    public static async Task<string> GetOrDownloadAsync(string directory, string fileName, string url, string sha256, string requiredVariable, CancellationToken cancellationToken)
     {
+        string path = GetCachePath(directory, fileName, sha256);
         if (File.Exists(path))
         {
             return path;
@@ -36,11 +44,12 @@ internal static class TestDataDownloads
             Assert.Skip($"Test data is not cached ({Path.GetFileName(path)}). Set {requiredVariable}=1 to download it.");
         }
 
-        return await DownloadAsync(path, sha256, url, (file, token) => FetchAsync(Http, url, file, token), AttemptTimeout, cancellationToken);
+        return await DownloadAsync(directory, fileName, sha256, url, (file, token) => FetchAsync(Http, url, file, token), AttemptTimeout, cancellationToken);
     }
 
-    internal static async Task<string> DownloadAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout, CancellationToken waitCancellationToken)
+    internal static async Task<string> DownloadAsync(string directory, string fileName, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout, CancellationToken waitCancellationToken)
     {
+        string path = GetCachePath(directory, fileName, sha256);
         Lazy<Task<string>> download = InFlightDownloads.GetOrAdd(path, _ => new Lazy<Task<string>>(() => DownloadOnceAsync(path, sha256, source, fetch, attemptTimeout)));
         try
         {

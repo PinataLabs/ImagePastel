@@ -23,7 +23,8 @@ internal static class KodakSet
     public static async Task<RgbRaster> LoadAsync(KodakImage image, CancellationToken cancellationToken)
     {
         string path = await TestDataDownloads.GetOrDownloadAsync(
-            Path.Combine(CacheDirectory, image.Name + ".png"),
+            CacheDirectory,
+            image.Name + ".png",
             image.Url,
             image.Sha256,
             Cr2TestData.RequiredVariable,

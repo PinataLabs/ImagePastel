@@ -38,8 +38,8 @@ public class JxlConformanceDataTests
             await file.WriteAsync(Content, token);
         }
 
-        Task<string> first = TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken);
-        Task<string> second = TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken);
+        Task<string> first = TestDataDownloads.DownloadAsync(Path.GetDirectoryName(Path.GetDirectoryName(path)), "file", ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken);
+        Task<string> second = TestDataDownloads.DownloadAsync(Path.GetDirectoryName(Path.GetDirectoryName(path)), "file", ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken);
         release.SetResult();
 
         Assert.Equal(path, await first);
@@ -64,7 +64,7 @@ public class JxlConformanceDataTests
 
         try
         {
-            Assert.Equal(path, await TestDataDownloads.DownloadAsync(path, ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken));
+            Assert.Equal(path, await TestDataDownloads.DownloadAsync(Path.GetDirectoryName(Path.GetDirectoryName(path)), "file", ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken));
         }
         finally
         {
@@ -81,16 +81,19 @@ public class JxlConformanceDataTests
         string path = CachePath();
         Task Fetch(Stream file, CancellationToken token) => file.WriteAsync(Content, token).AsTask();
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => TestDataDownloads.DownloadAsync(path, new string('0', 64), "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken));
+        string directory = Path.GetDirectoryName(Path.GetDirectoryName(path));
 
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => TestDataDownloads.DownloadAsync(directory, "file", new string('0', 64), "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken));
+
+        Assert.Empty(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
     }
 
     // A cache of its own for each test, empty, as on CI.
     private static string CachePath()
     {
         string directory = Path.Combine(TestEnvironment.CreateOutputDirectory("Jxl", nameof(JxlConformanceDataTests)), Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        return Path.Combine(directory, ContentSha256);
+        string path = TestDataDownloads.GetCachePath(directory, "file", ContentSha256);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        return path;
     }
 }
