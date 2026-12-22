@@ -93,11 +93,7 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
     /// </summary>
     public int ResetInterval
     {
-        set
-        {
-            this.restartInterval = value;
-            this.todo = value;
-        }
+        set => this.restartInterval = value;
     }
 
     // The spectral selection start.
@@ -123,6 +119,10 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
         this.scanComponentCount = scanComponentCount;
 
         this.scanBuffer = new HuffmanScanBuffer(this.stream);
+
+        // Each scan starts a new restart interval, even when the previous one ended inside an interval.
+        this.todo = this.restartInterval;
+        this.Reset();
 
         bool fullScan = this.frame.Progressive || this.frame.MultiScan;
         this.frame.AllocateComponents(fullScan);
@@ -155,16 +155,20 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
         if (this.scanComponentCount != 1)
         {
             this.ParseBaselineDataInterleaved();
-            this.spectralConverter.CommitConversion();
         }
         else if (this.frame.ComponentCount == 1)
         {
             this.ParseBaselineDataSingleComponent();
-            this.spectralConverter.CommitConversion();
         }
         else
         {
             this.ParseBaselineDataNonInterleaved();
+        }
+
+        // The buffers of a multi-scan frame hold the whole image, which is converted after the last scan.
+        if (!this.frame.MultiScan)
+        {
+            this.spectralConverter.CommitConversion();
         }
     }
 
@@ -173,11 +177,15 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
         int mcu = 0;
         int mcusPerColumn = this.frame.McusPerColumn;
         int mcusPerLine = this.frame.McusPerLine;
+        bool multiScan = this.frame.MultiScan;
         ref HuffmanScanBuffer buffer = ref this.scanBuffer;
 
         for (int j = 0; j < mcusPerColumn; j++)
         {
             this.cancellationToken.ThrowIfCancellationRequested();
+
+            // The buffers hold the whole image in a multi-scan frame, and one MCU row otherwise.
+            int bufferMcuRow = multiScan ? j : 0;
 
             // decode from binary to spectral
             for (int i = 0; i < mcusPerLine; i++)
@@ -199,7 +207,7 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
                     // by the basic H and V specified for the component
                     for (int y = 0; y < v; y++)
                     {
-                        Span<Block8x8> blockSpan = component.SpectralBlocks.DangerousGetRowSpan(y);
+                        Span<Block8x8> blockSpan = component.SpectralBlocks.DangerousGetRowSpan((bufferMcuRow * v) + y);
                         ref Block8x8 blockRef = ref MemoryMarshal.GetReference(blockSpan);
 
                         for (int x = 0; x < h; x++)
@@ -208,7 +216,11 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
                             {
                                 // It is very likely that some spectral data was decoded before we've encountered 'end of scan'
                                 // so we need to decode what's left and return (or maybe throw?)
-                                this.spectralConverter.ConvertStrideBaseline();
+                                if (!multiScan)
+                                {
+                                    this.spectralConverter.ConvertStrideBaseline();
+                                }
+
                                 return;
                             }
 
@@ -230,7 +242,10 @@ internal class HuffmanScanDecoder : IJpegScanDecoder
             }
 
             // Convert from spectral to actual pixels via given converter
-            this.spectralConverter.ConvertStrideBaseline();
+            if (!multiScan)
+            {
+                this.spectralConverter.ConvertStrideBaseline();
+            }
         }
     }
 
