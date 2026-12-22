@@ -8,4 +8,8 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg;
 /// </summary>
 internal interface IJpegDecoderOptions : IColorProfileDecoderOptions
 {
+    /// <summary>
+    /// Gets a value indicating whether a component stored at half resolution is interpolated, not repeated.
+    /// </summary>
+    bool SmoothUpsampling { get; }
 }

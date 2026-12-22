@@ -37,7 +37,8 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg;
 /// <para>
 /// The samples at the frame's own width and height are returned: no Exif orientation, ICC profile or
 /// <see cref="JpegDecoder.ColorProfileConversion"/> is applied. Chroma and other subsampled components are
-/// upsampled by replication to full resolution, as the normal decode does. Baseline, extended sequential and
+/// upsampled to full resolution as the normal decode does: by replication, or by interpolation when
+/// <see cref="JpegRawDecoderOptions.SmoothUpsampling"/> is set. Baseline, extended sequential and
 /// progressive frames, restart intervals and multiple scans all decode. Reading Exif, ICC or other metadata is
 /// skipped.
 /// </para>
@@ -88,7 +89,7 @@ public static class JpegRawDecoder
 
         return Image.WithSeekableStream(configuration, stream, seekable =>
         {
-            using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true });
+            using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true, SmoothUpsampling = options.SmoothUpsampling });
             using var buffered = new BufferedReadStream(configuration, seekable);
             return decoder.DecodeRaw(buffered, options.MaxSamples, cancellationToken);
         });

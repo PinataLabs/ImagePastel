@@ -55,7 +55,8 @@ public sealed class JpegDecoder : IImageDecoder, IJpegDecoderOptions, IImageInfo
     /// component of a lossless JPEG, and of a JPEG inside a TIFF or a Canon CR2 file.
     /// </para>
     /// <para>
-    /// The cost is decoding time and one more row of samples per component.
+    /// The filter adds a few percent to the decoding time of a 4:2:0 file, and one row of samples per component to
+    /// the working memory.
     /// </para>
     /// </remarks>
     public bool SmoothUpsampling { get; set; }

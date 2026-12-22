@@ -232,7 +232,7 @@ public partial class JpegDecoderTests
         {
             if (dc)
             {
-                int value = (((column * 37) + (row * 59) + (c * 83)) % 201) - 100;
+                int value = BlockDc(c, column, row);
                 PutCoefficient(value - predictors[c]);
                 predictors[c] = value;
             }
@@ -287,6 +287,8 @@ public partial class JpegDecoderTests
             }
         }
     }
+
+    private static int BlockDc(int c, int column, int row) => (((column * 37) + (row * 59) + (c * 83)) % 201) - 100;
 
     private static int DivideCeil(int value, int divisor) => (value + divisor - 1) / divisor;
 

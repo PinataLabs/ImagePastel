@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using PinataLabs.ImagePastel.ColorManagement;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
@@ -130,6 +131,39 @@ public partial class JpegDecoderTests
         }
     }
 
+    [Fact]
+    public void Decode_SmoothUpsampling_CmykThroughItsProfile_GivesTheSamePixelsForEveryScanLayout()
+    {
+        byte[] source = TestFile.Create(TestImages.Jpeg.Baseline.Cmyk).Bytes;
+        using var profile = new MemoryStream();
+        for (int offset = 2; source[offset + 1] != JpegConstants.Markers.SOS; offset = SegmentEnd(source, offset))
+        {
+            if (source[offset + 1] == JpegConstants.Markers.APP2)
+            {
+                profile.Write(source, offset, SegmentEnd(source, offset) - offset);
+            }
+        }
+
+        byte[] WithProfile(SubsampledScans scans)
+            => Insert(BuildSubsampledJpeg(SubsampledColour.Cmyk, "22 11 11 11", 37, 45, scans), 2, profile.ToArray());
+
+        var decoder = new JpegDecoder { SmoothUpsampling = true, ColorProfileConversion = ColorProfileConversion.ToSrgb };
+        byte[] oneScan = WithProfile(SubsampledScans.OneScan);
+        using Image<Rgba32> expected = Image.Load<Rgba32>(oneScan, decoder);
+
+        foreach (SubsampledScans scans in new[] { SubsampledScans.ScanPerComponent, SubsampledScans.Progressive })
+        {
+            using Image<Rgba32> actual = Image.Load<Rgba32>(WithProfile(scans), decoder);
+            ImageComparer.Exact.VerifySimilarity(expected, actual);
+        }
+
+        // Both the profile and the filter take part.
+        using Image<Rgba32> byFormula = Image.Load<Rgba32>(oneScan, new JpegDecoder { SmoothUpsampling = true });
+        using Image<Rgba32> replicated = Image.Load<Rgba32>(oneScan, new JpegDecoder { ColorProfileConversion = ColorProfileConversion.ToSrgb });
+        Assert.NotEqual(byFormula[20, 20], expected[20, 20]);
+        Assert.Contains(Enumerable.Range(0, 37 * 45), i => replicated[i % 37, i / 37] != expected[i % 37, i / 37]);
+    }
+
     [Theory]
     [InlineData(SubsampledScans.OneScan)]
     [InlineData(SubsampledScans.ScanPerComponent)]
@@ -150,8 +184,13 @@ public partial class JpegDecoderTests
         replicated.CopyPixelDataTo(stored);
         smooth.CopyPixelDataTo(actual);
 
+        // The colour converter rounds an exact half either way.
         int[] expected = TriangleFilterInSixteenths(stored.Select(b => (int)b).ToArray(), width, height, ParseSampling(sampling));
-        Assert.Equal(expected.Select(sum => (sum + 8) / 16), actual.Select(b => (int)b));
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.InRange((actual[i] * 16) - expected[i], -8, 8);
+        }
+
         Assert.NotEqual(stored, actual);
     }
 
@@ -160,28 +199,33 @@ public partial class JpegDecoderTests
     [InlineData(SubsampledScans.ScanPerComponent)]
     public void Decode_SmoothUpsampling_12BitFrame_PixelsAreTheFilteredSamples(SubsampledScans scans)
     {
+        // Flat blocks with a quantization step of 128 hold the samples 2048 + 16 * DC, which a pixel shows as 8 bits.
         const int width = 37;
         const int height = 45;
         const string sampling = "22 11 11";
-        byte[] data = BuildSubsampledJpeg(SubsampledColour.Rgb, sampling, width, height, scans, precision: 12);
+        (int H, int V)[] factors = ParseSampling(sampling);
+        byte[] data = BuildSubsampledJpeg(SubsampledColour.Rgb, sampling, width, height, scans, precision: 12, acCount: 0, quantization: 128);
 
-        using Image<Rgb48> replicated = Image.Load<Rgb48>(data);
-        using Image<Rgb48> smooth = Image.Load<Rgb48>(data, new JpegDecoder { SmoothUpsampling = true });
-
-        var stored = new Rgb48[width * height];
-        var actual = new Rgb48[width * height];
-        replicated.CopyPixelDataTo(stored);
+        using Image<Rgb24> smooth = Image.Load<Rgb24>(data, new JpegDecoder { SmoothUpsampling = true });
+        byte[] actual = new byte[width * height * 3];
         smooth.CopyPixelDataTo(actual);
 
-        // A 12-bit sample s is stored in the pixel as s * 65535 / 4095.
-        int[] samples = stored.SelectMany(p => new[] { p.R, p.G, p.B }).Select(v => (int)Math.Round(v * 4095 / 65535D)).ToArray();
-        Assert.Contains(samples, s => s > 255);
+        int[] stored = new int[actual.Length];
+        for (int i = 0; i < stored.Length; i++)
+        {
+            int c = i % 3;
+            int x = (i / 3) % width;
+            int y = (i / 3) / width;
+            stored[i] = Math.Clamp(2048 + (16 * BlockDc(c, x * factors[c].H / 16, y * factors[c].V / 16)), 0, 4095);
+        }
 
-        int[] expected = TriangleFilterInSixteenths(samples, width, height, ParseSampling(sampling));
-        int[] actualValues = actual.SelectMany(p => new[] { p.R, p.G, p.B }).Select(v => (int)v).ToArray();
+        Assert.Contains(stored, sample => sample > 3000);
+
+        int[] expected = TriangleFilterInSixteenths(stored, width, height, factors);
+        Assert.Contains(expected.Zip(stored), pair => pair.First != 16 * pair.Second);
         for (int i = 0; i < expected.Length; i++)
         {
-            Assert.InRange(actualValues[i] - (expected[i] / 16D * 65535 / 4095), -1, 1);
+            Assert.InRange(actual[i] - ((expected[i] / 16D) * 255 / 4095), -0.51, 0.51);
         }
     }
 
@@ -377,7 +421,8 @@ public partial class JpegDecoderTests
         int height,
         SubsampledScans scans = SubsampledScans.OneScan,
         int precision = 8,
-        int acCount = 2)
+        int acCount = 2,
+        int quantization = 8)
     {
         (int H, int V)[] factors = ParseSampling(sampling);
         int count = factors.Length;
@@ -391,7 +436,7 @@ public partial class JpegDecoderTests
             WriteSegment(ms, JpegConstants.Markers.APP14, new byte[] { (byte)'A', (byte)'d', (byte)'o', (byte)'b', (byte)'e', 0, 100, 0, 0, 0, 0, transform });
         }
 
-        WriteSegment(ms, JpegConstants.Markers.DQT, Enumerable.Repeat((byte)8, 65).Select((b, i) => i == 0 ? (byte)0 : b).ToArray());
+        WriteSegment(ms, JpegConstants.Markers.DQT, Enumerable.Repeat((byte)quantization, 65).Select((b, i) => i == 0 ? (byte)0 : b).ToArray());
 
         byte[] sof = { (byte)precision, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width, (byte)count };
         for (int c = 0; c < count; c++)

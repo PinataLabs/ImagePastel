@@ -32,6 +32,11 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
     private readonly Configuration configuration;
 
     /// <summary>
+    /// Whether a component stored at half resolution is interpolated, not repeated.
+    /// </summary>
+    private readonly bool smoothUpsampling;
+
+    /// <summary>
     /// Jpeg component converters from decompressed spectral to color data.
     /// </summary>
     private JpegComponentPostProcessor[] componentProcessors;
@@ -67,11 +72,25 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
     private int pixelRowCounter;
 
     /// <summary>
+    /// How many pixel rows the conversion runs behind the strides, see <see cref="JpegComponentPostProcessor.GetRowDelay"/>.
+    /// </summary>
+    private int rowDelay;
+
+    /// <summary>
+    /// Whether the last row of the last stride still waits for the stride after it.
+    /// </summary>
+    private bool rowPending;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="SpectralConverter{TPixel}" /> class.
     /// </summary>
     /// <param name="configuration">The configuration.</param>
-    public SpectralConverter(Configuration configuration) =>
+    /// <param name="smoothUpsampling">Whether a component stored at half resolution is interpolated, not repeated.</param>
+    public SpectralConverter(Configuration configuration, bool smoothUpsampling = false)
+    {
         this.configuration = configuration;
+        this.smoothUpsampling = smoothUpsampling;
+    }
 
     /// <summary>
     /// Gets converted pixel buffer.
@@ -95,6 +114,13 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
             }
         }
 
+        if (this.rowPending)
+        {
+            // No stride follows, so the row keeps its own samples, as the last row of an image does.
+            this.rowPending = false;
+            this.ConvertRow(this.pixelRowCounter - 1, this.pixelRowsPerStep - 1, nextRowFollows: false);
+        }
+
         var buffer = this.pixelBuffer;
         this.pixelBuffer = null;
         return buffer;
@@ -111,6 +137,7 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
 
         const int blockPixelHeight = 8;
         this.pixelRowsPerStep = majorVerticalSamplingFactor * blockPixelHeight;
+        this.rowDelay = JpegComponentPostProcessor.GetRowDelay(frame, this.smoothUpsampling);
 
         // pixel buffer for resulting image
         this.pixelBuffer = allocator.Allocate2D<TPixel>(
@@ -126,7 +153,7 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
         this.componentProcessors = new JpegComponentPostProcessor[frame.Components.Length];
         for (int i = 0; i < this.componentProcessors.Length; i++)
         {
-            this.componentProcessors[i] = new JpegComponentPostProcessor(allocator, frame, jpegData, postProcessorBufferSize, frame.Components[i]);
+            this.componentProcessors[i] = new JpegComponentPostProcessor(allocator, frame, jpegData, postProcessorBufferSize, frame.Components[i], this.smoothUpsampling);
         }
 
         // single 'stride' rgba32 buffer for conversion between spectral and TPixel
@@ -156,49 +183,63 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
     /// <param name="spectralStep">Spectral stride index.</param>
     private void ConvertStride(int spectralStep)
     {
-        int maxY = Math.Min(this.pixelBuffer.Height, this.pixelRowCounter + this.pixelRowsPerStep);
-
         for (int i = 0; i < this.componentProcessors.Length; i++)
         {
-            this.componentProcessors[i].CopyBlocksToColorBuffer(spectralStep);
+            this.componentProcessors[i].CopyBlocksToColorBuffer(spectralStep, this.pixelRowCounter);
         }
 
+        // With a row delay, the stride starts at the last row of the stride before, which is row -1 of the color
+        // buffers, and its own last row waits for the next stride.
+        int minY = Math.Max(0, this.pixelRowCounter - this.rowDelay);
+        int strideEnd = this.pixelRowCounter + this.pixelRowsPerStep - this.rowDelay;
+        int maxY = Math.Min(this.pixelBuffer.Height, strideEnd);
+
+        for (int yy = minY; yy < maxY; yy++)
+        {
+            this.ConvertRow(yy, yy - this.pixelRowCounter, nextRowFollows: yy + 1 < maxY);
+        }
+
+        this.rowPending = strideEnd < this.pixelBuffer.Height && this.rowDelay > 0;
+        this.pixelRowCounter += this.pixelRowsPerStep;
+    }
+
+    /// <summary>
+    /// Converts one row of the color buffers to a row of pixels.
+    /// </summary>
+    /// <param name="yy">The pixel row.</param>
+    /// <param name="colorBufferRow">The row of the color buffers.</param>
+    /// <param name="nextRowFollows">Whether the caller converts the next pixel row after this one.</param>
+    private void ConvertRow(int yy, int colorBufferRow, bool nextRowFollows)
+    {
         int width = this.pixelBuffer.Width;
 
-        for (int yy = this.pixelRowCounter; yy < maxY; yy++)
+        var values = new JpegColorConverterBase.ComponentValues(this.componentProcessors, colorBufferRow);
+
+        this.colorConverter.ConvertToRgbInplace(values);
+        values = values.Slice(0, width); // slice away Jpeg padding
+
+        Span<byte> r = this.rgbBuffer.Slice(0, width);
+        Span<byte> g = this.rgbBuffer.Slice(width, width);
+        Span<byte> b = this.rgbBuffer.Slice(width * 2, width);
+
+        SimdUtils.NormalizedFloatToByteSaturate(values.Component0, r);
+        SimdUtils.NormalizedFloatToByteSaturate(values.Component1, g);
+        SimdUtils.NormalizedFloatToByteSaturate(values.Component2, b);
+
+        // PackFromRgbPlanes expects the destination to be padded, so try to get padded span containing extra elements from the next row.
+        // The padding is overwritten with junk, so use it only when the next row is converted too: a scan that
+        // ends early leaves the rows after its last stride unconverted (#430).
+        // Otherwise pack pixels to a temporary, padded proxy buffer, then copy the relevant values to the destination row.
+        if (nextRowFollows && this.pixelBuffer.DangerousTryGetPaddedRowSpan(yy, 3, out Span<TPixel> destRow))
         {
-            int y = yy - this.pixelRowCounter;
-
-            var values = new JpegColorConverterBase.ComponentValues(this.componentProcessors, y);
-
-            this.colorConverter.ConvertToRgbInplace(values);
-            values = values.Slice(0, width); // slice away Jpeg padding
-
-            Span<byte> r = this.rgbBuffer.Slice(0, width);
-            Span<byte> g = this.rgbBuffer.Slice(width, width);
-            Span<byte> b = this.rgbBuffer.Slice(width * 2, width);
-
-            SimdUtils.NormalizedFloatToByteSaturate(values.Component0, r);
-            SimdUtils.NormalizedFloatToByteSaturate(values.Component1, g);
-            SimdUtils.NormalizedFloatToByteSaturate(values.Component2, b);
-
-            // PackFromRgbPlanes expects the destination to be padded, so try to get padded span containing extra elements from the next row.
-            // The padding is overwritten with junk, so use it only when this stride converts the next row too: a scan that
-            // ends early leaves the rows after its last stride unconverted (#430).
-            // Otherwise pack pixels to a temporary, padded proxy buffer, then copy the relevant values to the destination row.
-            if (yy + 1 < maxY && this.pixelBuffer.DangerousTryGetPaddedRowSpan(yy, 3, out Span<TPixel> destRow))
-            {
-                PixelOperations<TPixel>.Instance.PackFromRgbPlanes(this.configuration, r, g, b, destRow);
-            }
-            else
-            {
-                Span<TPixel> proxyRow = this.paddedProxyPixelRow.GetSpan();
-                PixelOperations<TPixel>.Instance.PackFromRgbPlanes(this.configuration, r, g, b, proxyRow);
-                proxyRow.Slice(0, width).CopyTo(this.pixelBuffer.DangerousGetRowSpan(yy));
-            }
+            PixelOperations<TPixel>.Instance.PackFromRgbPlanes(this.configuration, r, g, b, destRow);
         }
-
-        this.pixelRowCounter += this.pixelRowsPerStep;
+        else
+        {
+            Span<TPixel> proxyRow = this.paddedProxyPixelRow.GetSpan();
+            PixelOperations<TPixel>.Instance.PackFromRgbPlanes(this.configuration, r, g, b, proxyRow);
+            proxyRow.Slice(0, width).CopyTo(this.pixelBuffer.DangerousGetRowSpan(yy));
+        }
     }
 
     /// <inheritdoc/>

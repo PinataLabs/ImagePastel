@@ -20,6 +20,7 @@ internal sealed class RawSpectralConverter : SpectralConverter, IDisposable
 
     private readonly Configuration configuration;
     private readonly long maxSamples;
+    private readonly bool smoothUpsampling;
     private JpegComponentPostProcessor[] componentProcessors;
     private JpegColorConverterBase colorConverter;
     private JpegColorSpace colorSpace;
@@ -30,11 +31,14 @@ internal sealed class RawSpectralConverter : SpectralConverter, IDisposable
     private int componentCount;
     private int pixelRowsPerStep;
     private int pixelRowCounter;
+    private int rowDelay;
+    private bool rowPending;
 
-    public RawSpectralConverter(Configuration configuration, long maxSamples)
+    public RawSpectralConverter(Configuration configuration, long maxSamples, bool smoothUpsampling = false)
     {
         this.configuration = configuration;
         this.maxSamples = maxSamples;
+        this.smoothUpsampling = smoothUpsampling;
     }
 
     public int Width => this.width;
@@ -56,6 +60,13 @@ internal sealed class RawSpectralConverter : SpectralConverter, IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 this.ConvertStride(step);
             }
+        }
+
+        if (this.rowPending)
+        {
+            // No stride follows, so the row keeps its own samples, as the last row of an image does.
+            this.rowPending = false;
+            this.ConvertRow(this.pixelRowCounter - 1, this.pixelRowsPerStep - 1);
         }
 
         return this.samples;
@@ -97,12 +108,13 @@ internal sealed class RawSpectralConverter : SpectralConverter, IDisposable
 
         const int blockPixelSize = 8;
         this.pixelRowsPerStep = majorVerticalSamplingFactor * blockPixelSize;
+        this.rowDelay = JpegComponentPostProcessor.GetRowDelay(frame, this.smoothUpsampling);
 
         var postProcessorBufferSize = new Size(majorBlockWidth * blockPixelSize, this.pixelRowsPerStep);
         this.componentProcessors = new JpegComponentPostProcessor[frame.Components.Length];
         for (int i = 0; i < this.componentProcessors.Length; i++)
         {
-            this.componentProcessors[i] = new JpegComponentPostProcessor(allocator, frame, jpegData, postProcessorBufferSize, frame.Components[i]);
+            this.componentProcessors[i] = new JpegComponentPostProcessor(allocator, frame, jpegData, postProcessorBufferSize, frame.Components[i], this.smoothUpsampling);
         }
 
         this.samples = new byte[total];
@@ -141,66 +153,74 @@ internal sealed class RawSpectralConverter : SpectralConverter, IDisposable
 
     private void ConvertStride(int spectralStep)
     {
-        int maxY = Math.Min(this.height, this.pixelRowCounter + this.pixelRowsPerStep);
-
         for (int i = 0; i < this.componentProcessors.Length; i++)
         {
-            this.componentProcessors[i].CopyBlocksToColorBuffer(spectralStep);
+            this.componentProcessors[i].CopyBlocksToColorBuffer(spectralStep, this.pixelRowCounter);
         }
 
+        // With a row delay, the stride starts at the last row of the stride before, which is row -1 of the color
+        // buffers, and its own last row waits for the next stride.
+        int minY = Math.Max(0, this.pixelRowCounter - this.rowDelay);
+        int strideEnd = this.pixelRowCounter + this.pixelRowsPerStep - this.rowDelay;
+        int maxY = Math.Min(this.height, strideEnd);
+
+        for (int yy = minY; yy < maxY; yy++)
+        {
+            this.ConvertRow(yy, yy - this.pixelRowCounter);
+        }
+
+        this.rowPending = strideEnd < this.height && this.rowDelay > 0;
+        this.pixelRowCounter += this.pixelRowsPerStep;
+    }
+
+    private void ConvertRow(int yy, int colorBufferRow)
+    {
         int width = this.width;
         int count = this.componentCount;
+        Span<byte> row = this.samples.AsSpan(yy * width * count, width * count);
 
-        for (int yy = this.pixelRowCounter; yy < maxY; yy++)
+        var values = new JpegColorConverterBase.ComponentValues(this.componentProcessors, colorBufferRow);
+
+        switch (this.colorSpace)
         {
-            int y = yy - this.pixelRowCounter;
-            Span<byte> row = this.samples.AsSpan(yy * width * count, width * count);
+            case JpegColorSpace.Cmyk:
+                for (int k = 0; k < 4; k++)
+                {
+                    WriteStored(GetPlane(values, k).Slice(0, width), row, k, count);
+                }
 
-            var values = new JpegColorConverterBase.ComponentValues(this.componentProcessors, y);
+                break;
 
-            switch (this.colorSpace)
-            {
-                case JpegColorSpace.Cmyk:
-                    for (int k = 0; k < 4; k++)
+            case JpegColorSpace.Ycck:
+                this.colorConverter.ConvertToRgbInplace(values);
+                for (int k = 0; k < 3; k++)
+                {
+                    Span<byte> plane = this.planeBuffer.AsSpan(0, width);
+                    SimdUtils.NormalizedFloatToByteSaturate(GetPlane(values, k).Slice(0, width), plane);
+                    for (int x = 0; x < width; x++)
                     {
-                        WriteStored(GetPlane(values, k).Slice(0, width), row, k, count);
+                        row[(x * count) + k] = (byte)(255 - plane[x]);
                     }
+                }
 
-                    break;
+                WriteStored(values.Component3.Slice(0, width), row, 3, count);
+                break;
 
-                case JpegColorSpace.Ycck:
-                    this.colorConverter.ConvertToRgbInplace(values);
-                    for (int k = 0; k < 3; k++)
+            default:
+                // Grayscale, RGB and YCbCr: the converter leaves normalized floats, as in the normal decode.
+                this.colorConverter.ConvertToRgbInplace(values);
+                for (int k = 0; k < count; k++)
+                {
+                    Span<byte> plane = this.planeBuffer.AsSpan(0, width);
+                    SimdUtils.NormalizedFloatToByteSaturate(GetPlane(values, k).Slice(0, width), plane);
+                    for (int x = 0; x < width; x++)
                     {
-                        Span<byte> plane = this.planeBuffer.AsSpan(0, width);
-                        SimdUtils.NormalizedFloatToByteSaturate(GetPlane(values, k).Slice(0, width), plane);
-                        for (int x = 0; x < width; x++)
-                        {
-                            row[(x * count) + k] = (byte)(255 - plane[x]);
-                        }
+                        row[(x * count) + k] = plane[x];
                     }
+                }
 
-                    WriteStored(values.Component3.Slice(0, width), row, 3, count);
-                    break;
-
-                default:
-                    // Grayscale, RGB and YCbCr: the converter leaves normalized floats, as in the normal decode.
-                    this.colorConverter.ConvertToRgbInplace(values);
-                    for (int k = 0; k < count; k++)
-                    {
-                        Span<byte> plane = this.planeBuffer.AsSpan(0, width);
-                        SimdUtils.NormalizedFloatToByteSaturate(GetPlane(values, k).Slice(0, width), plane);
-                        for (int x = 0; x < width; x++)
-                        {
-                            row[(x * count) + k] = plane[x];
-                        }
-                    }
-
-                    break;
-            }
+                break;
         }
-
-        this.pixelRowCounter += this.pixelRowsPerStep;
     }
 
     private static Span<float> GetPlane(in JpegColorConverterBase.ComponentValues values, int index)
@@ -212,12 +232,13 @@ internal sealed class RawSpectralConverter : SpectralConverter, IDisposable
             _ => values.Component3,
         };
 
-    // The post-processor rounds each sample to an integer in [0, 255], so the cast does not truncate.
+    // The post-processor rounds each sample to an integer in [0, 255], which the cast keeps. An interpolated sample
+    // has a fraction, and the half rounds it to the nearest integer.
     private static void WriteStored(Span<float> plane, Span<byte> row, int component, int count)
     {
         for (int x = 0; x < plane.Length; x++)
         {
-            row[(x * count) + component] = (byte)Math.Clamp(plane[x], 0F, 255F);
+            row[(x * count) + component] = (byte)(Math.Clamp(plane[x], 0F, 255F) + 0.5F);
         }
     }
 }
