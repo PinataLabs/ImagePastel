@@ -179,6 +179,7 @@ internal static class JxlEncoderInput<TPixel>
         using RowReader reader = new(image);
         for (int y = 0; y < image.Height; y++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             reader.Read(y);
             ReadPlaneRow(reader, 3, plane.DangerousGetRowSpan(y).Slice(0, image.Width));
         }

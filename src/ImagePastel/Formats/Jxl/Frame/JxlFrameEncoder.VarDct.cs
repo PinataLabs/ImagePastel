@@ -178,6 +178,7 @@ internal static partial class JxlFrameEncoder
         {
             for (int c = 0; c < 3; c++)
             {
+                encState.CancellationToken.ThrowIfCancellationRequested();
                 color[c] = allocator.Allocate2D<float>(paddedX, paddedY, AllocationOptions.Clean);
             }
 
