@@ -178,6 +178,7 @@ internal static partial class JxlFrameEncoder
         {
             for (int c = 0; c < 3; c++)
             {
+                encState.CancellationToken.ThrowIfCancellationRequested();
                 color[c] = allocator.Allocate2D<float>(paddedX, paddedY, AllocationOptions.Clean);
             }
 
@@ -195,7 +196,7 @@ internal static partial class JxlFrameEncoder
             if (alphaIndex >= 0 && !metadata.M.ExtraChannelInfo[alphaIndex].AlphaAssociated && frameHeader.FrameType == JxlFrameType.Regular)
             {
                 using Buffer2D<float> alpha = allocator.Allocate2D<float>(image.Width, image.Height);
-                JxlEncoderInput<TPixel>.CopyAlphaPlane(image, alpha);
+                JxlEncoderInput<TPixel>.CopyAlphaPlane(image, alpha, encState.CancellationToken);
                 SimplifyInvisible(color, alpha, image.Width, image.Height, lossless: false, encState.CancellationToken);
             }
 

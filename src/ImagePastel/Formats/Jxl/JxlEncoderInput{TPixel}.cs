@@ -173,11 +173,13 @@ internal static class JxlEncoderInput<TPixel>
     /// </summary>
     /// <param name="image">The image, of a pixel type with alpha.</param>
     /// <param name="plane">The plane, at least the size of the image.</param>
-    public static void CopyAlphaPlane(Image<TPixel> image, Buffer2D<float> plane)
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row.</param>
+    public static void CopyAlphaPlane(Image<TPixel> image, Buffer2D<float> plane, CancellationToken cancellationToken)
     {
         using RowReader reader = new(image);
         for (int y = 0; y < image.Height; y++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             reader.Read(y);
             ReadPlaneRow(reader, 3, plane.DangerousGetRowSpan(y).Slice(0, image.Width));
         }

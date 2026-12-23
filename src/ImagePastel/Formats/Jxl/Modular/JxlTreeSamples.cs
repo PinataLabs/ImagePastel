@@ -39,7 +39,7 @@ internal sealed class JxlTreeSamples
     private readonly List<ushort> sampleCounts = new();
 
     // Quantized static property values
-    private readonly List<uint>[] staticProps = { new(), new() };
+    private readonly List<ushort>[] staticProps = { new(), new() };
 
     private readonly ushort[][] staticPropertyMapping = new ushort[JxlModularPredict.NumStaticProperties][];
 
@@ -239,22 +239,25 @@ internal sealed class JxlTreeSamples
     /// called before adding any sample.
     /// </summary>
     /// <param name="extraNumSamples">The number of samples about to be added.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per 4,096 samples as the table is rebuilt.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per list as it grows, before and after the table grows, and once per 4,096 samples as it is rebuilt.</param>
     public void PrepareForSamples(ulong extraNumSamples, CancellationToken cancellationToken)
     {
         int extra = (int)Math.Min(extraNumSamples, int.MaxValue / 2);
         foreach (List<ResidualToken> res in this.residuals)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             res.Capacity = Math.Max(res.Capacity, res.Count + extra);
         }
 
         for (int i = 0; i < this.numStaticProps; ++i)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             this.staticProps[i].Capacity = Math.Max(this.staticProps[i].Capacity, this.staticProps[i].Count + extra);
         }
 
         foreach (List<byte> p in this.props)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             p.Capacity = Math.Max(p.Capacity, p.Count + extra);
         }
 
@@ -353,7 +356,7 @@ internal sealed class JxlTreeSamples
 
         for (int i = 0; i < this.numStaticProps; ++i)
         {
-            List<uint> s = this.staticProps[i];
+            List<ushort> s = this.staticProps[i];
             (s[a], s[b]) = (s[b], s[a]);
         }
 
@@ -562,9 +565,12 @@ internal sealed class JxlTreeSamples
             return;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         // std::vector::resize keeps the entries it has and fills the new ones.
         int oldSize = this.dedupTable.Length;
         Array.Resize(ref this.dedupTable, size);
+        cancellationToken.ThrowIfCancellationRequested();
         if (size > oldSize)
         {
             Array.Fill(this.dedupTable, DedupEntryUnused, oldSize, size - oldSize);

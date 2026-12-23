@@ -223,9 +223,16 @@ internal sealed class JxlModularFrameEncoder : IDisposable
 
         // in the non-float case, there is an implicit 0 sign bit
         int maxBitdepth = doColor ? (int)metadata.BitDepth.BitsPerSample + (fp ? 0 : 1) : 0;
-        JxlModularImage gi = JxlModularImage.Create(this.allocator, xsize, ysize, (int)metadata.BitDepth.BitsPerSample, nbChans);
+        JxlModularImage gi = JxlModularImage.Create(this.allocator, xsize, ysize, (int)metadata.BitDepth.BitsPerSample, 0);
         this.streamImages[0].Dispose();
         this.streamImages[0] = gi;
+        for (int c = 0; c < nbChans; c++)
+        {
+            this.cancellationToken.ThrowIfCancellationRequested();
+            JxlModularChannel channel = JxlModularChannel.Create(this.allocator, xsize, ysize);
+            channel.Component = c;
+            gi.Channel.Add(channel);
+        }
 
         if (doColor)
         {
@@ -469,6 +476,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
             JxlWeightedState wpState = nlDc ? new JxlWeightedState(new JxlWeightedHeader(), xs) : null;
             for (int y = 0; y < ys; y++)
             {
+                this.cancellationToken.ThrowIfCancellationRequested();
                 Span<int> quantRow = channel.Row(y);
                 ReadOnlySpan<int> top = y > 0 ? channel.Row(y - 1) : Span<int>.Empty;
                 ReadOnlySpan<int> topTop = y > 1 ? channel.Row(y - 2) : Span<int>.Empty;
@@ -610,7 +618,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
             this.tokens[streamId] = new List<JxlToken>();
 
             // The width of the widest channel, which LZ77 uses.
-            this.imageWidths[streamId] = JxlModularEncoder.ModularCompress(this.streamImages[streamId], this.streamOptions[streamId], streamId, this.tree, this.streamHeaders[streamId], this.tokens[streamId]);
+            this.imageWidths[streamId] = JxlModularEncoder.ModularCompress(this.streamImages[streamId], this.streamOptions[streamId], streamId, this.tree, this.streamHeaders[streamId], this.tokens[streamId], this.cancellationToken);
         }
     }
 
