@@ -430,15 +430,19 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
     /// </summary>
     /// <param name="iptcProfile">The iptc metadata to write.</param>
     /// <exception cref="ImageFormatException">
-    /// Thrown if the IPTC profile size exceeds the limit of 65506 bytes.
+    /// Thrown if an IPTC value exceeds the limit of 32767 bytes.
     /// </exception>
     private void WriteIptcProfile(IptcProfile iptcProfile)
     {
-        // The largest even size that leaves room for the 28 other bytes the segment length counts.
-        const int Max = 65506;
         if (iptcProfile is null || !iptcProfile.Values.Any())
         {
             return;
+        }
+
+        // The size field holds 15 bits. The top bit marks an extended size, which the decoder does not support.
+        if (iptcProfile.Values.Any(value => value.Length > short.MaxValue))
+        {
+            throw new ImageFormatException($"Iptc value size exceeds limit of {short.MaxValue} bytes");
         }
 
         iptcProfile.UpdateData();
@@ -448,27 +452,30 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
             return;
         }
 
-        if (data.Length > Max)
-        {
-            throw new ImageFormatException($"Iptc profile size exceeds limit of {Max} bytes");
-        }
+        // The 8BIM marker, the ID, an empty name in two bytes, the data size, the data and a pad byte if it is odd.
+        int headerLength = ProfileResolver.AdobeImageResourceBlockMarker.Length + ProfileResolver.AdobeIptcMarker.Length + 2 + 4;
+        byte[] block = new byte[headerLength + data.Length + (data.Length & 1)];
+        ProfileResolver.AdobeImageResourceBlockMarker.CopyTo(block);
+        ProfileResolver.AdobeIptcMarker.CopyTo(block.AsSpan(ProfileResolver.AdobeImageResourceBlockMarker.Length));
+        BinaryPrimitives.WriteInt32BigEndian(block.AsSpan(headerLength - 4), data.Length);
+        data.CopyTo(block, headerLength);
 
-        int app13Length = 2 + ProfileResolver.AdobePhotoshopApp13Marker.Length +
-                          ProfileResolver.AdobeImageResourceBlockMarker.Length +
-                          ProfileResolver.AdobeIptcMarker.Length +
-                          2 + 4 + data.Length + (data.Length & 1);
-        this.WriteAppHeader(app13Length, JpegConstants.Markers.APP13);
-        this.outputStream.Write(ProfileResolver.AdobePhotoshopApp13Marker);
-        this.outputStream.Write(ProfileResolver.AdobeImageResourceBlockMarker);
-        this.outputStream.Write(ProfileResolver.AdobeIptcMarker);
-        this.outputStream.WriteByte(0); // a empty pascal string (padded to make size even)
-        this.outputStream.WriteByte(0);
-        BinaryPrimitives.WriteInt32BigEndian(this.buffer, data.Length);
-        this.outputStream.Write(this.buffer, 0, 4);
-        this.outputStream.Write(data, 0, data.Length);
-        if ((data.Length & 1) != 0)
+        int maxLength = 65533 - ProfileResolver.AdobePhotoshopApp13Marker.Length;
+        ReadOnlySpan<byte> remaining = block;
+        while (remaining.Length > 0)
         {
-            this.outputStream.WriteByte(0);
+            int length = Math.Min(remaining.Length, maxLength);
+
+            // A segment that starts with a resource block marker does not continue the one before it.
+            if (ProfileResolver.IsProfile(remaining.Slice(length), ProfileResolver.AdobeImageResourceBlockMarker))
+            {
+                length--;
+            }
+
+            this.WriteAppHeader(2 + ProfileResolver.AdobePhotoshopApp13Marker.Length + length, JpegConstants.Markers.APP13);
+            this.outputStream.Write(ProfileResolver.AdobePhotoshopApp13Marker);
+            this.outputStream.Write(remaining.Slice(0, length));
+            remaining = remaining.Slice(length);
         }
     }
 

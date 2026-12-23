@@ -83,6 +83,12 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     private (byte[] Data, IccProfile Profile) parsedIcc;
 
     /// <summary>
+    /// The Photoshop image resource blocks of the last APP13 segment that starts with one, and of the segments
+    /// that continue it.
+    /// </summary>
+    private JpegProfileSegments photoshopData;
+
+    /// <summary>
     /// Whether the image has a IPTC data.
     /// </summary>
     private bool hasIptc;
@@ -808,6 +814,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// </summary>
     private void InitIptcProfile()
     {
+        this.ReadPhotoshopData();
         if (this.hasIptc)
         {
             var profile = new IptcProfile(this.iptcData);
@@ -1016,48 +1023,71 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         {
             byte[] resourceBlockData = new byte[remaining];
             stream.Read(resourceBlockData, 0, remaining);
-            ReadOnlySpan<byte> blockDataSpan = resourceBlockData;
 
-            // A block is the 8BIM marker, a two byte ID, the name, the data size in four bytes and the data.
-            while (blockDataSpan.Length > 12 && ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
+            // If the resource blocks exceed 64K, they will be split over multiple APP13 markers. Data that starts
+            // with a block is not a continuation, because some writers add a second, complete segment.
+            if (ProfileResolver.IsProfile(resourceBlockData, ProfileResolver.AdobeImageResourceBlockMarker))
             {
-                bool isIptc = ProfileResolver.IsProfile(blockDataSpan.Slice(4), ProfileResolver.AdobeIptcMarker);
-                int resourceDataSizeIdx = 6 + ReadImageResourceNameLength(blockDataSpan.Slice(6));
-                if (blockDataSpan.Length < resourceDataSizeIdx + 4)
-                {
-                    break;
-                }
-
-                int resourceDataSize = BinaryPrimitives.ReadInt32BigEndian(blockDataSpan.Slice(resourceDataSizeIdx));
-                blockDataSpan = blockDataSpan.Slice(resourceDataSizeIdx + 4);
-                if (resourceDataSize < 0 || resourceDataSize > blockDataSpan.Length)
-                {
-                    // Not enough data or the resource data size is wrong.
-                    break;
-                }
-
-                if (isIptc && resourceDataSize > 0)
-                {
-                    this.hasIptc = true;
-                    this.iptcData = blockDataSpan.Slice(0, resourceDataSize).ToArray();
-                    break;
-                }
-
-                blockDataSpan = blockDataSpan.Slice(resourceDataSize);
-
-                // Odd data has a pad byte that the data size does not count. Some writers may leave it out.
-                if ((resourceDataSize & 1) != 0
-                    && blockDataSpan.Length > 0
-                    && !ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
-                {
-                    blockDataSpan = blockDataSpan.Slice(1);
-                }
+                this.ReadPhotoshopData();
+                this.photoshopData = new JpegProfileSegments();
             }
+
+            this.photoshopData?.Add(resourceBlockData);
         }
         else
         {
             // If the profile is unknown skip over the rest of it.
             stream.Skip(remaining);
+        }
+    }
+
+    /// <summary>
+    /// Takes the IPTC data from the collected Photoshop image resource blocks, if they hold any.
+    /// </summary>
+    private void ReadPhotoshopData()
+    {
+        if (this.photoshopData is null)
+        {
+            return;
+        }
+
+        ReadOnlySpan<byte> blockDataSpan = this.photoshopData.ToArray();
+        this.photoshopData = null;
+
+        // A block is the 8BIM marker, a two byte ID, the name, the data size in four bytes and the data.
+        while (blockDataSpan.Length > 12 && ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
+        {
+            bool isIptc = ProfileResolver.IsProfile(blockDataSpan.Slice(4), ProfileResolver.AdobeIptcMarker);
+            int resourceDataSizeIdx = 6 + ReadImageResourceNameLength(blockDataSpan.Slice(6));
+            if (blockDataSpan.Length < resourceDataSizeIdx + 4)
+            {
+                break;
+            }
+
+            int resourceDataSize = BinaryPrimitives.ReadInt32BigEndian(blockDataSpan.Slice(resourceDataSizeIdx));
+            blockDataSpan = blockDataSpan.Slice(resourceDataSizeIdx + 4);
+            if (resourceDataSize < 0 || resourceDataSize > blockDataSpan.Length)
+            {
+                // Not enough data or the resource data size is wrong.
+                break;
+            }
+
+            if (isIptc && resourceDataSize > 0)
+            {
+                this.hasIptc = true;
+                this.iptcData = blockDataSpan.Slice(0, resourceDataSize).ToArray();
+                break;
+            }
+
+            blockDataSpan = blockDataSpan.Slice(resourceDataSize);
+
+            // Odd data has a pad byte that the data size does not count. Some writers may leave it out.
+            if ((resourceDataSize & 1) != 0
+                && blockDataSpan.Length > 0
+                && !ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
+            {
+                blockDataSpan = blockDataSpan.Slice(1);
+            }
         }
     }
 
