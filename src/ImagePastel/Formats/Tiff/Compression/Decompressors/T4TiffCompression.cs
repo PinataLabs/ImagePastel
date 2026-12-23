@@ -15,10 +15,6 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
 {
     private readonly FaxCompressionOptions faxCompressionOptions;
 
-    private readonly byte whiteValue;
-
-    private readonly byte blackValue;
-
     private readonly int width;
 
     /// <summary>
@@ -29,22 +25,17 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
     /// <param name="width">The image width.</param>
     /// <param name="bitsPerPixel">The number of bits per pixel.</param>
     /// <param name="faxOptions">Fax compression options.</param>
-    /// <param name="photometricInterpretation">The photometric interpretation.</param>
     public T4TiffCompression(
         MemoryAllocator allocator,
         TiffFillOrder fillOrder,
         int width,
         int bitsPerPixel,
-        FaxCompressionOptions faxOptions,
-        TiffPhotometricInterpretation photometricInterpretation)
+        FaxCompressionOptions faxOptions)
         : base(allocator, width, bitsPerPixel)
     {
         this.faxCompressionOptions = faxOptions;
         this.FillOrder = fillOrder;
         this.width = width;
-        bool isWhiteZero = photometricInterpretation == TiffPhotometricInterpretation.WhiteIsZero;
-        this.whiteValue = (byte)(isWhiteZero ? 0 : 1);
-        this.blackValue = (byte)(isWhiteZero ? 1 : 0);
     }
 
     /// <summary>
@@ -73,7 +64,7 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
             if (bitReader.RunLength > 0)
             {
                 ModifiedHuffmanTiffCompression.CheckRun(buffer, bitsWritten, pixelWritten, bitReader.RunLength, this.width);
-                this.WritePixelRun(buffer, bitReader, bitsWritten);
+                ModifiedHuffmanTiffCompression.WriteRun(buffer, bitsWritten, bitReader);
 
                 bitsWritten += bitReader.RunLength;
                 pixelWritten += bitReader.RunLength;
@@ -81,14 +72,8 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
 
             if (bitReader.IsEndOfScanLine)
             {
-                // Write padding bytes, if necessary.
-                uint pad = 8 - (bitsWritten % 8);
-                if (pad != 8)
-                {
-                    BitWriterUtils.WriteBits(buffer, (int)bitsWritten, pad, 0);
-                    bitsWritten += pad;
-                }
-
+                // Each row starts on a byte boundary.
+                bitsWritten = (bitsWritten + 7) & ~7u;
                 pixelWritten = 0;
             }
         }
@@ -98,20 +83,13 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
         {
             bitReader.ReadNextRun();
             ModifiedHuffmanTiffCompression.CheckRun(buffer, bitsWritten, pixelWritten, bitReader.RunLength, this.width);
-            this.WritePixelRun(buffer, bitReader, bitsWritten);
-        }
-    }
+            ModifiedHuffmanTiffCompression.WriteRun(buffer, bitsWritten, bitReader);
 
-    private void WritePixelRun(Span<byte> buffer, T4BitReader bitReader, uint bitsWritten)
-    {
-        if (bitReader.IsWhiteRun)
-        {
-            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, bitReader.RunLength, this.whiteValue);
+            bitsWritten += bitReader.RunLength;
+            pixelWritten += bitReader.RunLength;
         }
-        else
-        {
-            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, bitReader.RunLength, this.blackValue);
-        }
+
+        ModifiedHuffmanTiffCompression.DecodeLastByte(buffer, bitsWritten, pixelWritten, bitReader, this.width);
     }
 
     /// <inheritdoc/>

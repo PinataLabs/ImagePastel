@@ -13,10 +13,6 @@ namespace PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 /// </summary>
 internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
 {
-    private readonly byte whiteValue;
-
-    private readonly byte blackValue;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="ModifiedHuffmanTiffCompression" /> class.
     /// </summary>
@@ -24,14 +20,10 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
     /// <param name="fillOrder">The logical order of bits within a byte.</param>
     /// <param name="width">The image width.</param>
     /// <param name="bitsPerPixel">The number of bits per pixel.</param>
-    /// <param name="photometricInterpretation">The photometric interpretation.</param>
-    public ModifiedHuffmanTiffCompression(MemoryAllocator allocator, TiffFillOrder fillOrder, int width, int bitsPerPixel, TiffPhotometricInterpretation photometricInterpretation)
+    public ModifiedHuffmanTiffCompression(MemoryAllocator allocator, TiffFillOrder fillOrder, int width, int bitsPerPixel)
         : base(allocator, width, bitsPerPixel)
     {
         this.FillOrder = fillOrder;
-        bool isWhiteZero = photometricInterpretation == TiffPhotometricInterpretation.WhiteIsZero;
-        this.whiteValue = (byte)(isWhiteZero ? 0 : 1);
-        this.blackValue = (byte)(isWhiteZero ? 1 : 0);
     }
 
     /// <summary>
@@ -54,14 +46,7 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
             if (bitReader.RunLength > 0)
             {
                 CheckRun(buffer, bitsWritten, pixelsWritten, bitReader.RunLength, this.Width);
-                if (bitReader.IsWhiteRun)
-                {
-                    BitWriterUtils.WriteBits(buffer, (int)bitsWritten, bitReader.RunLength, this.whiteValue);
-                }
-                else
-                {
-                    BitWriterUtils.WriteBits(buffer, (int)bitsWritten, bitReader.RunLength, this.blackValue);
-                }
+                WriteRun(buffer, bitsWritten, bitReader);
 
                 bitsWritten += bitReader.RunLength;
                 pixelsWritten += bitReader.RunLength;
@@ -72,14 +57,47 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
                 bitReader.StartNewRow();
                 pixelsWritten = 0;
 
-                // Write padding bits, if necessary.
-                uint pad = 8 - (bitsWritten % 8);
-                if (pad != 8)
-                {
-                    BitWriterUtils.WriteBits(buffer, (int)bitsWritten, pad, 0);
-                    bitsWritten += pad;
-                }
+                // Each row starts on a byte boundary.
+                bitsWritten = (bitsWritten + 7) & ~7u;
             }
+        }
+
+        DecodeLastByte(buffer, bitsWritten, pixelsWritten, bitReader, this.Width);
+    }
+
+    /// <summary>
+    /// Writes the current run to the strip buffer: 0 bits for white and 1 bits for black, whatever the
+    /// PhotometricInterpretation is. The color decoder applies the interpretation.
+    /// </summary>
+    /// <param name="buffer">The strip buffer, which must be cleared before the first run.</param>
+    /// <param name="bitsWritten">The bits written to the strip buffer so far.</param>
+    /// <param name="bitReader">The bit reader.</param>
+    internal static void WriteRun(Span<byte> buffer, uint bitsWritten, T4BitReader bitReader)
+    {
+        if (!bitReader.IsWhiteRun)
+        {
+            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, bitReader.RunLength, 1);
+        }
+    }
+
+    /// <summary>
+    /// Decodes the runs that are left in the last byte of the strip, which can hold several runs or a whole narrow row.
+    /// The byte can also hold only fill bits, so this stops without an exception at the first run that is cut or too long.
+    /// </summary>
+    /// <param name="buffer">The strip buffer.</param>
+    /// <param name="bitsWritten">The bits written to the strip buffer so far.</param>
+    /// <param name="pixelsWritten">The pixels written to the current row so far.</param>
+    /// <param name="bitReader">The bit reader.</param>
+    /// <param name="width">The image width.</param>
+    internal static void DecodeLastByte(Span<byte> buffer, uint bitsWritten, uint pixelsWritten, T4BitReader bitReader, int width)
+    {
+        while (pixelsWritten < width
+            && bitReader.TryReadNextRunInLastByte()
+            && bitReader.RunLength <= Math.Min((uint)width - pixelsWritten, ((ulong)buffer.Length * 8) - bitsWritten))
+        {
+            WriteRun(buffer, bitsWritten, bitReader);
+            bitsWritten += bitReader.RunLength;
+            pixelsWritten += bitReader.RunLength;
         }
     }
 

@@ -380,6 +380,34 @@ internal class T4BitReader : IDisposable
     }
 
     /// <summary>
+    /// Reads the next run if the rest of the last byte holds its whole code. The byte is too short for a makeup code
+    /// with its terminating code, and for an EOL.
+    /// </summary>
+    /// <returns>True, if a run was read.</returns>
+    public bool TryReadNextRunInLastByte()
+    {
+        if (this.terminationCodeFound)
+        {
+            this.IsWhiteRun = !this.IsWhiteRun;
+            this.terminationCodeFound = false;
+        }
+
+        this.Reset();
+        while (this.Position == (ulong)this.DataLength - 1 && this.BitsRead < 8)
+        {
+            this.Value = (this.Value << 1) | this.ReadValue(1);
+            if (this.IsTerminatingCode())
+            {
+                this.RunLength = this.IsWhiteRun ? this.WhiteTerminatingCodeRunLength() : this.BlackTerminatingCodeRunLength();
+                this.terminationCodeFound = true;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Initialization for a new row.
     /// </summary>
     public virtual void StartNewRow()
