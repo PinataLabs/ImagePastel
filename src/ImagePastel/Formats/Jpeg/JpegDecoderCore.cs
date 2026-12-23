@@ -381,6 +381,10 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                         break;
                     case JpegConstants.Markers.EOI:
                         return;
+                    default:
+                        // Segments such as COM and APPn hold no tables.
+                        stream.Skip(markerContentByteSize);
+                        break;
                 }
             }
 

@@ -213,11 +213,24 @@ public class TiffDecoderCorrectnessTests
         ImageComparer.Exact.VerifySimilarity(expected, actual);
     }
 
+    // RSTn and TEM have no length field (ITU T.81 B.1.1.4).
     [Theory]
     [InlineData(0xD0)]
     [InlineData(0xD7)]
     [InlineData(0x01)]
     public void Decode_JpegTablesWithStandaloneMarker_SkipsMarker(byte marker)
+        => VerifyJpegTablesWith(new byte[] { 0xFF, marker });
+
+    // The contents hold no tables, even if they look like markers: here a COM segment, an odd one, a JFIF APP0 segment,
+    // and a COM segment that holds the start of a DHT segment (#489).
+    [Theory]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0, 6, 65, 66, 67, 68 })]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0, 5, 65, 66, 67 })]
+    [InlineData(new byte[] { 0xFF, 0xE0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 })]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0, 6, 0xFF, 0xC4, 0x7F, 0xFF })]
+    public void Decode_JpegTablesWithOtherSegment_SkipsSegment(byte[] segment) => VerifyJpegTablesWith(segment);
+
+    private static void VerifyJpegTablesWith(byte[] inserted)
     {
         const int size = 16;
         using var source = new Image<Rgb24>(size, size);
@@ -233,7 +246,7 @@ public class TiffDecoderCorrectnessTests
         source.SaveAsJpeg(jpegStream, new JpegEncoder { ColorType = JpegColorType.YCbCrRatio444, Quality = 90 });
         byte[] jpeg = jpegStream.ToArray();
 
-        // RSTn and TEM have no length field (ITU T.81 B.1.1.4), insert one between the DQT and DHT segments.
+        // Insert the bytes between the DQT and DHT segments.
         byte[] jpegTables = JpegSegments.GetTables(jpeg);
         int dht = 2;
         while (jpegTables[dht + 1] != 0xC4)
@@ -241,7 +254,7 @@ public class TiffDecoderCorrectnessTests
             dht += 2 + BinaryPrimitives.ReadUInt16BigEndian(jpegTables.AsSpan(dht + 2));
         }
 
-        jpegTables = jpegTables.Take(dht).Concat(new byte[] { 0xFF, marker }).Concat(jpegTables.Skip(dht)).ToArray();
+        jpegTables = jpegTables.Take(dht).Concat(inserted).Concat(jpegTables.Skip(dht)).ToArray();
 
         // Leave the tables out of the strip, so the decoder can only get them from JPEGTables.
         byte[] tiff = CreateJpegCompressedTiff(JpegSegments.RemoveTables(jpeg), jpegTables, size, 1, 1);
