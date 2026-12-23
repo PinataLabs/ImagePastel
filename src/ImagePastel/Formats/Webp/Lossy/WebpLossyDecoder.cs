@@ -1039,31 +1039,29 @@ internal sealed class WebpLossyDecoder
         {
             vp8SegmentHeader.UpdateMap = this.bitReader.ReadBool();
             bool updateData = this.bitReader.ReadBool();
+            bool hasValue;
             if (updateData)
             {
-                vp8SegmentHeader.Delta = this.bitReader.ReadBool();
-                bool hasValue;
+                vp8SegmentHeader.AbsoluteValues = this.bitReader.ReadBool();
                 for (int i = 0; i < vp8SegmentHeader.Quantizer.Length; i++)
                 {
                     hasValue = this.bitReader.ReadBool();
-                    byte quantizeValue = (byte)(hasValue ? this.bitReader.ReadSignedValue(7) : 0);
-                    vp8SegmentHeader.Quantizer[i] = quantizeValue;
+                    vp8SegmentHeader.Quantizer[i] = hasValue ? this.bitReader.ReadSignedValue(7) : 0;
                 }
 
                 for (int i = 0; i < vp8SegmentHeader.FilterStrength.Length; i++)
                 {
                     hasValue = this.bitReader.ReadBool();
-                    byte filterStrengthValue = (byte)(hasValue ? this.bitReader.ReadSignedValue(6) : 0);
-                    vp8SegmentHeader.FilterStrength[i] = filterStrengthValue;
+                    vp8SegmentHeader.FilterStrength[i] = hasValue ? this.bitReader.ReadSignedValue(6) : 0;
                 }
+            }
 
-                if (vp8SegmentHeader.UpdateMap)
+            if (vp8SegmentHeader.UpdateMap)
+            {
+                for (int s = 0; s < proba.Segments.Length; ++s)
                 {
-                    for (int s = 0; s < proba.Segments.Length; ++s)
-                    {
-                        hasValue = this.bitReader.ReadBool();
-                        proba.Segments[s] = hasValue ? this.bitReader.ReadValue(8) : 255;
-                    }
+                    hasValue = this.bitReader.ReadBool();
+                    proba.Segments[s] = hasValue ? this.bitReader.ReadValue(8) : 255;
                 }
             }
         }
@@ -1172,7 +1170,7 @@ internal sealed class WebpLossyDecoder
             if (vp8SegmentHeader.UseSegment)
             {
                 q = vp8SegmentHeader.Quantizer[i];
-                if (!vp8SegmentHeader.Delta)
+                if (!vp8SegmentHeader.AbsoluteValues)
                 {
                     q += baseQ0;
                 }

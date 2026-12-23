@@ -15,8 +15,8 @@ internal class Vp8SegmentHeader
     /// </summary>
     public Vp8SegmentHeader()
     {
-        this.Quantizer = new byte[NumMbSegments];
-        this.FilterStrength = new byte[NumMbSegments];
+        this.Quantizer = new int[NumMbSegments];
+        this.FilterStrength = new int[NumMbSegments];
     }
 
     public bool UseSegment { get; set; }
@@ -27,18 +27,21 @@ internal class Vp8SegmentHeader
     public bool UpdateMap { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether to use delta values for quantizer and filter.
-    /// If this value is false, absolute values are used.
+    /// Gets or sets a value indicating whether <see cref="Quantizer"/> and <see cref="FilterStrength"/> are absolute.
+    /// If this value is false, they are signed differences from the values of the frame.
     /// </summary>
-    public bool Delta { get; set; }
+    /// <remarks>
+    /// RFC 6386 gives no mode for a header without segment data. libwebp then uses the absolute value 0.
+    /// </remarks>
+    public bool AbsoluteValues { get; set; } = true;
 
     /// <summary>
-    /// Gets quantization changes.
+    /// Gets the quantizers of the segments.
     /// </summary>
-    public byte[] Quantizer { get; }
+    public int[] Quantizer { get; }
 
     /// <summary>
     /// Gets the filter strength for segments.
     /// </summary>
-    public byte[] FilterStrength { get; }
+    public int[] FilterStrength { get; }
 }
