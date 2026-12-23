@@ -541,29 +541,37 @@ public class JxlBoundsTests
     // A flood within libjxl's limits: 4 * (1024 + 256 * 256 / 4) = 69632 copies of a 256 x 256 patch at
     // (0, 0), each alpha-blended over the whole frame, about 2^32 pixel blends from a 35 KB dictionary
     // (a copy costs only the raw bits of its blend modes). The limits stay libjxl's; the decode stops
-    // at the next row after it is cancelled instead. Uncancelled, it takes over 30 s. The first blend
+    // before the next row after it is cancelled instead. Uncancelled, it takes over 30 s. The first blend
     // cancels the decode, and the blends are counted, as the time of a row depends on the machine (#465).
     [Fact]
     public void PatchDictionary_FloodWithinTheLimits_StopsWhenCancelled()
     {
         const int size = 256;
         const int copies = 69632;
-        JxlTestPatchBlending blend = new(JxlPatchBlendMode.BlendAbove);
-        JxlTestRefPatch flood = new(3, 0, 0, size, size, Enumerable.Repeat(new JxlTestPatch(0, 0, blend, blend), copies).ToArray());
-        byte[] codestream = new JxlTestLayers(size, size)
-            .Add(new JxlTestFrame(JxlTestLayers.Ramp) { Type = JxlFrameType.ReferenceOnly, SaveAsReference = 3, SaveBeforeColorTransform = true })
-            .Add(JxlTestFrame.Last(JxlTestLayers.ColourA) with { Patches = new JxlTestPatchDictionary(flood) })
-            .ToArray();
-        using MemoryStream stream = new(codestream);
+
+        // One copy is one blend in each row, so this gives the scratch uses of a blend.
+        PatchScratchAllocator oneCopy = new(size, () => { });
+        Decode(1, oneCopy, CancellationToken.None);
+        long usesPerBlend = oneCopy.ScratchUses / size;
+
         using CancellationTokenSource cancellation = new();
-        PatchScratchAllocator allocator = new(size, cancellation.Cancel);
-        Configuration configuration = new() { MemoryAllocator = allocator };
+        PatchScratchAllocator flood = new(size, cancellation.Cancel);
+        Assert.ThrowsAny<OperationCanceledException>(() => Decode(copies, flood, cancellation.Token));
 
-        Assert.ThrowsAny<OperationCanceledException>(() => new JxlDecoderCore(configuration).DecodeToPlanes(stream, cancellation.Token));
+        // The rows are blended one after another on one thread: the first is finished, no other is started.
+        Assert.InRange(flood.ScratchUses, 1, copies * usesPerBlend);
 
-        // Each blend of a copy into a row uses the scratch rows several times, so a pass over all the rows
-        // makes several times this many uses, and one row makes far fewer.
-        Assert.InRange(allocator.ScratchUses, 1, (long)copies * size);
+        static void Decode(int copies, MemoryAllocator allocator, CancellationToken cancellationToken)
+        {
+            JxlTestPatchBlending blend = new(JxlPatchBlendMode.BlendAbove);
+            JxlTestRefPatch patch = new(3, 0, 0, size, size, Enumerable.Repeat(new JxlTestPatch(0, 0, blend, blend), copies).ToArray());
+            byte[] codestream = new JxlTestLayers(size, size)
+                .Add(new JxlTestFrame(JxlTestLayers.Ramp) { Type = JxlFrameType.ReferenceOnly, SaveAsReference = 3, SaveBeforeColorTransform = true })
+                .Add(JxlTestFrame.Last(JxlTestLayers.ColourA) with { Patches = new JxlTestPatchDictionary(patch) })
+                .ToArray();
+            using MemoryStream stream = new(codestream);
+            new JxlDecoderCore(new Configuration { MemoryAllocator = allocator }).DecodeToPlanes(stream, cancellationToken);
+        }
     }
 
     // The reference frame is in slot 3; slot 2 is empty and there are only four slots.
