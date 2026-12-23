@@ -39,7 +39,7 @@ internal sealed class JxlTreeSamples
     private readonly List<ushort> sampleCounts = new();
 
     // Quantized static property values
-    private readonly List<uint>[] staticProps = { new(), new() };
+    private readonly List<ushort>[] staticProps = { new(), new() };
 
     private readonly ushort[][] staticPropertyMapping = new ushort[JxlModularPredict.NumStaticProperties][];
 
@@ -356,7 +356,7 @@ internal sealed class JxlTreeSamples
 
         for (int i = 0; i < this.numStaticProps; ++i)
         {
-            List<uint> s = this.staticProps[i];
+            List<ushort> s = this.staticProps[i];
             (s[a], s[b]) = (s[b], s[a]);
         }
 
