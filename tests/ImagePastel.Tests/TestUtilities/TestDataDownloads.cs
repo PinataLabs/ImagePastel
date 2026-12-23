@@ -44,13 +44,13 @@ internal static class TestDataDownloads
             Assert.Skip($"Test data is not cached ({Path.GetFileName(path)}). Set {requiredVariable}=1 to download it.");
         }
 
-        return await DownloadAsync(directory, fileName, sha256, url, (file, token) => FetchAsync(Http, url, file, token), AttemptTimeout, cancellationToken);
+        return await DownloadAsync(directory, fileName, sha256, url, (file, token) => FetchAsync(Http, url, file, token), TimeProvider.System, cancellationToken);
     }
 
-    internal static async Task<string> DownloadAsync(string directory, string fileName, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout, CancellationToken waitCancellationToken)
+    internal static async Task<string> DownloadAsync(string directory, string fileName, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeProvider timeProvider, CancellationToken waitCancellationToken)
     {
         string path = GetCachePath(directory, fileName, sha256);
-        Lazy<Task<string>> download = InFlightDownloads.GetOrAdd(path, _ => new Lazy<Task<string>>(() => DownloadOnceAsync(path, sha256, source, fetch, attemptTimeout)));
+        Lazy<Task<string>> download = InFlightDownloads.GetOrAdd(path, _ => new Lazy<Task<string>>(() => DownloadOnceAsync(path, sha256, source, fetch, timeProvider)));
         try
         {
             return await download.Value.WaitAsync(waitCancellationToken);
@@ -71,13 +71,13 @@ internal static class TestDataDownloads
         return Convert.ToHexStringLower(hash);
     }
 
-    private static async Task<string> DownloadOnceAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout)
+    private static async Task<string> DownloadOnceAsync(string path, string sha256, string source, Func<Stream, CancellationToken, Task> fetch, TimeProvider timeProvider)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await FetchWithRetryAsync(temp, source, fetch, attemptTimeout);
+            await FetchWithRetryAsync(temp, source, fetch, timeProvider);
 
             string actual = await ComputeSha256Async(temp, CancellationToken.None);
             if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
@@ -97,11 +97,11 @@ internal static class TestDataDownloads
         }
     }
 
-    private static async Task FetchWithRetryAsync(string temp, string source, Func<Stream, CancellationToken, Task> fetch, TimeSpan attemptTimeout)
+    private static async Task FetchWithRetryAsync(string temp, string source, Func<Stream, CancellationToken, Task> fetch, TimeProvider timeProvider)
     {
         for (int attempt = 1; ; attempt++)
         {
-            using CancellationTokenSource deadline = new(attemptTimeout);
+            using CancellationTokenSource deadline = new(AttemptTimeout, timeProvider);
             try
             {
                 await using FileStream file = File.Create(temp);
@@ -112,7 +112,7 @@ internal static class TestDataDownloads
             {
                 if (attempt == Attempts)
                 {
-                    throw new TimeoutException($"Downloading {source} timed out {Attempts} times, after {attemptTimeout} each.", ex);
+                    throw new TimeoutException($"Downloading {source} timed out {Attempts} times, after {AttemptTimeout} each.", ex);
                 }
             }
         }

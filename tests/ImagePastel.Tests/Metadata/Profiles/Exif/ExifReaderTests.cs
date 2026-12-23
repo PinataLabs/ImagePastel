@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using Moq;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using Xunit;
 
@@ -50,5 +52,24 @@ public class ExifReaderTests
 
         Assert.Empty(result);
         Assert.Contains(reader.InvalidTags, t => (ushort)t == 0x011A);
+    }
+
+    // Before #444 each value was compared with every value read before it, so 262,000 entries took about 30 s.
+    // The mock fails the test on any use of the list other than adding to it.
+    [Fact]
+    public void ReadBigValue_AddsToTheValuesWithoutReadingThem()
+    {
+        var values = new Mock<IList<IExifValue>>(MockBehavior.Strict);
+        values.Setup(v => v.Add(It.IsAny<IExifValue>()));
+
+        new BigValueReader(new byte[] { 6, 0 }).ReadShort(values.Object, ExifTag.Orientation);
+
+        values.Verify(v => v.Add(It.Is<IExifValue>(e => e.Tag == ExifTag.Orientation && (ushort)e.GetValue() == 6)), Times.Once());
+    }
+
+    private sealed class BigValueReader(byte[] data) : BaseExifReader(new MemoryStream(data), null)
+    {
+        public void ReadShort(IList<IExifValue> values, ExifTag tag)
+            => this.ReadBigValue(values, (0, ExifDataType.Short, 1, ExifValues.Create(tag)), stackalloc byte[2]);
     }
 }

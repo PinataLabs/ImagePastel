@@ -18,15 +18,16 @@ public class TestDataDownloadsTests
 
     private static readonly string ContentSha256 = Convert.ToHexStringLower(SHA256.HashData(Content));
 
-    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(3);
+    // The attempts time out when the test says so, not after a time (#465).
+    private readonly ManualDeadline deadline = new();
 
     [Fact]
     public async Task DownloadAsync_FirstAttemptTimesOut_RetriesAndCachesOnlyTheSecondBody()
     {
-        using StallingHandler handler = new(stalledRequests: 1);
+        using StallingHandler handler = new(stalledRequests: 1, this.deadline.Expire);
         string directory = CacheDirectory();
 
-        await DownloadAsync(handler, directory, ContentSha256);
+        await this.DownloadAsync(handler, directory, ContentSha256);
 
         Assert.Equal(2, handler.Requests);
         string path = TestDataDownloads.GetCachePath(directory, "file", ContentSha256);
@@ -37,10 +38,10 @@ public class TestDataDownloadsTests
     [Fact]
     public async Task DownloadAsync_BothAttemptsTimeOut_FailsAndCachesNothing()
     {
-        using StallingHandler handler = new(stalledRequests: int.MaxValue);
+        using StallingHandler handler = new(stalledRequests: int.MaxValue, this.deadline.Expire);
         string directory = CacheDirectory();
 
-        await Assert.ThrowsAsync<TimeoutException>(() => DownloadAsync(handler, directory, ContentSha256));
+        await Assert.ThrowsAsync<TimeoutException>(() => this.DownloadAsync(handler, directory, ContentSha256));
 
         Assert.Equal(2, handler.Requests);
         Assert.Empty(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
@@ -49,10 +50,10 @@ public class TestDataDownloadsTests
     [Fact]
     public async Task DownloadAsync_WrongHash_FailsWithoutARetry()
     {
-        using StallingHandler handler = new(stalledRequests: 0);
+        using StallingHandler handler = new(stalledRequests: 0, this.deadline.Expire);
         string directory = CacheDirectory();
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => DownloadAsync(handler, directory, new string('0', 64)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => this.DownloadAsync(handler, directory, new string('0', 64)));
 
         Assert.Equal(1, handler.Requests);
         Assert.Empty(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
@@ -70,26 +71,23 @@ public class TestDataDownloadsTests
         }
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => TestDataDownloads.DownloadAsync(directory, "file", ContentSha256, "fake", Fetch, AttemptTimeout, TestContext.Current.CancellationToken));
+            () => HangGuard.WaitAsync(TestDataDownloads.DownloadAsync(directory, "file", ContentSha256, "fake", Fetch, this.deadline, TestContext.Current.CancellationToken)));
 
         Assert.Equal(1, fetches);
         Assert.Empty(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
     }
 
-    // The wait is bounded so that a download without a timeout fails the test rather than hanging it.
-    private static async Task DownloadAsync(StallingHandler handler, string directory, string sha256)
+    private async Task DownloadAsync(StallingHandler handler, string directory, string sha256)
     {
-        using HttpClient http = new(handler, disposeHandler: false);
-        using CancellationTokenSource wait = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        wait.CancelAfter(TimeSpan.FromSeconds(30));
-        await TestDataDownloads.DownloadAsync(
+        using HttpClient http = new(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+        await HangGuard.WaitAsync(TestDataDownloads.DownloadAsync(
             directory,
             "file",
             sha256,
             "fake",
             (file, token) => TestDataDownloads.FetchAsync(http, "http://test.invalid/file", file, token),
-            AttemptTimeout,
-            wait.Token);
+            this.deadline,
+            TestContext.Current.CancellationToken));
     }
 
     private static string CacheDirectory()
@@ -99,20 +97,20 @@ public class TestDataDownloadsTests
         return directory;
     }
 
-    // Answers the headers at once, and for the first requests stops halfway through the body.
-    private sealed class StallingHandler(int stalledRequests) : HttpMessageHandler
+    // Answers the headers at once, and for the first requests stops partway through the body and reports it.
+    private sealed class StallingHandler(int stalledRequests, Action stalled) : HttpMessageHandler
     {
         public int Requests { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             this.Requests++;
-            HttpContent content = this.Requests <= stalledRequests ? new StalledContent() : new ByteArrayContent(Content);
+            HttpContent content = this.Requests <= stalledRequests ? new StalledContent(stalled) : new ByteArrayContent(Content);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
     }
 
-    private sealed class StalledContent : HttpContent
+    private sealed class StalledContent(Action stalled) : HttpContent
     {
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext context)
             => this.SerializeToStreamAsync(stream, context, CancellationToken.None);
@@ -120,6 +118,7 @@ public class TestDataDownloadsTests
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext context, CancellationToken cancellationToken)
         {
             await stream.WriteAsync(Content.AsMemory(0, 3), cancellationToken);
+            stalled();
             await Task.Delay(Timeout.Infinite, cancellationToken);
         }
 
