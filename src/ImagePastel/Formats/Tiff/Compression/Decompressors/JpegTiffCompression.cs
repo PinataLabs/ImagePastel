@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
+using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder.Lossless;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
@@ -25,6 +26,8 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
     private readonly int samplesPerStrip;
 
+    private readonly int bitsPerSample;
+
     private readonly TiffPhotometricInterpretation photometricInterpretation;
 
     /// <summary>
@@ -36,6 +39,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     /// <param name="bitsPerPixel">The bits per pixel.</param>
     /// <param name="jpegTables">The JPEG tables containing the quantization and/or Huffman tables.</param>
     /// <param name="samplesPerStrip">The number of samples per pixel in a strip, which a JPEG frame holds as components.</param>
+    /// <param name="bitsPerSample">The bits per sample of the image.</param>
     /// <param name="photometricInterpretation">The photometric interpretation.</param>
     public JpegTiffCompression(
         Configuration configuration,
@@ -44,12 +48,14 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         int bitsPerPixel,
         byte[] jpegTables,
         int samplesPerStrip,
+        int bitsPerSample,
         TiffPhotometricInterpretation photometricInterpretation)
         : base(memoryAllocator, width, bitsPerPixel)
     {
         this.configuration = configuration;
         this.jpegTables = jpegTables;
         this.samplesPerStrip = samplesPerStrip;
+        this.bitsPerSample = bitsPerSample;
         this.photometricInterpretation = photometricInterpretation;
     }
 
@@ -64,7 +70,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
         try
         {
-            this.DecompressJpeg(stream, buffer);
+            this.DecompressJpeg(stream, stripHeight, buffer);
         }
         catch (ImageFormatException ex) when (ex is not InvalidImageContentException)
         {
@@ -119,25 +125,17 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         }
     }
 
-    private void DecompressJpeg(BufferedReadStream stream, Span<byte> buffer)
+    private void DecompressJpeg(BufferedReadStream stream, int stripHeight, Span<byte> buffer)
     {
         if (this.jpegTables != null)
         {
-            using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder());
-
             switch (this.photometricInterpretation)
             {
                 case TiffPhotometricInterpretation.BlackIsZero:
                 case TiffPhotometricInterpretation.WhiteIsZero:
                 {
-                    using SpectralConverter<L8> spectralConverterGray = new GrayJpegSpectralConverter<L8>(this.configuration);
-                    var scanDecoderGray = new HuffmanScanDecoder(stream, spectralConverterGray, CancellationToken.None);
-                    jpegDecoder.LoadTables(this.jpegTables, scanDecoderGray);
-                    jpegDecoder.ParseStream(stream, scanDecoderGray, CancellationToken.None);
-
-                    // TODO: Should we pass through the CancellationToken from the tiff decoder?
-                    using var decompressedBuffer = spectralConverterGray.GetPixelBuffer(CancellationToken.None);
-                    this.CopyImageBytesToBuffer(buffer, decompressedBuffer);
+                    using var converter = new GrayJpegSpectralConverter<L8>(this.configuration);
+                    this.DecompressUnconverted(stream, converter, stripHeight, buffer);
                     break;
                 }
 
@@ -147,14 +145,8 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
                 case TiffPhotometricInterpretation.YCbCr:
                 case TiffPhotometricInterpretation.Rgb:
                 {
-                    using SpectralConverter<Rgb24> spectralConverter = new RgbJpegSpectralConverter<Rgb24>(this.configuration);
-                    var scanDecoder = new HuffmanScanDecoder(stream, spectralConverter, CancellationToken.None);
-                    jpegDecoder.LoadTables(this.jpegTables, scanDecoder);
-                    jpegDecoder.ParseStream(stream, scanDecoder, CancellationToken.None);
-
-                    // TODO: Should we pass through the CancellationToken from the tiff decoder?
-                    using var decompressedBuffer = spectralConverter.GetPixelBuffer(CancellationToken.None);
-                    this.CopyImageBytesToBuffer(buffer, decompressedBuffer);
+                    using var converter = new RgbJpegSpectralConverter<Rgb24>(this.configuration);
+                    this.DecompressUnconverted(stream, converter, stripHeight, buffer);
                     break;
                 }
 
@@ -174,6 +166,58 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         {
             using Image<Rgb24> image = new JpegDecoder().Decode<Rgb24>(this.configuration, stream, CancellationToken.None);
             this.CopyImageBytesToBuffer(buffer, image.Frames.RootFrame.PixelBuffer);
+        }
+    }
+
+    /// <summary>
+    /// Decodes a strip with the JPEGTables, if there are any, and without a conversion of its components to another
+    /// color space.
+    /// </summary>
+    private void DecompressUnconverted<TPixel>(BufferedReadStream stream, SpectralConverter<TPixel> converter, int stripHeight, Span<byte> buffer)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        // TODO: Should we pass through the CancellationToken from the tiff decoder?
+        long start = stream.Position;
+        using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder());
+        var scanDecoder = new HuffmanScanDecoder(stream, converter, CancellationToken.None);
+        jpegDecoder.LoadTables(this.jpegTables, scanDecoder);
+        jpegDecoder.ParseStream(stream, scanDecoder, CancellationToken.None);
+
+        JpegFrame frame = jpegDecoder.Frame;
+        if (frame.Lossless)
+        {
+            this.VerifyFrame(frame, stripHeight);
+
+            // The parser stops at the first scan of a lossless frame, which has a scan decoder of its own.
+            stream.Position = start;
+            using LosslessJpegFrame samples = LosslessScanDecoder.DecodeFrame(this.configuration, stream, CancellationToken.None, this.jpegTables);
+            using Buffer2D<TPixel> pixels = LosslessJpegConverter.ToPixels<TPixel>(this.configuration, samples, JpegColorSpace.RGB, CancellationToken.None);
+            this.CopyImageBytesToBuffer(buffer, pixels);
+            return;
+        }
+
+        using Buffer2D<TPixel> decompressedBuffer = converter.GetPixelBuffer(CancellationToken.None);
+        this.CopyImageBytesToBuffer(buffer, decompressedBuffer);
+    }
+
+    /// <summary>
+    /// Checks that the frame gives the strip buffer all its samples, at the size that the color decoder reads.
+    /// </summary>
+    private void VerifyFrame(JpegFrame frame, int stripHeight)
+    {
+        if (frame.ComponentCount != this.samplesPerStrip)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip has {frame.ComponentCount} components, but the image has {this.samplesPerStrip} samples per pixel.");
+        }
+
+        if (this.bitsPerSample != 8 || frame.Precision != 8)
+        {
+            TiffThrowHelper.ThrowNotSupported($"A TIFF image with {this.bitsPerSample} bits per sample and JPEG strips of {frame.Precision} bits is not supported.");
+        }
+
+        if (frame.PixelHeight < stripHeight)
+        {
+            TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip is {frame.PixelHeight} pixels high, but needs {stripHeight} rows.");
         }
     }
 

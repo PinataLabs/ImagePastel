@@ -318,12 +318,12 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// so those tables do not need to be duplicated with segmented tiff's (tiff's with multiple strips).
     /// </summary>
     /// <param name="tableBytes">The table bytes.</param>
-    /// <param name="huffmanScanDecoder">The scan decoder.</param>
-    public void LoadTables(byte[] tableBytes, HuffmanScanDecoder huffmanScanDecoder)
+    /// <param name="scanDecoder">The scan decoder.</param>
+    public void LoadTables(byte[] tableBytes, IJpegScanDecoder scanDecoder)
     {
         this.Metadata = new ImageMetadata();
         this.QuantizationTables = new Block8x8F[4];
-        this.scanDecoder = huffmanScanDecoder;
+        this.scanDecoder = scanDecoder;
 
         if (tableBytes.Length < 4)
         {

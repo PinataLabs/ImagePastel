@@ -22,6 +22,7 @@ internal static class TiffDecompressorsFactory
         FaxCompressionOptions faxOptions,
         byte[] jpegTables,
         int samplesPerStrip,
+        int bitsPerSample,
         TiffFillOrder fillOrder,
         ByteOrder byteOrder)
     {
@@ -59,7 +60,7 @@ internal static class TiffDecompressorsFactory
 
             case TiffDecoderCompressionType.Jpeg:
                 DebugGuard.IsTrue(predictor == TiffPredictor.None, "Predictor should only be used with lzw or deflate compression");
-                return new JpegTiffCompression(configuration, allocator, width, bitsPerPixel, jpegTables, samplesPerStrip, photometricInterpretation);
+                return new JpegTiffCompression(configuration, allocator, width, bitsPerPixel, jpegTables, samplesPerStrip, bitsPerSample, photometricInterpretation);
 
             default:
                 throw TiffThrowHelper.NotSupportedDecompressor(nameof(method));
