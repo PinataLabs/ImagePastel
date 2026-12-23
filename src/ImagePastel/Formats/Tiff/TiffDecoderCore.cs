@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using PinataLabs.ImagePastel.ColorManagement;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression;
+using PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.Formats.Tiff.PhotometricInterpretation;
 using PinataLabs.ImagePastel.IO;
@@ -310,6 +311,16 @@ internal class TiffDecoderCore : IImageDecoderInternals
         using IMemoryOwner<ulong> stripOffsetsMemory = this.ConvertNumbers(stripOffsetsArray, out Span<ulong> stripOffsets);
         using IMemoryOwner<ulong> stripByteCountsMemory = this.ConvertNumbers(stripByteCountsArray, out Span<ulong> stripByteCounts);
 
+        // The JPEG decoder converts the YCbCr samples of a DCT strip to RGB when there are no JPEGTables, but not those of a
+        // lossless strip.
+        if (this.CompressionType == TiffDecoderCompressionType.Jpeg
+            && this.ColorType == TiffColorType.YCbCr
+            && this.JpegTables is null
+            && !JpegTiffCompression.IsLosslessStrip(this.inputStream, stripOffsets[0], stripByteCounts[0]))
+        {
+            this.ColorType = TiffColorType.Rgb;
+        }
+
         // Set the dimensions first, so that a failure to allocate the frame reports its real size.
         this.Dimensions = new Size(width, height);
         var frame = new ImageFrame<TPixel>(this.Configuration, width, height, imageFrameMetaData);
@@ -592,6 +603,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
                 this.JpegTables,
                 1,
                 this.BitsPerSample.Channel0,
+                this.YcbcrSubSampling is not null,
                 this.FillOrder,
                 this.byteOrder);
 
@@ -685,6 +697,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
             this.JpegTables,
             this.BitsPerSample.Channels,
             this.BitsPerSample.Channel0,
+            this.YcbcrSubSampling is not null,
             this.FillOrder,
             this.byteOrder);
 

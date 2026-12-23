@@ -169,17 +169,47 @@ public class TiffDecoderPlanarJpegTests
         Assert.Equal(new Size(16, 16), Image.Identify(tiff).Size());
     }
 
+    // TIFF 6.0: YCbCrSubsampling defaults to 2,2.
     [Theory]
-    [InlineData(16, 16, 8, 16)]
-    [InlineData(16, 16, 16, 8)]
-    [InlineData(1, 16, 1, 8)]
-    public void Decode_PlaneSmallerThanTheImage_ThrowsInvalidImageContentException(int width, int height, int planeWidth, int planeHeight)
+    [InlineData(16, 16, 16, false)]
+    [InlineData(16, 16, 16, true)]
+    [InlineData(17, 13, 13, false)]
+    [InlineData(16, 21, 8, false)]
+    [InlineData(1, 16, 16, false)]
+    public void Decode_PlanarYCbCrWithoutSubsamplingEntry_HalfSizeChroma_ThrowsNotSupportedException(int width, int height, int rowsPerStrip, bool jpegTables)
     {
-        byte[] luma = EncodeStrips(1, width, height, height)[0];
-        byte[] chroma = EncodeStrips(1, planeWidth, planeHeight, planeHeight)[0];
-        byte[] tiff = Build(new Layout(YCbCr, 3, width, height, height) { Subsampling = null }, luma, chroma, chroma);
+        byte[][] luma = EncodeStrips(1, width, height, rowsPerStrip);
+        byte[][] chroma = EncodeStrips(1, (width + 1) / 2, (height + 1) / 2, (rowsPerStrip + 1) / 2);
+        Layout layout = new(YCbCr, 3, width, height, rowsPerStrip) { Subsampling = null, JpegTables = jpegTables ? JpegSegments.GetTables(luma[0]) : null };
 
-        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(tiff));
+        Assert.Throws<NotSupportedException>(() => Image.Load<Rgba32>(Build(layout, luma.Concat(chroma).Concat(chroma).ToArray())));
+    }
+
+    [Fact]
+    public void Decode_PlanarYCbCrWithoutSubsamplingEntry_FullSizeChroma_Decodes()
+    {
+        byte[][] strips = EncodeStrips(3, 17, 13, 13);
+        Layout layout = new(YCbCr, 3, 17, 13, 13);
+
+        using Image<Rgba32> expected = Image.Load<Rgba32>(Build(layout, strips));
+        using Image<Rgba32> actual = Image.Load<Rgba32>(Build(layout with { Subsampling = null }, strips));
+
+        ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(YCbCr, true, 16, 16, 8, 8)]
+    [InlineData(YCbCr, false, 16, 16, 4, 16)]
+    [InlineData(Rgb, false, 16, 16, 8, 8)]
+    [InlineData(Rgb, false, 16, 16, 16, 8)]
+    [InlineData(Rgb, false, 1, 16, 1, 8)]
+    public void Decode_PlaneSmallerThanTheImage_ThrowsInvalidImageContentException(TiffPhotometricInterpretation photometric, bool subsamplingEntry, int width, int height, int planeWidth, int planeHeight)
+    {
+        byte[] first = EncodeStrips(1, width, height, height)[0];
+        byte[] other = EncodeStrips(1, planeWidth, planeHeight, planeHeight)[0];
+        Layout layout = new(photometric, 3, width, height, height) { Subsampling = subsamplingEntry ? new ushort[] { 1, 1 } : null };
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(Build(layout, first, other, other)));
     }
 
     [Theory]

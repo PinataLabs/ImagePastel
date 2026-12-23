@@ -23,6 +23,7 @@ internal static class TiffDecompressorsFactory
         byte[] jpegTables,
         int samplesPerStrip,
         int bitsPerSample,
+        bool hasYCbCrSubSampling,
         TiffFillOrder fillOrder,
         ByteOrder byteOrder)
     {
@@ -60,7 +61,7 @@ internal static class TiffDecompressorsFactory
 
             case TiffDecoderCompressionType.Jpeg:
                 DebugGuard.IsTrue(predictor == TiffPredictor.None, "Predictor should only be used with lzw or deflate compression");
-                return new JpegTiffCompression(configuration, allocator, width, bitsPerPixel, jpegTables, samplesPerStrip, bitsPerSample, photometricInterpretation);
+                return new JpegTiffCompression(configuration, allocator, width, bitsPerPixel, jpegTables, samplesPerStrip, bitsPerSample, photometricInterpretation, colorType, hasYCbCrSubSampling);
 
             default:
                 throw TiffThrowHelper.NotSupportedDecompressor(nameof(method));
