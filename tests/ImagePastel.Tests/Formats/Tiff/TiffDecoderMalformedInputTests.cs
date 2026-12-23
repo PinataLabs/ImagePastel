@@ -396,7 +396,8 @@ public partial class TiffDecoderMalformedInputTests
 
     // Four GPS directories that each start 12 bytes after the one before hold about 262,000 entries in
     // all. Before #444 the reader compared each value it added with every value before it, which took
-    // tens of seconds. ExifReaderTests.ReadBigValue_AddsToTheValuesWithoutReadingThem checks that it does not.
+    // tens of seconds. This test does not detect that. ExifReaderTests.ReadBigValue_AddsToTheValuesWithoutReadingThem
+    // does, for ReadBigValue and the Add method it calls only.
     [Fact]
     public void Identify_OverlappingSubDirectories_IdentifiesTheImage()
     {

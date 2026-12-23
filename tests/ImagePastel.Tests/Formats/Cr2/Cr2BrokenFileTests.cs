@@ -425,7 +425,8 @@ public class Cr2BrokenFileTests
 
     // Four GPS directories that each start 12 bytes after the one before hold about 262,000 entries in
     // all. Before #444 the reader compared each value it added with every value before it, so Identify
-    // took about 30 s. ExifReaderTests.ReadBigValue_AddsToTheValuesWithoutReadingThem checks that it does not.
+    // took about 30 s. This test does not detect that. ExifReaderTests.ReadBigValue_AddsToTheValuesWithoutReadingThem
+    // does, for ReadBigValue and the Add method it calls only.
     [Fact]
     public void Identify_OverlappingSubDirectories_IdentifiesTheImage()
     {
