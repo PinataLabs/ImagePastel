@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -541,37 +541,29 @@ public class JxlBoundsTests
     // A flood within libjxl's limits: 4 * (1024 + 256 * 256 / 4) = 69632 copies of a 256 x 256 patch at
     // (0, 0), each alpha-blended over the whole frame, about 2^32 pixel blends from a 35 KB dictionary
     // (a copy costs only the raw bits of its blend modes). The limits stay libjxl's; the decode stops
-    // soon after it is cancelled instead. Uncancelled, it takes over 30 s; the dictionary is read in well
-    // under the 2 s before the cancellation, so that lands in the patches pass, where a row takes about
-    // 0.15 s. A thread of its own cancels the decode, as a timer waits for a pool thread that a full,
-    // parallel test run can keep busy for seconds, and the bound is from the cancellation, not the start.
+    // at the next row after it is cancelled instead. Uncancelled, it takes over 30 s. The first blend
+    // cancels the decode, and the blends are counted, as the time of a row depends on the machine (#465).
     [Fact]
     public void PatchDictionary_FloodWithinTheLimits_StopsWhenCancelled()
     {
         const int size = 256;
+        const int copies = 69632;
         JxlTestPatchBlending blend = new(JxlPatchBlendMode.BlendAbove);
-        JxlTestRefPatch flood = new(3, 0, 0, size, size, Enumerable.Repeat(new JxlTestPatch(0, 0, blend, blend), 69632).ToArray());
+        JxlTestRefPatch flood = new(3, 0, 0, size, size, Enumerable.Repeat(new JxlTestPatch(0, 0, blend, blend), copies).ToArray());
         byte[] codestream = new JxlTestLayers(size, size)
             .Add(new JxlTestFrame(JxlTestLayers.Ramp) { Type = JxlFrameType.ReferenceOnly, SaveAsReference = 3, SaveBeforeColorTransform = true })
             .Add(JxlTestFrame.Last(JxlTestLayers.ColourA) with { Patches = new JxlTestPatchDictionary(flood) })
             .ToArray();
         using MemoryStream stream = new(codestream);
         using CancellationTokenSource cancellation = new();
-        Stopwatch stopwatch = Stopwatch.StartNew();
-        TimeSpan cancelledAt = TimeSpan.Zero;
-        Thread canceller = new(() =>
-        {
-            Thread.Sleep(TimeSpan.FromSeconds(2));
-            cancelledAt = stopwatch.Elapsed;
-            cancellation.Cancel();
-        });
-        canceller.Start();
+        PatchScratchAllocator allocator = new(size, cancellation.Cancel);
+        Configuration configuration = new() { MemoryAllocator = allocator };
 
-        Assert.ThrowsAny<OperationCanceledException>(() => new JxlDecoderCore(Configuration.Default).DecodeToPlanes(stream, cancellation.Token));
+        Assert.ThrowsAny<OperationCanceledException>(() => new JxlDecoderCore(configuration).DecodeToPlanes(stream, cancellation.Token));
 
-        TimeSpan stoppedAt = stopwatch.Elapsed;
-        canceller.Join();
-        Assert.True(stoppedAt - cancelledAt < TimeSpan.FromSeconds(10), $"The decode stopped {stoppedAt - cancelledAt} after it was cancelled.");
+        // Each blend of a copy into a row uses the scratch rows several times, so a pass over all the rows
+        // makes several times this many uses, and one row makes far fewer.
+        Assert.InRange(allocator.ScratchUses, 1, (long)copies * size);
     }
 
     // The reference frame is in slot 3; slot 2 is empty and there are only four slots.
@@ -940,6 +932,49 @@ public class JxlBoundsTests
         if (nbits != 0)
         {
             writer.Write(nbits, (ulong)(value - (1 << nbits)));
+        }
+    }
+
+    /// <summary>
+    /// Counts the uses of the scratch rows that the patches blend through, and calls back at the first.
+    /// </summary>
+    private sealed class PatchScratchAllocator(int rowLength, Action firstUse) : MemoryAllocator
+    {
+        // One row for each channel: three colour channels and alpha.
+        private readonly int scratchLength = 4 * rowLength;
+
+        public long ScratchUses { get; private set; }
+
+        public override IMemoryOwner<T> Allocate<T>(int length, AllocationOptions options = AllocationOptions.None)
+            => new Owner<T>(new T[length], typeof(T) == typeof(float) && length == this.scratchLength ? this.OnScratchUse : null);
+
+        protected internal override int GetBufferCapacityInBytes() => int.MaxValue;
+
+        private void OnScratchUse()
+        {
+            if (++this.ScratchUses == 1)
+            {
+                firstUse();
+            }
+        }
+
+        private sealed class Owner<T>(T[] array, Action use) : MemoryManager<T>
+        {
+            public override Span<T> GetSpan()
+            {
+                use?.Invoke();
+                return array;
+            }
+
+            public override MemoryHandle Pin(int elementIndex = 0) => throw new NotSupportedException();
+
+            public override void Unpin()
+            {
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+            }
         }
     }
 }
