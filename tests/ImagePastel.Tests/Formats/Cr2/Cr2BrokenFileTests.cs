@@ -425,13 +425,13 @@ public class Cr2BrokenFileTests
 
     // Four GPS directories that each start 12 bytes after the one before hold about 262,000 entries in
     // all. Before #444 the reader compared each value it added with every value before it, so Identify
-    // took about 30 s.
-    [Fact(Timeout = 10_000)]
-    public async Task Identify_OverlappingSubDirectories_IdentifiesPromptly()
+    // took about 30 s. ExifReaderTests.ReadBigValue_AddsToTheValuesWithoutReadingThem checks that it does not.
+    [Fact]
+    public void Identify_OverlappingSubDirectories_IdentifiesTheImage()
     {
         byte[] bytes = Cr2FileEditor.Load(SampleId).AddOverlappingDirectories(4, ushort.MaxValue).Bytes;
 
-        IImageInfo info = await Task.Run(() => new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(bytes), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+        IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(bytes), TestContext.Current.CancellationToken);
 
         Assert.Equal(3516, info.Width);
     }
