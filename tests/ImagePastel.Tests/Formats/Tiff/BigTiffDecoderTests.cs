@@ -9,7 +9,6 @@ using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
-using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using Xunit;
 using static PinataLabs.ImagePastel.Tests.TestImages.BigTiff;
 
@@ -39,20 +38,12 @@ public class BigTiffDecoderTests : TiffDecoderBaseTester
     public void ThrowsNotSupported<TPixel>(TestImageProvider<TPixel> provider)
         where TPixel : unmanaged, IPixel<TPixel> => Assert.Throws<NotSupportedException>(() => provider.GetImage(TiffDecoder));
 
+    // Both files are Modified Huffman with BlackIsZero, also the one named MinIsWhite.
     [Theory]
-    [WithFile(Damaged_MinIsWhite_RLE, PixelTypes.Rgba32)]
-    [WithFile(Damaged_MinIsBlack_RLE, PixelTypes.Rgba32)]
-    public void DamagedFiles<TPixel>(TestImageProvider<TPixel> provider)
-        where TPixel : unmanaged, IPixel<TPixel>
-    {
-        Assert.Throws<ImageDifferenceIsOverThresholdException>(() => TestTiffDecoder(provider));
-
-        using Image<TPixel> image = provider.GetImage(TiffDecoder);
-        ExifProfile exif = image.Frames.RootFrame.Metadata.ExifProfile;
-
-        // PhotometricInterpretation is required tag: https://www.awaresystems.be/imaging/tiff/tifftags/photometricinterpretation.html
-        Assert.Null(exif.GetValueInternal(ExifTag.PhotometricInterpretation));
-    }
+    [WithFile(MinIsWhite_RLE, PixelTypes.Rgba32)]
+    [WithFile(MinIsBlack_RLE, PixelTypes.Rgba32)]
+    public void TiffDecoder_CanDecode_ModifiedHuffman<TPixel>(TestImageProvider<TPixel> provider)
+        where TPixel : unmanaged, IPixel<TPixel> => TestTiffDecoder(provider);
 
     [Theory]
     [InlineData(BigTIFF, 24, 64, 64, 96, 96, PixelResolutionUnit.PixelsPerInch)]
