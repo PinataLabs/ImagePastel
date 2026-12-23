@@ -34,6 +34,8 @@
 
 - **IPTC data split over several JPEG segments is read.** Photoshop resource blocks larger than 64 KB continue in the next `Photoshop 3.0` APP13 segment. `Image.Load` and `Image.Identify` read each segment on its own and dropped such an IPTC profile. They now join the segments. Saving a JPEG with an IPTC profile larger than 65,506 bytes now splits it over several segments. Before, it threw `ImageFormatException`, which is now thrown only for a single value over 32,767 bytes. Such a value used to be lost on the next load, with every value after it ([#467](https://github.com/PinataLabs/ImagePastel/issues/467)).
 
+- **A 12-bit JPEG keeps its precision in 16-bit and floating-point pixel formats.** `Image.Load` rounded every sample to 8 bits, so an `Rgb48`, `Rgba64`, `L16` or `RgbaVector` image held at most 256 levels per channel. It now holds the 4,096 levels of the file. Ask for the format with `Image.Load<TPixel>`, because `Image.Load` without a type still returns `Rgb24`. 8-bit JPEGs decode to the same pixels as before ([#472](https://github.com/PinataLabs/ImagePastel/issues/472)).
+
 - **`ExifTag.IccProfile` has a fixed type.** `ExifProfile.SetValue(ExifTag.IccProfile, ...)` now stores the value instead of throwing `NotSupportedException`, and the tag is written as `Undefined` in JPEG, PNG and WebP Exif. A profile read with another type is ignored ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)).
 
 ## v3.0.0 - 2026-12-10
