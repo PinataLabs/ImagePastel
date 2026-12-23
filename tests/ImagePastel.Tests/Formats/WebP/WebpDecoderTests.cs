@@ -397,7 +397,7 @@ public class WebpDecoderTests
             });
 
     /// <summary>
-    /// Each file is 32x32 and an enabled segment header (RFC 6386, section 9.3).
+    /// Each file is 32x32 and has an enabled segment header (RFC 6386, section 9.3).
     /// The hashes are of the RGB pixels that libwebp 1.6.0 returns.
     /// </summary>
     [Theory]
