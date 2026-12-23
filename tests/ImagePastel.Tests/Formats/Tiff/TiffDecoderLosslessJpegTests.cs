@@ -23,6 +23,24 @@ public class TiffDecoderLosslessJpegTests
 {
     private static readonly byte[] EmptyTables = { 0xFF, 0xD8, 0xFF, 0xD9 };
 
+    /// <summary>
+    /// Gets bytes to add before the frame header, or null to change the first byte of the strip, and whether the image has JPEGTables.
+    /// </summary>
+    public static TheoryData<byte[], bool> StrayBytes
+    {
+        get
+        {
+            var data = new TheoryData<byte[], bool>();
+            foreach (byte[] bytes in new[] { new byte[] { 0x12, 0x34, 0x56 }, new byte[] { 0x00 }, new byte[] { 0xFF, 0x00 }, null })
+            {
+                data.Add(bytes, false);
+                data.Add(bytes, true);
+            }
+
+            return data;
+        }
+    }
+
     public enum TablesIn
     {
         Strip,
@@ -161,6 +179,74 @@ public class TiffDecoderLosslessJpegTests
         Assert.Contains("1 components", exception.Message);
     }
 
+    // The JPEG decoder skips bytes that are not a marker, and takes any first byte in front of D8 as the SOI marker.
+    [Theory]
+    [MemberData(nameof(StrayBytes))]
+    public void Decode_StrayBytesAndTheWrongComponentCount_ThrowsInvalidImageContentException(byte[] bytes, bool jpegTables)
+    {
+        foreach ((byte[] jpeg, int channels, TiffPhotometricInterpretation photometric) in new[]
+        {
+            (EncodeColor(16, 16), 1, TiffPhotometricInterpretation.BlackIsZero),
+            (EncodeColor(16, 16), 1, TiffPhotometricInterpretation.WhiteIsZero),
+            (EncodeColor(16, 16, JpegColorType.Luminance), 3, TiffPhotometricInterpretation.Rgb),
+            (EncodeColor(16, 16, JpegColorType.Luminance), 3, TiffPhotometricInterpretation.YCbCr),
+            (ReadJpeg("rgb8-psv1"), 1, TiffPhotometricInterpretation.BlackIsZero),
+            (ReadJpeg("gray8-psv1"), 3, TiffPhotometricInterpretation.Rgb),
+            (ReadJpeg("gray8-psv1"), 3, TiffPhotometricInterpretation.YCbCr),
+        })
+        {
+            (int width, int height) = JpegSegments.GetSize(jpeg);
+            byte[] tiff = Build(width, height, height, 8, channels, jpegTables ? EmptyTables : null, photometric, TiffCompression.Jpeg, AddStrayBytes(jpeg, bytes));
+
+            InvalidImageContentException exception = Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(tiff));
+            Assert.Contains("samples per pixel", exception.Message);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(StrayBytes))]
+    public void Decode_StrayBytesAndTheRightComponentCount_MatchesTheFileWithout(byte[] bytes, bool jpegTables)
+    {
+        foreach ((byte[] jpeg, int channels, TiffPhotometricInterpretation photometric) in new[]
+        {
+            (EncodeColor(16, 16, JpegColorType.Luminance), 1, TiffPhotometricInterpretation.BlackIsZero),
+            (EncodeColor(16, 16), 3, TiffPhotometricInterpretation.Rgb),
+            (EncodeColor(16, 16), 3, TiffPhotometricInterpretation.YCbCr),
+            (ReadJpeg("gray8-psv1"), 1, TiffPhotometricInterpretation.BlackIsZero),
+            (ReadJpeg("rgb8-psv1"), 3, TiffPhotometricInterpretation.Rgb),
+        })
+        {
+            (int width, int height) = JpegSegments.GetSize(jpeg);
+            byte[] tables = jpegTables ? EmptyTables : null;
+            using Image<Rgb24> expected = Image.Load<Rgb24>(Build(width, height, height, 8, channels, tables, photometric, TiffCompression.Jpeg, jpeg));
+            using Image<Rgb24> actual = Image.Load<Rgb24>(Build(width, height, height, 8, channels, tables, photometric, TiffCompression.Jpeg, AddStrayBytes(jpeg, bytes)));
+
+            ImageComparer.Exact.VerifySimilarity(expected, actual);
+        }
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x12, 0x34, 0x56 })]
+    [InlineData(new byte[] { 0x00 })]
+    [InlineData(new byte[] { 0xFF, 0x00 })]
+    public void Decode_LosslessYCbCrWithStrayBytes_MatchesTheFileWithout(byte[] bytes)
+    {
+        byte[] jpeg = ReadJpeg("rgb8-psv1");
+        (int width, int height) = JpegSegments.GetSize(jpeg);
+
+        AssertSamePixels(width, height, TiffPhotometricInterpretation.YCbCr, jpeg, AddStrayBytes(jpeg, bytes));
+    }
+
+    [Fact]
+    public void Decode_LosslessYCbCrWithAFrameHeaderThatIsNotFound_ThrowsNotSupportedException()
+    {
+        byte[] jpeg = ReadJpeg("rgb8-psv1");
+        (int width, int height) = JpegSegments.GetSize(jpeg);
+        byte[] tiff = Build(width, height, height, 8, 3, null, TiffPhotometricInterpretation.YCbCr, TiffCompression.Jpeg, AddStrayBytes(jpeg, null));
+
+        Assert.Throws<NotSupportedException>(() => Image.Load<Rgb24>(tiff));
+    }
+
     [Fact]
     public void Decode_YCbCrStripOfFillBytes_ThrowsInvalidImageContentException()
     {
@@ -290,6 +376,18 @@ public class TiffDecoderLosslessJpegTests
         using Image<Rgb24> actual = Image.Load<Rgb24>(Build(width, height, height, 8, 3, null, photometric, TiffCompression.Jpeg, actualStrip));
 
         ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    private static byte[] AddStrayBytes(byte[] jpeg, byte[] bytes)
+    {
+        if (bytes is not null)
+        {
+            return Insert(jpeg, JpegSegments.FindFrame(jpeg), bytes);
+        }
+
+        byte[] strip = jpeg.ToArray();
+        strip[0] = 0;
+        return strip;
     }
 
     private static byte[] Insert(byte[] jpeg, int offset, params byte[] bytes)
