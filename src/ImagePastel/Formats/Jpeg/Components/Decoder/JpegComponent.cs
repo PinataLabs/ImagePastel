@@ -56,6 +56,12 @@ internal sealed class JpegComponent : IDisposable, IJpegComponent
     /// <inheritdoc />
     public int QuantizationTableIndex { get; }
 
+    /// <summary>
+    /// Gets or sets the quantization table that was installed when the first scan of the component started, or
+    /// <see langword="null"/> while no scan of the component has found one.
+    /// </summary>
+    public Block8x8F? QuantizationTable { get; set; }
+
     /// <inheritdoc />
     public int Index { get; }
 

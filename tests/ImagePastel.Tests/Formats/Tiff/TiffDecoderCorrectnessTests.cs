@@ -252,6 +252,31 @@ public class TiffDecoderCorrectnessTests
         ImageComparer.Exact.VerifySimilarity(expected, actual);
     }
 
+    [Fact]
+    public void Decode_JpegStripRedefinesATableOfJpegTables_UsesTheTableOfTheFirstScan()
+    {
+        const int size = 8;
+
+        // A Huffman table with one symbol, which has the 1-bit code 0.
+        byte[] Huffman(byte id, byte symbol) => new byte[] { 0xFF, 0xC4, 0, 20, id, 1 }.Concat(new byte[15]).Append(symbol).ToArray();
+        byte[] Quantization(byte value) => new byte[] { 0xFF, 0xDB, 0, 67, 0 }.Concat(Enumerable.Repeat(value, 64)).ToArray();
+
+        // Each block is a DC difference of size 5 (code 0) and value 16, an end of block (code 0) and a bit of padding.
+        byte[] Scan(byte component) => new byte[] { 0xFF, 0xDA, 0, 8, 1, component, 0, 0, 63, 0, 0b0_10000_0_1 };
+
+        byte[] soi = { 0xFF, 0xD8 };
+        byte[] eoi = { 0xFF, 0xD9 };
+        byte[] frame = { 0xFF, 0xC0, 0, 17, 8, 0, size, 0, size, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0 };
+        byte[] jpegTables = soi.Concat(Quantization(8)).Concat(Huffman(0x00, 5)).Concat(Huffman(0x10, 0)).Concat(eoi).ToArray();
+        byte[] strip = soi.Concat(frame).Concat(Scan(1)).Concat(Quantization(16)).Concat(Scan(2)).Concat(Quantization(24)).Concat(Scan(3)).Concat(eoi).ToArray();
+
+        using Image<Rgb24> image = Image.Load<Rgb24>(CreateJpegCompressedTiff(strip, jpegTables, size, 1, 1));
+
+        // The DC coefficient lifts a sample from 128 by 16 * table / 8, so Y is 144, Cb 160 and Cr 176. JFIF gives
+        // R = 144 + (1.402 * 48), G = 144 - (0.344136 * 32) - (0.714136 * 48) and B = 144 + (1.772 * 32).
+        Assert.Equal(new Rgb24(211, 99, 201), image[3, 3]);
+    }
+
     /// <summary>
     /// Builds a single strip, JPEG-compressed YCbCr TIFF from a JPEG file and a JPEGTables value.
     /// </summary>

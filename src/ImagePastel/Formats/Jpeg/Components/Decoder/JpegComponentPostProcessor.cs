@@ -35,9 +35,9 @@ internal class JpegComponentPostProcessor : IDisposable
     private readonly int blockRowsPerStep;
 
     /// <summary>
-    /// Gets the <see cref="IJpegComponent"/> component containing decoding meta information.
+    /// Gets the <see cref="JpegComponent"/> component containing decoding meta information.
     /// </summary>
-    private readonly IJpegComponent component;
+    private readonly JpegComponent component;
 
     /// <summary>
     /// Gets the <see cref="IRawJpegData"/> instance containing decoding meta information.
@@ -62,7 +62,7 @@ internal class JpegComponentPostProcessor : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="JpegComponentPostProcessor"/> class.
     /// </summary>
-    public JpegComponentPostProcessor(MemoryAllocator memoryAllocator, JpegFrame frame, IRawJpegData rawJpeg, Size postProcessorBufferSize, IJpegComponent component, bool smooth = false)
+    public JpegComponentPostProcessor(MemoryAllocator memoryAllocator, JpegFrame frame, IRawJpegData rawJpeg, Size postProcessorBufferSize, JpegComponent component, bool smooth = false)
     {
         this.frame = frame;
 
@@ -151,7 +151,8 @@ internal class JpegComponentPostProcessor : IDisposable
 
         Size subSamplingDivisors = this.component.SubSamplingDivisors;
 
-        Block8x8F dequantTable = this.rawJpeg.QuantizationTables[this.component.QuantizationTableIndex];
+        // A file that defines the table only after the scans of the component is not valid, but it still loads.
+        Block8x8F dequantTable = this.component.QuantizationTable ?? this.rawJpeg.QuantizationTables[this.component.QuantizationTableIndex];
         Block8x8F workspaceBlock = default;
 
         for (int y = 0; y < this.blockRowsPerStep; y++)
