@@ -121,7 +121,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     {
         long start = stream.Position;
         long end = start + byteCount;
-        byte[] header = new byte[8];
+        byte[] header = new byte[6];
         try
         {
             if (stream.Read(header, 0, 2) != 2 || header[0] != 0xFF || header[1] != JpegConstants.Markers.SOI)
@@ -129,13 +129,34 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
                 return null;
             }
 
-            // ITU T.81 B.1.1.4: a marker, a 2-byte length that counts itself, then the segment. A fill byte before a
-            // marker is rare, and stops the check.
-            while (stream.Position + 4 <= end && stream.Read(header, 0, 4) == 4 && header[0] == 0xFF)
+            while (stream.Position < end && stream.ReadByte() == 0xFF)
             {
-                byte marker = header[1];
-                int length = (header[2] << 8) | header[3];
-                if (marker is 0xFF or JpegConstants.Markers.SOS or JpegConstants.Markers.EOI || length < 2)
+                // ITU T.81 B.1.1.2: any number of fill bytes may precede a marker.
+                int marker = 0xFF;
+                while (marker == 0xFF && stream.Position < end)
+                {
+                    marker = stream.ReadByte();
+                }
+
+                // Zero is a stuffed byte, and -1 the end of the file.
+                if (marker is <= 0 or 0xFF or JpegConstants.Markers.SOS or JpegConstants.Markers.EOI)
+                {
+                    return null;
+                }
+
+                if (JpegDecoderCore.IsStandaloneMarker((byte)marker))
+                {
+                    continue;
+                }
+
+                // ITU T.81 B.1.1.4: a 2-byte length that counts itself, then the segment.
+                if (stream.Position + 2 > end || stream.Read(header, 0, 2) != 2)
+                {
+                    return null;
+                }
+
+                int length = (header[0] << 8) | header[1];
+                if (length < 2)
                 {
                     return null;
                 }
@@ -144,7 +165,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
                 if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
                 {
                     // Precision, height and width come before the component count.
-                    return stream.Position + 6 <= end && stream.Read(header, 0, 6) == 6 ? (marker, header[5]) : null;
+                    return stream.Position + 6 <= end && stream.Read(header, 0, 6) == 6 ? ((byte)marker, header[5]) : null;
                 }
 
                 stream.Seek(length - 2, SeekOrigin.Current);

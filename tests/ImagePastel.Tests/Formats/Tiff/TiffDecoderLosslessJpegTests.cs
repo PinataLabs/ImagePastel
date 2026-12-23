@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -119,6 +120,57 @@ public class TiffDecoderLosslessJpegTests
         Assert.True(exception is null or InvalidImageContentException, exception?.ToString());
     }
 
+    // ITU T.81 B.1.1.2 and B.1.1.4: fill bytes may precede a marker, and TEM and RSTn have no length.
+    [Theory]
+    [InlineData(new byte[] { 0xFF }, true)]
+    [InlineData(new byte[] { 0xFF, 0xFF, 0xFF }, true)]
+    [InlineData(new byte[] { 0xFF }, false)]
+    [InlineData(new byte[] { 0xFF, 0x01, 0xFF, 0xD0, 0xFF, 0xD7 }, true)]
+    public void Decode_LosslessYCbCrWithBytesBeforeAMarker_MatchesTheFileWithout(byte[] bytes, bool beforeFrame)
+    {
+        byte[] jpeg = ReadJpeg("rgb8-psv1");
+        (int width, int height) = JpegSegments.GetSize(jpeg);
+        byte[] strip = Insert(jpeg, beforeFrame ? JpegSegments.FindFrame(jpeg) : 2, bytes);
+
+        AssertSamePixels(width, height, TiffPhotometricInterpretation.YCbCr, jpeg, strip);
+    }
+
+    [Theory]
+    [InlineData(TiffPhotometricInterpretation.YCbCr)]
+    [InlineData(TiffPhotometricInterpretation.Rgb)]
+    public void Decode_DctStripWithFillBytes_MatchesTheFileWithout(TiffPhotometricInterpretation photometric)
+    {
+        byte[] jpeg = EncodeColor(16, 16);
+        byte[] strip = Insert(jpeg, JpegSegments.FindFrame(jpeg), 0xFF, 0xFF);
+
+        AssertSamePixels(16, 16, photometric, jpeg, strip);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Decode_FillBytesBeforeAFrameWithTheWrongComponentCount_ThrowsInvalidImageContentException(bool lossless)
+    {
+        byte[] jpeg = lossless ? ReadJpeg("gray8-psv1") : EncodeColor(16, 16, JpegColorType.Luminance);
+        (int width, int height) = JpegSegments.GetSize(jpeg);
+        byte[] strip = Insert(jpeg, JpegSegments.FindFrame(jpeg), 0xFF);
+
+        InvalidImageContentException exception = Assert.Throws<InvalidImageContentException>(
+            () => Image.Load<Rgb24>(Build(width, height, height, 8, 3, null, strip)));
+
+        Assert.Contains("1 components", exception.Message);
+    }
+
+    [Fact]
+    public void Decode_YCbCrStripOfFillBytes_ThrowsInvalidImageContentException()
+    {
+        byte[] strip = Enumerable.Repeat((byte)0xFF, 100_000).ToArray();
+        strip[1] = 0xD8;
+
+        Assert.Throws<InvalidImageContentException>(
+            () => Image.Load<Rgb24>(Build(8, 8, 8, 8, 3, null, TiffPhotometricInterpretation.YCbCr, TiffCompression.Jpeg, strip)));
+    }
+
     // The first strip decides whether the JPEG decoder or the TIFF decoder converts the colors.
     [Fact]
     public void Decode_YCbCrWithLosslessStripAfterDctStrip_ThrowsNotSupportedException()
@@ -232,11 +284,22 @@ public class TiffDecoderLosslessJpegTests
         return builder.Build();
     }
 
-    private static byte[] EncodeColor(int width, int height)
+    private static void AssertSamePixels(int width, int height, TiffPhotometricInterpretation photometric, byte[] expectedStrip, byte[] actualStrip)
+    {
+        using Image<Rgb24> expected = Image.Load<Rgb24>(Build(width, height, height, 8, 3, null, photometric, TiffCompression.Jpeg, expectedStrip));
+        using Image<Rgb24> actual = Image.Load<Rgb24>(Build(width, height, height, 8, 3, null, photometric, TiffCompression.Jpeg, actualStrip));
+
+        ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    private static byte[] Insert(byte[] jpeg, int offset, params byte[] bytes)
+        => jpeg.Take(offset).Concat(bytes).Concat(jpeg.Skip(offset)).ToArray();
+
+    private static byte[] EncodeColor(int width, int height, JpegColorType colorType = JpegColorType.YCbCrRatio420)
     {
         using var image = new Image<Rgb24>(width, height, new Rgb24(200, 100, 50));
         using var stream = new MemoryStream();
-        image.SaveAsJpeg(stream);
+        image.SaveAsJpeg(stream, new JpegEncoder { ColorType = colorType });
         return stream.ToArray();
     }
 

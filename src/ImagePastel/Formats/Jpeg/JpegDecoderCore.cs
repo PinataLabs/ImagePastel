@@ -1679,7 +1679,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// <param name="marker">The marker code.</param>
     /// <returns>Whether the marker has no length field.</returns>
     [MethodImpl(InliningOptions.ShortMethod)]
-    private static bool IsStandaloneMarker(byte marker)
+    internal static bool IsStandaloneMarker(byte marker)
         => marker == JpegConstants.Markers.TEM || (marker >= JpegConstants.Markers.RST0 && marker <= JpegConstants.Markers.RST7);
 
     /// <summary>
