@@ -549,6 +549,43 @@ public class JxlEncoderCancellationTests
     public void Reconstruction_CancelledToken_Throws()
         => AssertProbeSiteThrows((frameHeader, encState) => JxlPlanes.DisposeAll(JxlEncReconstruct.ReconstructImage(frameHeader, encState, Allocator)));
 
+    // The first loop filter of a reconstruction allocates a full-size plane per channel before its first row.
+    // The three planes of the reconstruction come first, so the token is cancelled at the fourth, and no
+    // other plane follows.
+    [Fact]
+    public void ReconstructionFilterPlanes_CancelledAtTheFirst_ThrowsBeforeTheNext()
+    {
+        using Image<Rgb24> image = JxlEncoderRoundTrip.CreateImage<Rgb24>("noise", Size, Size);
+        using CancellationTokenSource source = new();
+        int planes = 0;
+        HookedAllocator allocator = new()
+        {
+            Allocating = length =>
+            {
+                if (length >= Size * Size && ++planes == 4)
+                {
+                    source.Cancel();
+                }
+            },
+        };
+        Exception siteException = null;
+        JxlEncoder encoder = new()
+        {
+            Distance = 1,
+            Effort = JxlEffort.Thorough,
+            TestHooks = new()
+            {
+                ArHeuristicsProbe = (frameHeader, encState) => siteException = Record.Exception(() => JxlPlanes.DisposeAll(JxlEncReconstruct.ReconstructImage(frameHeader, encState, allocator))),
+            },
+        };
+        using MemoryStream stream = new();
+
+        Assert.ThrowsAny<OperationCanceledException>(() => new JxlEncoderCore(encoder, Allocator).Encode(image, stream, source.Token));
+        Assert.IsAssignableFrom<OperationCanceledException>(siteException);
+        Assert.Equal(4, planes);
+        Assert.Equal(0, allocator.Outstanding);
+    }
+
     // The error of each block of a reconstruction, after the reconstruction's own checks.
     [Fact]
     public void EpfErrorImage_CancelledToken_Throws()
