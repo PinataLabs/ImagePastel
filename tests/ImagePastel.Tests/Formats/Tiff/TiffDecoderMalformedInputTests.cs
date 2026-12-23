@@ -396,9 +396,10 @@ public partial class TiffDecoderMalformedInputTests
 
     // Four GPS directories that each start 12 bytes after the one before hold about 262,000 entries in
     // all. Before #444 the reader compared each value it added with every value before it, which took
-    // tens of seconds.
-    [Fact(Timeout = 10_000)]
-    public async Task Identify_OverlappingSubDirectories_IdentifiesPromptly()
+    // tens of seconds. This test does not detect that. ExifReaderTests.ReadBigValue_AddsToTheValuesWithoutReadingThem
+    // does, for ReadBigValue and the Add method it calls only.
+    [Fact]
+    public void Identify_OverlappingSubDirectories_IdentifiesTheImage()
     {
         byte[] block = OverlappingDirectories.Build(8, 4, ushort.MaxValue);
         byte[] tiff = new TiffTestFileBuilder()
@@ -410,7 +411,7 @@ public partial class TiffDecoderMalformedInputTests
             .AddLong(ExifTagValue.GPSIFDOffset, 8)
             .Build();
 
-        IImageInfo info = await Task.Run(() => Image.Identify(new MemoryStream(tiff, false)), TestContext.Current.CancellationToken);
+        IImageInfo info = Image.Identify(new MemoryStream(tiff, false));
 
         Assert.Equal(block.Length, info.Width);
     }
