@@ -63,6 +63,10 @@ Unsupported, so `NotSupportedException`:
 - More than one extra sample, an extra sample of unspecified data, and a grey or palette image with an extra sample.
 - The floating-point predictor on floating point samples, variable-sized strips (`StripRowCounts`), `FillOrder` 2 with more than 1 bit per pixel, and JPEG compression of a separated image.
 - A JPEG strip that uses a JPEG feature that the JPEG decoder does not implement, such as arithmetic coding.
+- Planar YCbCr with JPEG compression and subsampled chroma. Chroma planes of the full size decode.
+- Planar and palette images with JPEG compression, and lossless JPEG strips, when the image or the JPEG frame is not 8-bit.
+- Chunky images with JPEG compression and four samples per pixel.
+- A lossless JPEG strip after a DCT strip in a chunky YCbCr image without `JPEGTables`.
 
 A strip that runs past the end of the file keeps what its codec decoded before the data ran out, for every compression, and the rest of the strip is 0. The decoder catches an `InvalidImageContentException` from inside such a strip, so a strip that is also corrupt keeps what decoded before the bad data, and the rest is 0. A codec can drop some bytes that the file holds: a PackBits literal run cut by the end of the file is dropped whole, so up to 128 bytes come out as 0. The result is the same on every run.
 
