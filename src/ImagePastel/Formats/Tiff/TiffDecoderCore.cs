@@ -316,7 +316,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         if (this.CompressionType == TiffDecoderCompressionType.Jpeg
             && this.ColorType == TiffColorType.YCbCr
             && this.JpegTables is null
-            && !JpegTiffCompression.IsLosslessStrip(this.inputStream, stripOffsets[0], stripByteCounts[0]))
+            && !JpegTiffCompression.IsLosslessStrip(this.Configuration, this.inputStream, stripOffsets[0]))
         {
             this.ColorType = TiffColorType.Rgb;
         }

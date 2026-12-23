@@ -68,7 +68,7 @@ Unsupported, so `NotSupportedException`:
 - Chunky images with JPEG compression and four samples per pixel.
 - A lossless JPEG strip after a DCT strip in a chunky YCbCr image without `JPEGTables`.
 
-A strip that runs past the end of the file keeps what its codec decoded before the data ran out, for every compression, and the rest of the strip is 0. The decoder catches an `InvalidImageContentException` from inside such a strip, so a strip that is also corrupt keeps what decoded before the bad data, and the rest is 0. A codec can drop some bytes that the file holds: a PackBits literal run cut by the end of the file is dropped whole, so up to 128 bytes come out as 0. The result is the same on every run.
+A strip that runs past the end of the file keeps what its codec decoded before the data ran out, for every compression, and the rest of the strip is 0. The decoder catches an `InvalidImageContentException` from inside such a strip, so a strip that is also corrupt keeps what decoded before the bad data, and the rest is 0. A JPEG strip whose component count is not the number of samples per pixel still throws. A codec can drop some bytes that the file holds: a PackBits literal run cut by the end of the file is dropped whole, so up to 128 bytes come out as 0. The result is the same on every run.
 
 The CR2 decoder ([#392](https://github.com/PinataLabs/ImagePastel/issues/392)) has the same allowed exceptions but a narrower `NotSupportedException`: only sRAW and mRAW files throw it, and a JPEG the CR2 file holds that the JPEG decoder cannot read is invalid content. A truncated CR2 strip throws `InvalidImageContentException`; a truncated TIFF strip decodes as 0.
 

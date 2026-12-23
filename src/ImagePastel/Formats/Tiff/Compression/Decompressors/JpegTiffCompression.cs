@@ -75,32 +75,29 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     /// <summary>
     /// Gets a value indicating whether a strip holds a lossless JPEG frame (SOF3).
     /// </summary>
+    /// <param name="configuration">The configuration.</param>
     /// <param name="stream">The stream of the TIFF file.</param>
     /// <param name="stripOffset">The byte offset of the strip.</param>
-    /// <param name="stripByteCount">The size of the strip (in bytes).</param>
-    /// <returns>Whether the frame header can be read and is that of a lossless frame.</returns>
-    public static bool IsLosslessStrip(BufferedReadStream stream, ulong stripOffset, ulong stripByteCount)
+    /// <returns>Whether the JPEG decoder finds a frame header, and it is that of a lossless frame.</returns>
+    public static bool IsLosslessStrip(Configuration configuration, BufferedReadStream stream, ulong stripOffset)
     {
-        ulong streamLength = (ulong)stream.Length;
-        if (stripOffset >= streamLength)
+        stream.Position = (long)Math.Min(stripOffset, (ulong)stream.Length);
+        using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true });
+        try
         {
-            return false;
+            decoder.ParseStream(stream, scanDecoder: null, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is ImageFormatException or NotSupportedException)
+        {
+            // The strip is parsed again when it is decoded, which reports the error.
         }
 
-        stream.Position = (long)stripOffset;
-        int byteCount = (int)Math.Min(Math.Min(stripByteCount, streamLength - stripOffset), int.MaxValue);
-        return ReadFrameHeader(stream, byteCount) is (JpegConstants.Markers.SOF3, _);
+        return decoder.Frame is { Lossless: true };
     }
 
     /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
-        // Checked before the JPEG decoder runs, which reports a component count it does not handle as unsupported.
-        if (ReadFrameHeader(stream, byteCount) is (_, int components))
-        {
-            this.VerifyComponentCount(components);
-        }
-
         try
         {
             this.DecompressJpeg(stream, stripHeight, buffer);
@@ -110,79 +107,6 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
             // The strip is data of this file, so a JPEG stream the JPEG decoder cannot parse is invalid content of
             // the TIFF. A NotSupportedException, such as for arithmetic coding, names a JPEG feature and passes through.
             throw new InvalidImageContentException("TIFF strip is not a JPEG stream that can be read.", ex);
-        }
-    }
-
-    /// <summary>
-    /// Reads the marker and the component count of the frame header of the JPEG stream in a strip, then returns to the
-    /// start of the strip. Returns null when the stream has no frame header before its first scan.
-    /// </summary>
-    private static (byte Marker, int Components)? ReadFrameHeader(BufferedReadStream stream, int byteCount)
-    {
-        long start = stream.Position;
-        long end = start + byteCount;
-        byte[] header = new byte[6];
-        try
-        {
-            if (stream.Read(header, 0, 2) != 2 || header[0] != 0xFF || header[1] != JpegConstants.Markers.SOI)
-            {
-                return null;
-            }
-
-            while (stream.Position < end)
-            {
-                // The JPEG decoder skips bytes that are not a marker, so they do not hide the frame header here either.
-                if (stream.ReadByte() != 0xFF)
-                {
-                    continue;
-                }
-
-                // ITU T.81 B.1.1.2: any number of fill bytes may precede a marker.
-                int marker = 0xFF;
-                while (marker == 0xFF && stream.Position < end)
-                {
-                    marker = stream.ReadByte();
-                }
-
-                // The end of the file reads as -1.
-                if (marker is -1 or 0xFF or JpegConstants.Markers.SOS or JpegConstants.Markers.EOI)
-                {
-                    return null;
-                }
-
-                // FF 00 is a stuffed byte, not a marker.
-                if (marker == 0 || JpegDecoderCore.IsStandaloneMarker((byte)marker))
-                {
-                    continue;
-                }
-
-                // ITU T.81 B.1.1.4: a 2-byte length that counts itself, then the segment.
-                if (stream.Position + 2 > end || stream.Read(header, 0, 2) != 2)
-                {
-                    return null;
-                }
-
-                int length = (header[0] << 8) | header[1];
-                if (length < 2)
-                {
-                    return null;
-                }
-
-                // SOF0 to SOF15, except DHT, JPG and DAC, which share the range.
-                if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
-                {
-                    // Precision, height and width come before the component count.
-                    return stream.Position + 6 <= end && stream.Read(header, 0, 6) == 6 ? ((byte)marker, header[5]) : null;
-                }
-
-                stream.Seek(length - 2, SeekOrigin.Current);
-            }
-
-            return null;
-        }
-        finally
-        {
-            stream.Position = start;
         }
     }
 
@@ -208,17 +132,13 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
             // The PhotometricInterpretation, not the JPEG stream, gives the color space of the JPEG data, so the components
             // are passed through unconverted. Such streams usually have neither an APP14 marker nor RGB componentId's.
-            // YCbCr is converted to RGB later on by the TIFF color decoder.
-            case 3:
+            // YCbCr is converted to RGB later on by the TIFF color decoder. VerifyComponentCount refuses the counts other than 1 and 3.
+            default:
             {
                 using var converter = new RgbJpegSpectralConverter<Rgb24>(this.configuration);
                 this.DecompressStrip(stream, converter, stripHeight, buffer);
                 break;
             }
-
-            default:
-                TiffThrowHelper.ThrowNotSupported($"JPEG compressed TIFF strips with {this.samplesPerStrip} samples per pixel are not supported.");
-                break;
         }
     }
 
@@ -231,7 +151,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     {
         // TODO: Should we pass through the CancellationToken from the tiff decoder?
         long start = stream.Position;
-        using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder());
+        using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder()) { ComponentCountRead = this.VerifyComponentCount };
         var scanDecoder = new HuffmanScanDecoder(stream, converter, CancellationToken.None);
         if (this.jpegTables is not null)
         {
@@ -240,9 +160,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
         jpegDecoder.ParseStream(stream, scanDecoder, CancellationToken.None);
 
-        // The check of the frame header before the JPEG decoder ran is skipped when it did not find the header.
         JpegFrame frame = jpegDecoder.Frame;
-        this.VerifyComponentCount(frame.ComponentCount);
         if (frame.Lossless || (this.samplesPerStrip == 1 && !this.IsGray))
         {
             this.VerifyFrame(frame, stripHeight);
@@ -267,11 +185,20 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         this.CopyImageBytesToBuffer(buffer, decompressedBuffer);
     }
 
+    /// <summary>
+    /// Checks the component count of a frame before the JPEG decoder does, which reports a count it does not handle as unsupported.
+    /// </summary>
     private void VerifyComponentCount(int components)
     {
         if (components != this.samplesPerStrip)
         {
+            this.StripContradictsImage = true;
             TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip has {components} components, but the image has {this.samplesPerStrip} samples per pixel.");
+        }
+
+        if (components is not (1 or 3))
+        {
+            TiffThrowHelper.ThrowNotSupported($"JPEG compressed TIFF strips with {components} samples per pixel are not supported.");
         }
     }
 

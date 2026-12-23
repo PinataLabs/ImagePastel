@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 using PinataLabs.ImagePastel.Formats.Jpeg;
@@ -229,6 +230,7 @@ public class TiffDecoderLosslessJpegTests
     [InlineData(new byte[] { 0x12, 0x34, 0x56 })]
     [InlineData(new byte[] { 0x00 })]
     [InlineData(new byte[] { 0xFF, 0x00 })]
+    [InlineData(null)]
     public void Decode_LosslessYCbCrWithStrayBytes_MatchesTheFileWithout(byte[] bytes)
     {
         byte[] jpeg = ReadJpeg("rgb8-psv1");
@@ -237,14 +239,89 @@ public class TiffDecoderLosslessJpegTests
         AssertSamePixels(width, height, TiffPhotometricInterpretation.YCbCr, jpeg, AddStrayBytes(jpeg, bytes));
     }
 
-    [Fact]
-    public void Decode_LosslessYCbCrWithAFrameHeaderThatIsNotFound_ThrowsNotSupportedException()
+    // The strip runs past the end of the file. What such a strip decodes to is kept, but not when it contradicts the TIFF entries.
+    [Theory]
+    [InlineData(new byte[0])]
+    [InlineData(new byte[] { 0xFF, 0xFF })]
+    [InlineData(new byte[] { 0x12, 0x34, 0x56 })]
+    public void Decode_StripPastTheEndOfFileWithTheWrongComponentCount_ThrowsInvalidImageContentException(byte[] bytes)
     {
-        byte[] jpeg = ReadJpeg("rgb8-psv1");
-        (int width, int height) = JpegSegments.GetSize(jpeg);
-        byte[] tiff = Build(width, height, height, 8, 3, null, TiffPhotometricInterpretation.YCbCr, TiffCompression.Jpeg, AddStrayBytes(jpeg, null));
+        foreach ((byte[] jpeg, int channels, TiffPhotometricInterpretation photometric) in new[]
+        {
+            (EncodeColor(16, 16), 1, TiffPhotometricInterpretation.BlackIsZero),
+            (EncodeColor(16, 16, JpegColorType.Luminance), 3, TiffPhotometricInterpretation.Rgb),
+            (EncodeColor(16, 16, JpegColorType.Luminance), 3, TiffPhotometricInterpretation.YCbCr),
+            (ReadJpeg("gray8-psv1"), 3, TiffPhotometricInterpretation.YCbCr),
+        })
+        {
+            (int width, int height) = JpegSegments.GetSize(jpeg);
+            byte[] tiff = Build(width, height, height, 8, channels, null, photometric, TiffCompression.Jpeg, AddStrayBytes(jpeg, bytes));
 
-        Assert.Throws<NotSupportedException>(() => Image.Load<Rgb24>(tiff));
+            InvalidImageContentException exception = Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(WithStripPastTheEndOfFile(tiff)));
+            Assert.Contains("samples per pixel", exception.Message);
+        }
+    }
+
+    [Fact]
+    public void Decode_StripPastTheEndOfFileWithTheRightComponentCount_KeepsWhatItHolds()
+    {
+        byte[] jpeg = EncodeColor(16, 16);
+        byte[] tiff = Build(16, 16, 16, 8, 3, null, jpeg);
+        byte[] corrupt = Build(16, 16, 16, 8, 3, null, Insert(jpeg, 2, 0xFF, 0xDB, 0x00, 0x03, 0x00));
+
+        using Image<Rgb24> expected = Image.Load<Rgb24>(tiff);
+        using Image<Rgb24> actual = Image.Load<Rgb24>(WithStripPastTheEndOfFile(tiff));
+        using Image<Rgb24> blank = Image.Load<Rgb24>(WithStripPastTheEndOfFile(corrupt));
+
+        ImageComparer.Exact.VerifySimilarity(expected, actual);
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(corrupt));
+        Assert.Equal(default, blank[8, 8]);
+    }
+
+    // The JPEG decoder reads the length of a reserved marker and then looks for the next marker, so it reads the COM
+    // segment. A reader that skips the length lands in the payload, which holds a frame header with another component count.
+    [Theory]
+    [InlineData(TiffPhotometricInterpretation.BlackIsZero, false)]
+    [InlineData(TiffPhotometricInterpretation.Rgb, false)]
+    [InlineData(TiffPhotometricInterpretation.YCbCr, false)]
+    [InlineData(TiffPhotometricInterpretation.BlackIsZero, true)]
+    [InlineData(TiffPhotometricInterpretation.Rgb, true)]
+    [InlineData(TiffPhotometricInterpretation.YCbCr, true)]
+    public void Decode_ReservedMarkerBeforeACommentThatHoldsAFrameHeader_MatchesTheFileWithout(TiffPhotometricInterpretation photometric, bool lossless)
+    {
+        bool gray = photometric == TiffPhotometricInterpretation.BlackIsZero;
+        byte[] jpeg = lossless
+            ? ReadJpeg(gray ? "gray8-psv1" : "rgb8-psv1")
+            : EncodeColor(16, 16, gray ? JpegColorType.Luminance : JpegColorType.YCbCrRatio420);
+        (int width, int height) = JpegSegments.GetSize(jpeg);
+
+        byte[] frameHeader = { 0xFF, 0xC0, 0, 11, 8, 0, 16, 0, 16, (byte)(gray ? 3 : 1), 1, 0x11, 0 };
+        byte[] bytes = new byte[] { 0xFF, 0x12, 0, 8, 0xFF, 0xFE, 0, 17, 0, 0 }.Concat(frameHeader).ToArray();
+        byte[] strip = Insert(jpeg, JpegSegments.FindFrame(jpeg), bytes);
+
+        int channels = gray ? 1 : 3;
+        using Image<Rgb24> expected = Image.Load<Rgb24>(Build(width, height, height, 8, channels, null, photometric, TiffCompression.Jpeg, jpeg));
+        using Image<Rgb24> actual = Image.Load<Rgb24>(Build(width, height, height, 8, channels, null, photometric, TiffCompression.Jpeg, strip));
+
+        ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(0xC0, 5)]
+    [InlineData(0xC0, 2)]
+    [InlineData(0xC3, 4)]
+    [InlineData(0xC5, 3)]
+    [InlineData(0xC9, 3)]
+    public void Decode_FrameThatTheJpegDecoderRefuses_WithTheWrongComponentCount_ThrowsInvalidImageContentException(byte marker, byte components)
+    {
+        byte[] strip = EncodeColor(16, 16, JpegColorType.Luminance);
+        int frame = JpegSegments.FindFrame(strip);
+        strip[frame + 1] = marker;
+        strip[frame + 9] = components;
+
+        InvalidImageContentException exception = Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(Build(16, 16, 16, 8, 1, null, strip)));
+
+        Assert.Contains($"{components} components", exception.Message);
     }
 
     [Fact]
@@ -376,6 +453,17 @@ public class TiffDecoderLosslessJpegTests
         using Image<Rgb24> actual = Image.Load<Rgb24>(Build(width, height, height, 8, 3, null, photometric, TiffCompression.Jpeg, actualStrip));
 
         ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    /// <summary>
+    /// Sets the StripByteCounts value of a TIFF with one strip to more bytes than the file holds.
+    /// </summary>
+    private static byte[] WithStripPastTheEndOfFile(byte[] tiff)
+    {
+        byte[] entry = { 0x17, 0x01, (byte)ExifDataType.Long, 0, 1, 0, 0, 0 };
+        byte[] result = tiff.ToArray();
+        BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(result.AsSpan().LastIndexOf(entry) + entry.Length), 2 * tiff.Length);
+        return result;
     }
 
     private static byte[] AddStrayBytes(byte[] jpeg, byte[] bytes)

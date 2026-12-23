@@ -267,6 +267,14 @@ public class TiffDecoderPlanarJpegTests
     }
 
     [Fact]
+    public void Decode_ChunkyFourSampleImageWithAnotherComponentCount_ThrowsInvalidImageContentException()
+    {
+        Layout layout = new(Rgb, 4, 16, 16, 16) { Planar = false };
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(Build(layout, EncodeStrips(1, 16, 16, 16))));
+    }
+
+    [Fact]
     public void Decode_PlanarCmykJpeg_ThrowsNotSupportedException()
         => Assert.Throws<NotSupportedException>(
             () => Image.Load<Rgba32>(Build(new Layout(TiffPhotometricInterpretation.Separated, 4, 16, 16, 16), EncodeStrips(4, 16, 16, 16))));

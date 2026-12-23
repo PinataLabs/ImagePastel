@@ -27,6 +27,12 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
     }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the last strip was refused because it contradicts the entries of the image.
+    /// Missing data at the end of the file does not cause that, so the exception is thrown for a strip cut there too.
+    /// </summary>
+    protected bool StripContradictsImage { get; set; }
+
+    /// <summary>
     /// Decompresses image data into the supplied buffer.
     /// </summary>
     /// <param name="stream">The <see cref="Stream" /> to read image data from.</param>
@@ -61,7 +67,7 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
             {
                 this.Decompress(stream, byteCount, stripHeight, buffer);
             }
-            catch (InvalidImageContentException)
+            catch (InvalidImageContentException) when (!this.StripContradictsImage)
             {
             }
         }
