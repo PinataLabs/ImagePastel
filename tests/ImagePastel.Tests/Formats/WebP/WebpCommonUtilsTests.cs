@@ -43,6 +43,37 @@ public class WebpCommonUtilsTests
     public void CheckNonOpaque_WithNoneOpaquePixels_WithoutAvx2_Works()
         => FeatureTestRunner.RunWithHwIntrinsicsFeature(RunCheckNoneOpaqueWithNoneOpaquePixelsTest, HwIntrinsics.DisableAVX2);
 
+    [Theory]
+    [InlineData(HwIntrinsics.AllowAll)]
+    [InlineData(HwIntrinsics.DisableAVX2)]
+    [InlineData(HwIntrinsics.DisableSSE2)]
+    public void CheckNonOpaque_OnePixelIsNotOpaque_ReturnsTrue(HwIntrinsics intrinsics)
+    {
+        FeatureTestRunner.RunWithHwIntrinsicsFeature(RunTest, intrinsics);
+
+        // Each length ends in another step of the vector loops, and each position is in another lane.
+        static void RunTest()
+        {
+            for (int length = 1; length <= 67; length++)
+            {
+                var row = new Bgra32[length];
+                row.AsSpan().Fill(new Bgra32(0, 0, 0, 255));
+                Assert.False(WebpCommonUtils.CheckNonOpaque(row));
+
+                for (int i = 0; i < length; i++)
+                {
+                    foreach (byte alpha in new byte[] { 0, 1, 127, 128, 200, 254 })
+                    {
+                        row[i].A = alpha;
+                        Assert.True(WebpCommonUtils.CheckNonOpaque(row), $"Alpha {alpha} at {i} of {length}.");
+                    }
+
+                    row[i].A = 255;
+                }
+            }
+        }
+    }
+
     private static void RunCheckNoneOpaqueWithNoneOpaquePixelsTest()
     {
         // arrange

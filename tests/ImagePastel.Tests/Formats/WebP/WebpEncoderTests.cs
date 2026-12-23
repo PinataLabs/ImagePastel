@@ -24,6 +24,39 @@ public class WebpEncoderTests
 {
     private static string TestImageLossyFullPath => Path.Combine(TestEnvironment.InputImagesDirectoryFullPath, Lossy.NoFilter06);
 
+    // No alpha value is below 128, which the check for opaque rows took for 255.
+    [Theory]
+    [InlineData(WebpFileFormatType.Lossless, 128)]
+    [InlineData(WebpFileFormatType.Lossless, 254)]
+    [InlineData(WebpFileFormatType.Lossy, 128)]
+    [InlineData(WebpFileFormatType.Lossy, 254)]
+    public void Encode_AlphaOfAtLeast128_KeepsTheAlpha(WebpFileFormatType format, byte alpha)
+    {
+        using var image = new Image<Rgba32>(40, 20, new Rgba32(200, 100, 50, 255));
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < 15; x++)
+            {
+                image[x, y] = new Rgba32(200, 100, 50, alpha);
+            }
+        }
+
+        using var stream = new MemoryStream();
+        image.Save(stream, new WebpEncoder { FileFormat = format });
+        byte[] file = stream.ToArray();
+
+        if (format == WebpFileFormatType.Lossless)
+        {
+            // Our decoder keeps the alpha without the alpha_is_used bit of the VP8L header, but other decoders do not.
+            int header = file.AsSpan().IndexOf("VP8L"u8) + 8;
+            Assert.Equal(0x10, file[header + 4] & 0x10);
+        }
+
+        using Image<Rgba32> actual = Image.Load<Rgba32>(file);
+        Assert.Equal(alpha, actual[0, 0].A);
+        Assert.Equal(255, actual[39, 19].A);
+    }
+
     [Theory]
     [WithFile(Flag, PixelTypes.Rgba32, WebpFileFormatType.Lossy)] // If its not a webp input image, it should default to lossy.
     [WithFile(Lossless.NoTransform1, PixelTypes.Rgba32, WebpFileFormatType.Lossless)]

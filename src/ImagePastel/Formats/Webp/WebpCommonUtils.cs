@@ -19,11 +19,7 @@ internal static class WebpCommonUtils
 #if NETCOREAPP3_0_OR_GREATER
     private static readonly Vector256<byte> AlphaMaskVector256 = Vector256.Create(0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255);
 
-    private static readonly Vector256<byte> All0x80Vector256 = Vector256.Create((byte)0x80).AsByte();
-
     private static readonly Vector128<byte> AlphaMask = Vector128.Create(0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255);
-
-    private static readonly Vector128<byte> All0x80 = Vector128.Create((byte)0x80).AsByte();
 #endif
 
     /// <summary>
@@ -47,14 +43,10 @@ internal static class WebpCommonUtils
                     Vector256<byte> a1 = Avx.LoadVector256(src + i + 32).AsByte();
                     Vector256<byte> a2 = Avx.LoadVector256(src + i + 64).AsByte();
                     Vector256<byte> a3 = Avx.LoadVector256(src + i + 96).AsByte();
-                    Vector256<int> b0 = Avx2.And(a0, AlphaMaskVector256).AsInt32();
-                    Vector256<int> b1 = Avx2.And(a1, AlphaMaskVector256).AsInt32();
-                    Vector256<int> b2 = Avx2.And(a2, AlphaMaskVector256).AsInt32();
-                    Vector256<int> b3 = Avx2.And(a3, AlphaMaskVector256).AsInt32();
-                    Vector256<short> c0 = Avx2.PackSignedSaturate(b0, b1).AsInt16();
-                    Vector256<short> c1 = Avx2.PackSignedSaturate(b2, b3).AsInt16();
-                    Vector256<byte> d = Avx2.PackSignedSaturate(c0, c1).AsByte();
-                    Vector256<byte> bits = Avx2.CompareEqual(d, All0x80Vector256);
+
+                    // The alpha of the result is 255 only if it is 255 in all of them.
+                    Vector256<byte> all = Avx2.And(Avx2.And(a0, a1), Avx2.And(a2, a3));
+                    Vector256<byte> bits = Avx2.CompareEqual(Avx2.And(all, AlphaMaskVector256), AlphaMaskVector256);
                     int mask = Avx2.MoveMask(bits);
                     if (mask != -1)
                     {
@@ -141,39 +133,23 @@ internal static class WebpCommonUtils
         Vector128<byte> a1 = Sse2.LoadVector128(src + i + 16).AsByte();
         Vector128<byte> a2 = Sse2.LoadVector128(src + i + 32).AsByte();
         Vector128<byte> a3 = Sse2.LoadVector128(src + i + 48).AsByte();
-        Vector128<int> b0 = Sse2.And(a0, AlphaMask).AsInt32();
-        Vector128<int> b1 = Sse2.And(a1, AlphaMask).AsInt32();
-        Vector128<int> b2 = Sse2.And(a2, AlphaMask).AsInt32();
-        Vector128<int> b3 = Sse2.And(a3, AlphaMask).AsInt32();
-        Vector128<short> c0 = Sse2.PackSignedSaturate(b0, b1).AsInt16();
-        Vector128<short> c1 = Sse2.PackSignedSaturate(b2, b3).AsInt16();
-        Vector128<byte> d = Sse2.PackSignedSaturate(c0, c1).AsByte();
-        Vector128<byte> bits = Sse2.CompareEqual(d, All0x80);
-        int mask = Sse2.MoveMask(bits);
-        if (mask != 0xFFFF)
-        {
-            return true;
-        }
 
-        return false;
+        return IsNoneOpaque(Sse2.And(Sse2.And(a0, a1), Sse2.And(a2, a3)));
     }
 
     private static unsafe bool IsNoneOpaque32Bytes(byte* src, int i)
     {
         Vector128<byte> a0 = Sse2.LoadVector128(src + i).AsByte();
         Vector128<byte> a1 = Sse2.LoadVector128(src + i + 16).AsByte();
-        Vector128<int> b0 = Sse2.And(a0, AlphaMask).AsInt32();
-        Vector128<int> b1 = Sse2.And(a1, AlphaMask).AsInt32();
-        Vector128<short> c = Sse2.PackSignedSaturate(b0, b1).AsInt16();
-        Vector128<byte> d = Sse2.PackSignedSaturate(c, c).AsByte();
-        Vector128<byte> bits = Sse2.CompareEqual(d, All0x80);
-        int mask = Sse2.MoveMask(bits);
-        if (mask != 0xFFFF)
-        {
-            return true;
-        }
 
-        return false;
+        return IsNoneOpaque(Sse2.And(a0, a1));
+    }
+
+    // The bits of all pixels to check, combined with And: an alpha is 255 only if it is 255 in each of them.
+    private static bool IsNoneOpaque(Vector128<byte> all)
+    {
+        Vector128<byte> bits = Sse2.CompareEqual(Sse2.And(all, AlphaMask), AlphaMask);
+        return Sse2.MoveMask(bits) != 0xFFFF;
     }
 #endif
 }
