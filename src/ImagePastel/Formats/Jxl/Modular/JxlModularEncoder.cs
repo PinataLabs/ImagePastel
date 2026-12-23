@@ -373,7 +373,7 @@ internal static class JxlModularEncoder
     /// <param name="options">The stream's options.</param>
     /// <param name="treeSamples">The samples to add to.</param>
     /// <param name="totalPixels">The pixel count, to add the channel's pixels to.</param>
-    /// <param name="cancellationToken">The token that cancels the encode, checked once per row, and once per 4,096 samples as the sample table is rebuilt.</param>
+    /// <param name="cancellationToken">The token that cancels the encode, checked once per row and as <see cref="JxlTreeSamples.PrepareForSamples"/> makes room for each channel.</param>
     internal static void GatherTreeData(JxlModularImage image, int chan, int groupId, JxlWeightedHeader wpHeader, JxlModularOptions options, JxlTreeSamples treeSamples, ref long totalPixels, CancellationToken cancellationToken)
     {
         JxlModularChannel channel = image.Channel[chan];
