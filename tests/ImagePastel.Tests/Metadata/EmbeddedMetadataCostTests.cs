@@ -8,9 +8,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Png;
+using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.Formats.Png;
@@ -22,6 +21,10 @@ namespace PinataLabs.ImagePastel.Tests.Metadata;
 /// Metadata that a file splits over many chunks or segments, or compresses, is read in time and memory
 /// bounded by the file (#455).
 /// </summary>
+/// <remarks>
+/// The tests count allocated bytes or tag reads. They set no time limit, as a busy CI runner can pass any
+/// (#465).
+/// </remarks>
 public class EmbeddedMetadataCostTests
 {
     private const ushort Short = 3;
@@ -52,30 +55,38 @@ public class EmbeddedMetadataCostTests
         TinyExifChunksOfDistinctTags,
     }
 
-    // Each value merged used to be looked up by a scan of the profile. Six chunks of 60,000 entries merged
-    // into one of 65,000 make 23 billion steps of that scan, about 90 s; the merge itself takes well
-    // under a second. Only time tells the two apart, so the timeout is far above the merge and far below
-    // the scan.
-    [Fact(Timeout = 30_000)]
-    public async Task Identify_LargeExifChunksMergedIntoALargeProfile_MergeInLinearTime()
+    // Each value merged used to be looked up by a scan of the profile, so six chunks of 1,000 values merged
+    // into a profile of 1,000 read a tag at least 6 million times. An index reads each tag a fixed number of
+    // times. The test counts the reads, as the scan allocates nothing that tells the two apart.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MergeOrSetExifProfile_LargeProfiles_ReadsEachTagAFixedNumberOfTimes(bool replaceExistingKeys)
     {
-        byte[] file = Png(
-            [Chunk("eXIf", ExifBlock(Enumerable.Repeat((Orientation, Short, 1u), 65_000).ToArray())),
-            .. Enumerable.Repeat(Chunk("eXIf", ExifBlock(Enumerable.Repeat((ResolutionUnit, Short, 2u), 60_000).ToArray())), 6)]);
+        const int ValuesPerProfile = 1_000;
+        const int Merges = 6;
+        var reads = new TagReadCounter();
+        var metadata = new ImageMetadata();
+        var decoder = new PngDecoderCore(Configuration.Default, new PngDecoder());
 
-        (IImageInfo info, _) = await IdentifyMeasured(file, TestContext.Current.CancellationToken);
+        decoder.MergeOrSetExifProfile(metadata, CountedProfile(ExifTag.Orientation, 1, ValuesPerProfile, reads), replaceExistingKeys);
+        for (int i = 0; i < Merges; i++)
+        {
+            decoder.MergeOrSetExifProfile(metadata, CountedProfile(ExifTag.ResolutionUnit, 2, ValuesPerProfile, reads), replaceExistingKeys);
+        }
 
-        Assert.Equal(65_001, info.Metadata.ExifProfile.Values.Count);
+        Assert.Equal(ValuesPerProfile + 1, metadata.ExifProfile.Values.Count);
+        Assert.InRange(reads.Count, 1, 4 * ValuesPerProfile * (Merges + 1));
     }
 
     // Many tiny chunks merged into a large profile. Indexing the profile for each chunk, as the first fix
     // did, allocated 1.2 MB per chunk: 10,000 chunks allocated 11.7 GB. An unknown tag in a later chunk
     // threw NotSupportedException.
-    [Theory(Timeout = 30_000)]
+    [Theory]
     [InlineData(MergeShape.TinyExifChunks, 40_001)]
     [InlineData(MergeShape.TinyRawProfileTextChunks, 40_001)]
     [InlineData(MergeShape.TinyExifChunksOfDistinctTags, 50_000)]
-    public async Task Identify_TinyChunksMergedIntoALargeProfile_AllocateLinearly(MergeShape shape, int values)
+    public void Identify_TinyChunksMergedIntoALargeProfile_AllocateLinearly(MergeShape shape, int values)
     {
         IEnumerable<byte[]> tinyChunks = shape switch
         {
@@ -85,7 +96,7 @@ public class EmbeddedMetadataCostTests
         };
         byte[] file = Png([Chunk("eXIf", ExifBlock(Enumerable.Repeat((Orientation, Short, 1u), 40_000).ToArray())), .. tinyChunks]);
 
-        (IImageInfo info, long allocated) = await IdentifyMeasured(file, TestContext.Current.CancellationToken);
+        (IImageInfo info, long allocated) = IdentifyMeasured(file);
 
         Assert.Equal(values, info.Metadata.ExifProfile.Values.Count);
         Assert.True(allocated < 256L << 20, $"Allocated {allocated} bytes.");
@@ -124,11 +135,11 @@ public class EmbeddedMetadataCostTests
     }
 
     // 60,000 segments of 10 bytes. Appending each to an array of the ones before it allocated about 17 GB.
-    [Theory(Timeout = 30_000)]
+    [Theory]
     [InlineData(Profile.Exif)]
     [InlineData(Profile.Xmp)]
     [InlineData(Profile.Icc)]
-    public async Task Identify_60000TinyJpegSegments_JoinsThemInLinearTime(Profile profile)
+    public void Identify_60000TinyJpegSegments_JoinsThemInLinearTime(Profile profile)
     {
         const int Segments = 60_000;
         const int SegmentLength = 10;
@@ -143,7 +154,7 @@ public class EmbeddedMetadataCostTests
 
         byte[] file = Jpeg(Enumerable.Range(0, Segments).Select(i => (marker, (byte[])[.. identifier, .. data.AsSpan(i * SegmentLength, SegmentLength)])));
 
-        (IImageInfo info, long allocated) = await IdentifyMeasured(file, TestContext.Current.CancellationToken);
+        (IImageInfo info, long allocated) = IdentifyMeasured(file);
 
         Assert.True(allocated < 64L << 20, $"Allocated {allocated} bytes.");
         switch (profile)
@@ -158,26 +169,27 @@ public class EmbeddedMetadataCostTests
     }
 
     // 80 MiB of text in a chunk of 80 KB. Without a cap the decoder held it as bytes and as a string.
-    [Theory(Timeout = 30_000)]
+    [Theory]
     [InlineData("zTXt", "Comment\0\0")]
     [InlineData("zTXt", "Raw profile type exif\0\0")]
     [InlineData("iTXt", "Comment\0\u0001\0\0\0")]
-    public async Task Identify_TextChunkThatInflatesOverTheCap_IsDropped(string type, string header)
+    public void Identify_TextChunkThatInflatesOverTheCap_IsDropped(string type, string header)
     {
         byte[] file = Png(Chunk(type, [.. Encoding.Latin1.GetBytes(header), .. Zlib(new byte[80 << 20])]));
 
-        (IImageInfo info, long allocated) = await IdentifyMeasured(file, TestContext.Current.CancellationToken);
+        (IImageInfo info, long allocated) = IdentifyMeasured(file);
 
+        // First, as describing 80 MiB of text in a failure message runs the test host out of memory.
+        Assert.True(allocated < 192L << 20, $"Allocated {allocated} bytes.");
         Assert.Empty(info.Metadata.GetPngMetadata().TextData);
         Assert.Null(info.Metadata.ExifProfile);
-        Assert.True(allocated < 192L << 20, $"Allocated {allocated} bytes.");
     }
 
     // The zTXt and iCCP chunks of a file share one budget: twenty chunks of 40 MiB used to inflate 800 MiB.
-    [Theory(Timeout = 30_000)]
+    [Theory]
     [InlineData("zTXt")]
     [InlineData("iCCP")]
-    public async Task Identify_ManyChunksUnderTheCap_InflateWithinOneBudget(string type)
+    public void Identify_ManyChunksUnderTheCap_InflateWithinOneBudget(string type)
     {
         byte[] profile = new byte[40 << 20];
         BinaryPrimitives.WriteInt32BigEndian(profile, profile.Length);
@@ -186,7 +198,7 @@ public class EmbeddedMetadataCostTests
             ? PngTestFileBuilder.InsertAfterHeader(Png(), Enumerable.Repeat(chunk, 20).ToArray())
             : Png(Enumerable.Repeat(chunk, 20).ToArray());
 
-        (IImageInfo info, long allocated) = await IdentifyMeasured(file, TestContext.Current.CancellationToken);
+        (IImageInfo info, long allocated) = IdentifyMeasured(file);
 
         Assert.True(info.Metadata.GetPngMetadata().TextData.Count <= 1);
         Assert.True(allocated < 512L << 20, $"Allocated {allocated} bytes.");
@@ -194,8 +206,8 @@ public class EmbeddedMetadataCostTests
 
     // An iCCP chunk whose declared size cannot be valid is rejected after its first bytes, so it does not
     // spend the budget a later text chunk needs.
-    [Fact(Timeout = 30_000)]
-    public async Task Identify_InvalidIccpThenTextChunk_KeepsTheText()
+    [Fact]
+    public void Identify_InvalidIccpThenTextChunk_KeepsTheText()
     {
         byte[] profile = new byte[49 << 20];
         BinaryPrimitives.WriteInt32BigEndian(profile, 16);
@@ -205,20 +217,20 @@ public class EmbeddedMetadataCostTests
             Png(Chunk("zTXt", [.. "Comment\0\0"u8, .. Zlib(text)])),
             Chunk("iCCP", [.. "Name\0\0"u8, .. Zlib(profile)]));
 
-        (IImageInfo info, _) = await IdentifyMeasured(file, TestContext.Current.CancellationToken);
+        (IImageInfo info, _) = IdentifyMeasured(file);
 
         Assert.Equal(text.Length, Assert.Single(info.Metadata.GetPngMetadata().TextData).Value.Length);
     }
 
-    private static async Task<(IImageInfo Info, long Allocated)> IdentifyMeasured(byte[] file, CancellationToken cancellationToken)
-        => await Task.Run(
-            () =>
-            {
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                IImageInfo info = Image.Identify(file);
-                return (info, GC.GetAllocatedBytesForCurrentThread() - before);
-            },
-            cancellationToken);
+    private static (IImageInfo Info, long Allocated) IdentifyMeasured(byte[] file)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        IImageInfo info = Image.Identify(file);
+        return (info, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private static ExifProfile CountedProfile(ExifTag<ushort> tag, ushort value, int count, TagReadCounter reads)
+        => new(Enumerable.Range(0, count).Select(_ => (IExifValue)new CountedValue(tag, value, reads)).ToList(), []);
 
     // A tEXt "Raw profile type exif" chunk: the keyword, then the block in hex after its length.
     private static byte[] RawProfileText(byte[] exif)
@@ -294,5 +306,41 @@ public class EmbeddedMetadataCostTests
         }
 
         return stream.ToArray();
+    }
+
+    private sealed class TagReadCounter
+    {
+        public long Count { get; set; }
+    }
+
+    /// <summary>
+    /// An Exif value that counts the reads of its tag.
+    /// </summary>
+    private sealed class CountedValue(ExifTag tag, object value, TagReadCounter reads) : IExifValue
+    {
+        private object value = value;
+
+        public ExifDataType DataType => ExifDataType.Short;
+
+        public bool IsArray => false;
+
+        public ExifTag Tag
+        {
+            get
+            {
+                reads.Count++;
+                return tag;
+            }
+        }
+
+        public object GetValue() => this.value;
+
+        public bool TrySetValue(object value)
+        {
+            this.value = value;
+            return true;
+        }
+
+        public IExifValue DeepClone() => new CountedValue(tag, this.value, reads);
     }
 }

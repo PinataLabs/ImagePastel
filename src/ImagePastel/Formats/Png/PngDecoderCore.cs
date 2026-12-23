@@ -1416,7 +1416,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// <param name="replaceExistingKeys">If <paramref name="metadata"/> already contains an <see cref="ExifProfile"/>,
     /// controls whether existing exif tags in <paramref name="metadata"/> will be overwritten with any conflicting
     /// tags from <paramref name="newProfile"/>.</param>
-    private void MergeOrSetExifProfile(ImageMetadata metadata, ExifProfile newProfile, bool replaceExistingKeys)
+    internal void MergeOrSetExifProfile(ImageMetadata metadata, ExifProfile newProfile, bool replaceExistingKeys)
     {
         if (metadata.ExifProfile is null)
         {
