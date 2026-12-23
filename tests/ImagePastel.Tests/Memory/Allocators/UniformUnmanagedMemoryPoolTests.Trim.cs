@@ -6,6 +6,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
+using Microsoft.DotNet.RemoteExecutor;
 using PinataLabs.ImagePastel.Memory.Internals;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
@@ -47,8 +48,7 @@ public partial class UniformUnmanagedMemoryPoolTests
         }
 
         // Complicated Xunit ceremony to disable parallel execution of an individual test,
-        // MultiplePoolInstances_TrimPeriodElapsed_AllAreTrimmed,
-        // which is strongly timing-sensitive, and might be flaky under high load.
+        // MultiplePoolInstances_TrimPeriodElapsed_AllAreTrimmed, which waits for trim timers.
         [CollectionDefinition(nameof(NonParallelCollection), DisableParallelization = true)]
         public class NonParallelCollection
         {
@@ -64,47 +64,45 @@ public partial class UniformUnmanagedMemoryPoolTests
             [Fact(Skip = "Fails on macOS.", SkipUnless = nameof(IsNotMacOS))]
             public void MultiplePoolInstances_TrimPeriodElapsed_AllAreTrimmed()
             {
-                if (!TestEnvironment.RunsOnCI)
-                {
-                    // This may fail in local runs resulting in high memory load.
-                    // Remove the condition for local debugging!
-                    return;
-                }
-
-                RemoteExecutorRunner.Invoke(RunTest).Dispose();
+                // The child waits up to three minutes for the trims.
+                RemoteExecutorRunner.Invoke(RunTest, new RemoteInvokeOptions { TimeOut = 300_000 }).Dispose();
 
                 static void RunTest()
                 {
-                    var trimSettings1 = new UniformUnmanagedMemoryPool.TrimSettings { TrimPeriodMilliseconds = 6_000 };
-                    var pool1 = new UniformUnmanagedMemoryPool(128, 256, trimSettings1);
+                    var pool1 = new UniformUnmanagedMemoryPool(128, 256, TimedTrimSettings(6_000));
                     Thread.Sleep(8_000); // Let some callbacks fire already
-                    var trimSettings2 = new UniformUnmanagedMemoryPool.TrimSettings { TrimPeriodMilliseconds = 3_000 };
-                    var pool2 = new UniformUnmanagedMemoryPool(128, 256, trimSettings2);
+                    var pool2 = new UniformUnmanagedMemoryPool(128, 256, TimedTrimSettings(3_000));
 
-                    pool1.Return(pool1.Rent(64));
-                    pool2.Return(pool2.Rent(64));
+                    // Rented buffers are never trimmed, so this count does not depend on the time.
+                    UnmanagedMemoryHandle[] rented1 = pool1.Rent(64);
+                    UnmanagedMemoryHandle[] rented2 = pool2.Rent(64);
                     Assert.Equal(128, UnmanagedMemoryHandle.TotalOutstandingHandles);
 
                     // This exercises pool weak reference list trimming:
                     LeakPoolInstance();
                     GC.Collect();
                     GC.WaitForPendingFinalizers();
-                    Assert.Equal(128, UnmanagedMemoryHandle.TotalOutstandingHandles);
 
-                    Thread.Sleep(15_000);
+                    pool1.Return(rented1);
+                    pool2.Return(rented2);
+
+                    // Trims of one pool alone leave the 64 buffers of the other, however long the wait is.
+                    bool bothTrimmed = SpinWait.SpinUntil(() => UnmanagedMemoryHandle.TotalOutstandingHandles < 64, TimeSpan.FromMinutes(3));
                     Assert.True(
-                        UnmanagedMemoryHandle.TotalOutstandingHandles <= 64,
-                        $"UnmanagedMemoryHandle.TotalOutstandingHandles={UnmanagedMemoryHandle.TotalOutstandingHandles} > 64");
+                        bothTrimmed,
+                        $"UnmanagedMemoryHandle.TotalOutstandingHandles={UnmanagedMemoryHandle.TotalOutstandingHandles} >= 64");
                     GC.KeepAlive(pool1);
                     GC.KeepAlive(pool2);
                 }
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 static void LeakPoolInstance()
-                {
-                    var trimSettings = new UniformUnmanagedMemoryPool.TrimSettings { TrimPeriodMilliseconds = 4_000 };
-                    _ = new UniformUnmanagedMemoryPool(128, 256, trimSettings);
-                }
+                    => _ = new UniformUnmanagedMemoryPool(128, 256, TimedTrimSettings(4_000));
+
+                // A machine under memory pressure trims a whole pool at any garbage collection. No memory
+                // load reaches this threshold, so only the timer trims.
+                static UniformUnmanagedMemoryPool.TrimSettings TimedTrimSettings(int period)
+                    => new() { TrimPeriodMilliseconds = period, HighPressureThresholdRate = float.PositiveInfinity };
             }
         }
 
