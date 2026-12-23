@@ -98,11 +98,31 @@ public partial class UniformUnmanagedMemoryPoolTests
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 static void LeakPoolInstance()
                     => _ = new UniformUnmanagedMemoryPool(128, 256, TimedTrimSettings(4_000));
+            }
+        }
 
-                // A machine under memory pressure trims a whole pool at any garbage collection. No memory
-                // load reaches this threshold, so only the timer trims.
-                static UniformUnmanagedMemoryPool.TrimSettings TimedTrimSettings(int period)
-                    => new() { TrimPeriodMilliseconds = period, HighPressureThresholdRate = float.PositiveInfinity };
+        // Each collection runs the pool's Gen2GcCallback, which calls Trim, on the finalizer thread.
+        [Fact]
+        public static void GC_Collect_TrimPeriodNotElapsed_KeepsAllBuffers()
+        {
+            RemoteExecutorRunner.Invoke(RunTest).Dispose();
+
+            static void RunTest()
+            {
+                const int OneHour = 3_600_000;
+                var pool = new UniformUnmanagedMemoryPool(128, 256, TimedTrimSettings(OneHour));
+                pool.Return(pool.Rent(64));
+
+                for (int i = 0; i < 3; i++)
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                }
+
+                Assert.Equal(64, UnmanagedMemoryHandle.TotalOutstandingHandles);
+
+                // Prevent eager collection of the pool:
+                GC.KeepAlive(pool);
             }
         }
 
@@ -137,5 +157,10 @@ public partial class UniformUnmanagedMemoryPoolTests
                 GC.KeepAlive(pool);
             }
         }
+
+        // Under memory pressure a pool drops all its unused buffers, whatever its period. No memory load
+        // reaches this threshold, so a pool is trimmed only when its period has elapsed.
+        private static UniformUnmanagedMemoryPool.TrimSettings TimedTrimSettings(int period)
+            => new() { TrimPeriodMilliseconds = period, HighPressureThresholdRate = float.PositiveInfinity };
     }
 }
