@@ -482,6 +482,8 @@ internal sealed class JxlRenderPipeline : IDisposable
                 {
                     if (stage.ChangesChannel(c))
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
+
                         // A stage with no shift writes planes the same size as those it replaces. It
                         // writes only the channel, so after such stages the padding past it is zero after
                         // an odd number of stages (the first spare is allocated clean) and the decoded
