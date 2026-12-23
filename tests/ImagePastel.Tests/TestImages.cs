@@ -994,8 +994,8 @@ public static class TestImages
         public const string MinIsBlack = Base + "BigTIFF_MinIsBlack.tif";
         public const string MinIsWhite = Base + "BigTIFF_MinIsWhite.tif";
 
-        public const string Damaged_MinIsWhite_RLE = Base + "BigTIFF_MinIsWhite_RLE.tif";
-        public const string Damaged_MinIsBlack_RLE = Base + "BigTIFF_MinIsBlack_RLE.tif";
+        public const string MinIsWhite_RLE = Base + "BigTIFF_MinIsWhite_RLE.tif";
+        public const string MinIsBlack_RLE = Base + "BigTIFF_MinIsBlack_RLE.tif";
     }
 
     public static class Pbm

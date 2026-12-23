@@ -6,36 +6,31 @@ using System;
 namespace PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 
 /// <summary>
-/// Represents a reference scan line for CCITT 2D decoding.
+/// Represents a reference scan line for CCITT 2D decoding. A white pixel is 0 and a black pixel is 255.
 /// </summary>
 internal readonly ref struct CcittReferenceScanline
 {
     private readonly ReadOnlySpan<byte> scanLine;
     private readonly int width;
-    private readonly byte whiteByte;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CcittReferenceScanline"/> struct.
     /// </summary>
-    /// <param name="whiteIsZero">Indicates, if white is zero, otherwise black is zero.</param>
     /// <param name="scanLine">The scan line.</param>
-    public CcittReferenceScanline(bool whiteIsZero, ReadOnlySpan<byte> scanLine)
+    public CcittReferenceScanline(ReadOnlySpan<byte> scanLine)
     {
         this.scanLine = scanLine;
         this.width = scanLine.Length;
-        this.whiteByte = whiteIsZero ? (byte)0 : (byte)255;
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CcittReferenceScanline"/> struct.
     /// </summary>
-    /// <param name="whiteIsZero">Indicates, if white is zero, otherwise black is zero.</param>
     /// <param name="width">The width of the scanline.</param>
-    public CcittReferenceScanline(bool whiteIsZero, int width)
+    public CcittReferenceScanline(int width)
     {
         this.scanLine = default;
         this.width = width;
-        this.whiteByte = whiteIsZero ? (byte)0 : (byte)255;
     }
 
     public bool IsEmpty => this.scanLine.IsEmpty;
@@ -75,7 +70,7 @@ internal readonly ref struct CcittReferenceScanline
     {
         if (a0 < 0)
         {
-            if (a0Byte != this.whiteByte)
+            if (a0Byte != 0)
             {
                 return 0;
             }

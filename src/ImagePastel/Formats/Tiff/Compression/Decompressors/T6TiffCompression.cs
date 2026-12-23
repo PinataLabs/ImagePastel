@@ -13,11 +13,10 @@ namespace PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 /// </summary>
 internal sealed class T6TiffCompression : TiffBaseDecompressor
 {
-    private readonly bool isWhiteZero;
-
-    private readonly byte whiteValue;
-
-    private readonly byte blackValue;
+    /// <summary>
+    /// The value of the pixels of a white run in a scan line. The pixels of a black run are 255.
+    /// </summary>
+    private const byte White = 0;
 
     private readonly int width;
 
@@ -31,22 +30,17 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
     /// <param name="width">The image width.</param>
     /// <param name="bitsPerPixel">The number of bits per pixel.</param>
     /// <param name="faxOptions">The T6Options, which may allow uncompressed mode.</param>
-    /// <param name="photometricInterpretation">The photometric interpretation.</param>
     public T6TiffCompression(
         MemoryAllocator allocator,
         TiffFillOrder fillOrder,
         int width,
         int bitsPerPixel,
-        FaxCompressionOptions faxOptions,
-        TiffPhotometricInterpretation photometricInterpretation)
+        FaxCompressionOptions faxOptions)
         : base(allocator, width, bitsPerPixel)
     {
         this.FillOrder = fillOrder;
         this.width = width;
         this.uncompressedMode = faxOptions.HasFlag(FaxCompressionOptions.UncompressedMode);
-        this.isWhiteZero = photometricInterpretation == TiffPhotometricInterpretation.WhiteIsZero;
-        this.whiteValue = (byte)(this.isWhiteZero ? 0 : 1);
-        this.blackValue = (byte)(this.isWhiteZero ? 1 : 0);
     }
 
     /// <summary>
@@ -65,26 +59,27 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
         using var bitReader = new T6BitReader(stream, this.FillOrder, byteCount, this.Allocator);
 
-        var referenceScanLine = new CcittReferenceScanline(this.isWhiteZero, this.width);
+        var referenceScanLine = new CcittReferenceScanline(this.width);
         uint bitsWritten = 0;
         for (int y = 0; y < height; y++)
         {
             scanLine.Clear();
-            Decode2DScanline(bitReader, this.isWhiteZero, this.uncompressedMode, referenceScanLine, scanLine);
+            Decode2DScanline(bitReader, this.uncompressedMode, referenceScanLine, scanLine);
 
-            bitsWritten = this.WriteScanLine(buffer, scanLine, bitsWritten);
+            bitsWritten = WriteScanLine(buffer, scanLine, bitsWritten);
 
             scanLine.CopyTo(referenceScanLineSpan);
-            referenceScanLine = new CcittReferenceScanline(this.isWhiteZero, referenceScanLineSpan);
+            referenceScanLine = new CcittReferenceScanline(referenceScanLineSpan);
         }
     }
 
-    private uint WriteScanLine(Span<byte> buffer, Span<byte> scanLine, uint bitsWritten)
+    private static uint WriteScanLine(Span<byte> buffer, Span<byte> scanLine, uint bitsWritten)
     {
-        byte white = (byte)(this.isWhiteZero ? 0 : 255);
+        // White runs are 0 bits and black runs are 1 bits, whatever the PhotometricInterpretation is.
+        // The color decoder applies the interpretation.
         for (int i = 0; i < scanLine.Length; i++)
         {
-            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, 1, scanLine[i] == white ? this.whiteValue : this.blackValue);
+            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, 1, (byte)(scanLine[i] == White ? 0 : 1));
             bitsWritten++;
         }
 
@@ -100,14 +95,14 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
         return bitsWritten;
     }
 
-    private static void Decode2DScanline(T6BitReader bitReader, bool whiteIsZero, bool uncompressedMode, CcittReferenceScanline referenceScanline, Span<byte> scanline)
+    private static void Decode2DScanline(T6BitReader bitReader, bool uncompressedMode, CcittReferenceScanline referenceScanline, Span<byte> scanline)
     {
         int width = scanline.Length;
         bitReader.StartNewRow();
 
         // 2D Encoding variables.
         int a0 = -1;
-        byte fillByte = whiteIsZero ? (byte)0 : (byte)255;
+        byte fillByte = White;
 
         // Process every code word in this scanline.
         int unpacked = 0;
@@ -121,15 +116,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
             {
                 // If a TIFF reader encounters EOFB before the expected number of lines has been extracted,
                 // it is appropriate to assume that the missing rows consist entirely of white pixels.
-                if (whiteIsZero)
-                {
-                    scanline.Clear();
-                }
-                else
-                {
-                    scanline.Fill((byte)255);
-                }
-
+                scanline.Fill(White);
                 break;
             }
 

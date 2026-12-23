@@ -165,16 +165,15 @@ public partial class TiffDecoderMalformedInputTests
     [Fact]
     public void Decode_CcittStripCutByEndOfFile_DecodesWhatTheFileHolds()
     {
-        // Two Modified Huffman rows of 8 white pixels (code 10011, padded to a byte). The third row is missing.
-        // The bit reader stops before a row that starts in the last byte, so only the first and last rows are checked.
-        TiffPage page = TiffPage.Create(8, 3, new ushort[] { 1 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[] { 0x98, 0x98 } });
+        // Two Modified Huffman rows of 8 black pixels (white 0, black 8, padded to a byte), which are 1 bits. The third row is missing.
+        TiffPage page = TiffPage.Create(8, 3, new ushort[] { 1 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[] { 0x35, 0x14, 0x35, 0x14 } });
         page.Compression = TiffCompression.Ccitt1D;
-        page.StripByteCounts = new[] { 66u };
+        page.StripByteCounts = new[] { 68u };
 
         using Image<L8> image = Decode<L8>(BuildTiff(page));
 
         byte[] pixels = Pixels(image).Select(p => p.PackedValue).ToArray();
-        Assert.All(pixels.Take(8), p => Assert.Equal(255, p));
+        Assert.All(pixels.Take(16), p => Assert.Equal(255, p));
         Assert.All(pixels.Skip(16), p => Assert.Equal(0, p));
     }
 
