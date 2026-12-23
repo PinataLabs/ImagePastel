@@ -708,11 +708,22 @@ internal static class TiffDecoderOptionsParser
 
                 options.CompressionType = TiffDecoderCompressionType.Jpeg;
 
-                if (options.PhotometricInterpretation is TiffPhotometricInterpretation.YCbCr && options.JpegTables is null)
+                if (options.PhotometricInterpretation is TiffPhotometricInterpretation.YCbCr)
                 {
-                    // Note: Setting PhotometricInterpretation and color type to RGB here, since the jpeg decoder will handle the conversion of the pixel data.
-                    options.PhotometricInterpretation = TiffPhotometricInterpretation.Rgb;
-                    options.ColorType = TiffColorType.Rgb;
+                    if (options.PlanarConfiguration == TiffPlanarConfiguration.Planar)
+                    {
+                        // The JPEG decoder sees one plane at a time, so it neither converts the colors nor upsamples the chroma.
+                        if (options.YcbcrSubSampling is { } subsampling && (subsampling[0] != 1 || subsampling[1] != 1))
+                        {
+                            TiffThrowHelper.ThrowNotSupported("JPEG compressed planar TIFF images with subsampled chroma are not supported.");
+                        }
+                    }
+                    else if (options.JpegTables is null)
+                    {
+                        // Note: Setting PhotometricInterpretation and color type to RGB here, since the jpeg decoder will handle the conversion of the pixel data.
+                        options.PhotometricInterpretation = TiffPhotometricInterpretation.Rgb;
+                        options.ColorType = TiffColorType.Rgb;
+                    }
                 }
 
                 // The jpeg decoder upsamples the chroma components itself, so the YCbCr data it returns is never subsampled.
