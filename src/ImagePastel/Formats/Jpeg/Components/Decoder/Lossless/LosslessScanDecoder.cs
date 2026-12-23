@@ -84,16 +84,22 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     /// <param name="configuration">The configuration that supplies the memory allocator.</param>
     /// <param name="stream">The stream, positioned at the SOI marker.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
+    /// <param name="jpegTables">A JPEG stream of tables to load first, as the TIFF JPEGTables entry holds, or null.</param>
     /// <returns>The decoded frame. The caller disposes it.</returns>
     /// <exception cref="InvalidImageContentException">The stream is not a valid lossless JPEG.</exception>
     /// <exception cref="InvalidMemoryOperationException">The frame exceeds <see cref="LosslessJpegFrame.MaxSamples"/>.</exception>
     /// <exception cref="NotSupportedException">The frame uses differential or arithmetic coding.</exception>
-    public static LosslessJpegFrame DecodeFrame(Configuration configuration, BufferedReadStream stream, CancellationToken cancellationToken)
+    public static LosslessJpegFrame DecodeFrame(Configuration configuration, BufferedReadStream stream, CancellationToken cancellationToken, byte[] jpegTables = null)
     {
         var scanDecoder = new LosslessScanDecoder(configuration.MemoryAllocator, stream, cancellationToken);
         using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true });
         try
         {
+            if (jpegTables is not null)
+            {
+                decoder.LoadTables(jpegTables, scanDecoder);
+            }
+
             decoder.ParseStream(stream, scanDecoder, cancellationToken);
 
             LosslessJpegFrame frame = scanDecoder.frame;

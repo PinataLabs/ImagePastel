@@ -154,6 +154,12 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// </summary>
     public JpegFrame Frame { get; private set; }
 
+    /// <summary>
+    /// Gets or sets a callback for the component count of the first frame header, which runs before the decoder accepts or
+    /// refuses the frame. It throws to refuse the frame itself.
+    /// </summary>
+    internal Action<int> ComponentCountRead { get; set; }
+
     /// <inheritdoc/>
     Size IImageDecoderInternals.Dimensions => this.Frame.PixelSize;
 
@@ -318,12 +324,12 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// so those tables do not need to be duplicated with segmented tiff's (tiff's with multiple strips).
     /// </summary>
     /// <param name="tableBytes">The table bytes.</param>
-    /// <param name="huffmanScanDecoder">The scan decoder.</param>
-    public void LoadTables(byte[] tableBytes, HuffmanScanDecoder huffmanScanDecoder)
+    /// <param name="scanDecoder">The scan decoder.</param>
+    public void LoadTables(byte[] tableBytes, IJpegScanDecoder scanDecoder)
     {
         this.Metadata = new ImageMetadata();
         this.QuantizationTables = new Block8x8F[4];
-        this.scanDecoder = huffmanScanDecoder;
+        this.scanDecoder = scanDecoder;
 
         if (tableBytes.Length < 4)
         {
@@ -433,6 +439,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                 if (stream.RemainingBytes < (uint)markerContentByteSize)
                 {
                     JpegThrowHelper.ThrowNotEnoughBytesForMarker(fileMarker.Marker);
+                }
+
+                if (this.ComponentCountRead is not null && this.Frame is null)
+                {
+                    this.ReportComponentCount(stream, fileMarker.Marker, markerContentByteSize);
                 }
 
                 switch (fileMarker.Marker)
@@ -1670,6 +1681,26 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         this.scanDecoder.SuccessiveLow = successiveApproximation & 15;
 
         this.scanDecoder.ParseEntropyCodedData(selectorsCount);
+    }
+
+    /// <summary>
+    /// Reports the component count when the marker starts a frame, and returns to the start of the segment.
+    /// </summary>
+    private void ReportComponentCount(BufferedReadStream stream, byte marker, int markerContentByteSize)
+    {
+        // SOF0 to SOF15, except DHT, JPG and DAC, which share the range.
+        bool isFrame = marker is >= JpegConstants.Markers.SOF0 and <= JpegConstants.Markers.SOF15
+            and not JpegConstants.Markers.DHT and not 0xC8 and not JpegConstants.Markers.DAC;
+
+        // Precision, height and width come before the component count.
+        const int length = 6;
+        if (isFrame && markerContentByteSize >= length)
+        {
+            long position = stream.Position;
+            stream.Read(this.temp, 0, length);
+            stream.Position = position;
+            this.ComponentCountRead(this.temp[5]);
+        }
     }
 
     /// <summary>
