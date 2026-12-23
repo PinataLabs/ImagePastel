@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using PinataLabs.ImagePastel.Formats.Webp;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
@@ -394,6 +395,25 @@ public class WebpDecoderTests
                 {
                 }
             });
+
+    /// <summary>
+    /// Each file is 32x32 and has an enabled segment header (RFC 6386, section 9.3).
+    /// The hashes are of the RGB pixels that libwebp 1.6.0 returns.
+    /// </summary>
+    [Theory]
+    [InlineData("UklGRuYAAABXRUJQVlA4INoAAABwAwCdASogACAAOhUUj0ogoSGiMBgMAeAUAAAFLep9wohsweoAVFzyvERhyzQ6abZCEft70KLK7yE0ES662P4IUgqFTPihkuaWcQgRfZ28HWVBoHkaVoAO3CAGkMCJtLZfSBT0ZwbNRqB6UBi0Zi0equMnyNXt+3yfFnX815xLovHiOgj/YFRPBguwdLezOuvkU8HaYXt0ZMM/+LAOIDOKQJozTy2NXQDRdqCBQIP0nKNPVxYu1s9QmtOL/kiwQS+KnaCUNzfoWmpGrQI3HSIxpbSjTGiApA8DAA==", "DA8ECB0A501287AF690E067BFCB562ACBE2DCDF58DB202DCD9211179F154021F")] // Positive differences.
+    [InlineData("UklGRuYAAABXRUJQVlA4INoAAABwAwCdASogACAAOhcVj8pgICAgMBgMAeAUAAAEwIahtOBZOZoAwED8JwcfpdIZXSI0sO/LI5XH88n2RgMnV7/Qwn0pn5iRuLwbFy32ao6pAJ9AsV49RCaVxaqWqgIrxdjBKYW0eAMWVr+zPsWlcMJAzNk3cY0h6mxiPY12LwJPpZzvQrrWsLt6Q0FVRHTjnHCL1oPbHk2mHMDrVjMh50c/2tvtOAVGBwG9LRPNzNe2zq6iWf04rh6DHCAsKgKrMAno94VKfcXO1GIeCVqQK0KV3e4UcWeAA1kSAA==", "65038CB1C87ABCA8B35F8B0FD8CEEB6439DA29F613DE04AE2D9F40BF11766911")] // Quantizers -5, -10, -15 and -20.
+    [InlineData("UklGRuYAAABXRUJQVlA4INoAAABwAwCdASogACAAOgEAgEAi5WfqcBgMAeAUAAAAeLEwIQb1pLoASb0qJSRErJ1b5Dfcbz0tqyykgQnogTi49j003DIpJrifbv98LJVvWphezPV5mO1rPL3noNML3+qVqbfKeZCgCyvA7ipxbOa6KkubJ+vTRj7zOVCYmbzqtCcVUcvnDGPzyblIt3SMpJWBWN4gAhQODWv7NwtsucHqB7luebslI0z5jzfRTwhkLQvpRaZYy5pbjA2o70Oww0bk0pmd8si+IqKvF9cJz64eHd3maDM2L+c2P7HtAA==", "A548715542D4E3D4D4247D9E30A80DA31316EB5EAF0DFA5A6AE3952E63B4B80F")] // Filter levels -5, -10, -15 and -20.
+    [InlineData("UklGRtwAAABXRUJQVlA4INAAAABQAgCdASogACAANgMBgDwCgAAAUtbZmexNE6pAZCIPW5D0Oxmtx4duT4f+x6cbHmd289wOl/zz7Z20V9cDjMDzuhlrMhoBEoMtVB49qZeRZkDhugECirgY3LJ/da6DP+VLhIUxE5rgK4AXuAfnru+LeEhSYLooYVn6icktY68KVGP75uhU/nFbyLgpofNv9jBCx45xojV3CUPgFBBPahOJCLx0ImqUwMuGMWLHyOCmpdHhMb1r/pUzB/LTpwJOk7GFDtsZI+hVDSsO7zEHsSZp", "ABF223F39B996AC447F11EC7E5AA5EBCE9F392066A743B07848C1BB8FA838D17")] // Segment map without segment data.
+    [InlineData("UklGRtoAAABXRUJQVlA4IM4AAADwAQCdASogACAAIeAUAAADnEnzXhtZBB0AsbPeBjjuiNW4DeAXRomwKALq1Ld9pEu3vqwp/nYHfvvSj/p+7pi5AD+K1X3wKfMRBwrpjB3XcJm0doi/nx6thf8n1zgUCE+SLPbgm3N3klGY7nWO4PXg+v8zZJ/iidocBN9ALgHnb6ukI4sruhxioJAcJFlTpmrVJrJU7cK8FlU3qLtYmL0Iw+l+5JjgDgHukkB+TnR76j5aHXAaCm0vK4QKzhCBO1Ls9F5O0HVzjCyqsOrGAA==", "AF3DABF3EB22EA55B2F53E3B3CC44CE746B483086C3BCFE2EF053CD394EC1BA0")] // Neither segment map nor segment data.
+    public void Decode_LossySegmentHeader_MatchesLibwebp(string base64, string expectedSha256)
+    {
+        using Image<Rgb24> image = Image.Load<Rgb24>(Convert.FromBase64String(base64), WebpDecoder);
+        byte[] pixels = new byte[image.Width * image.Height * 3];
+        image.CopyPixelDataTo(pixels);
+
+        Assert.Equal(expectedSha256, Convert.ToHexString(SHA256.HashData(pixels)));
+    }
 
     private static void RunDecodeLossyWithHorizontalFilter()
     {

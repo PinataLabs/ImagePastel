@@ -265,7 +265,7 @@ internal class Vp8Decoder : IDisposable
             if (this.SegmentHeader.UseSegment)
             {
                 baseLevel = this.SegmentHeader.FilterStrength[s];
-                if (!this.SegmentHeader.Delta)
+                if (!this.SegmentHeader.AbsoluteValues)
                 {
                     baseLevel += hdr.FilterLevel;
                 }

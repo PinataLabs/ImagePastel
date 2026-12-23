@@ -44,6 +44,8 @@
 
 - **A 12-bit JPEG keeps its precision in 16-bit and floating-point pixel formats.** `Image.Load` rounded every sample to 8 bits, so an `Rgb48`, `Rgba64`, `L16` or `RgbaVector` image held at most 256 levels per channel. It now holds the 4,096 levels of the file. Ask for the format with `Image.Load<TPixel>`, because `Image.Load` without a type still returns `Rgb24`. 8-bit JPEGs decode to the same pixels as before ([#472](https://github.com/PinataLabs/ImagePastel/issues/472)).
 
+- **Lossy WebP files with unusual segment headers decode to the right pixels.** A segment can store its quantizer and filter level as a difference from the values of the frame. The decoder read a negative difference as a large positive one. It also misread a file that updates the segment map without new segment values, and it used the values of the frame where a file enables segments but stores no values for them. Such files got wrong pixels without an exception. They now decode as libwebp decodes them ([#494](https://github.com/PinataLabs/ImagePastel/issues/494)).
+
 - **`ExifTag.IccProfile` has a fixed type.** `ExifProfile.SetValue(ExifTag.IccProfile, ...)` now stores the value instead of throwing `NotSupportedException`, and the tag is written as `Undefined` in JPEG, PNG and WebP Exif. A profile read with another type is ignored ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)).
 
 ## v3.0.0 - 2026-12-10
