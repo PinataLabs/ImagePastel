@@ -38,8 +38,8 @@ public class JxlConformanceDataTests
             await file.WriteAsync(Content, token);
         }
 
-        Task<string> first = TestDataDownloads.DownloadAsync(Path.GetDirectoryName(Path.GetDirectoryName(path)), "file", ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken);
-        Task<string> second = TestDataDownloads.DownloadAsync(Path.GetDirectoryName(Path.GetDirectoryName(path)), "file", ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken);
+        Task<string> first = DownloadAsync(path, ContentSha256, Fetch);
+        Task<string> second = DownloadAsync(path, ContentSha256, Fetch);
         release.SetResult();
 
         Assert.Equal(path, await first);
@@ -64,7 +64,7 @@ public class JxlConformanceDataTests
 
         try
         {
-            Assert.Equal(path, await TestDataDownloads.DownloadAsync(Path.GetDirectoryName(Path.GetDirectoryName(path)), "file", ContentSha256, "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken));
+            Assert.Equal(path, await DownloadAsync(path, ContentSha256, Fetch));
         }
         finally
         {
@@ -81,12 +81,16 @@ public class JxlConformanceDataTests
         string path = CachePath();
         Task Fetch(Stream file, CancellationToken token) => file.WriteAsync(Content, token).AsTask();
 
-        string directory = Path.GetDirectoryName(Path.GetDirectoryName(path));
+        await Assert.ThrowsAsync<InvalidDataException>(() => DownloadAsync(path, new string('0', 64), Fetch));
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => TestDataDownloads.DownloadAsync(directory, "file", new string('0', 64), "fake", Fetch, TimeSpan.FromMinutes(1), CancellationToken));
-
-        Assert.Empty(Directory.GetFiles(directory, "*", SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(CacheDirectory(path), "*", SearchOption.AllDirectories));
     }
+
+    // No attempt times out, as nothing expires the deadline.
+    private static Task<string> DownloadAsync(string path, string sha256, Func<Stream, CancellationToken, Task> fetch)
+        => HangGuard.WaitAsync(TestDataDownloads.DownloadAsync(CacheDirectory(path), "file", sha256, "fake", fetch, new ManualDeadline(), CancellationToken));
+
+    private static string CacheDirectory(string path) => Path.GetDirectoryName(Path.GetDirectoryName(path));
 
     // A cache of its own for each test, empty, as on CI.
     private static string CachePath()
