@@ -54,6 +54,8 @@
 
 - **TIFF files with a horizontal predictor decode to the right pixels in every layout.** With LZW or Deflate compression and `Predictor` 2, separate RGB and RGBA planes, YCbCr, 32-bit floating point samples and 16-bit palettes decoded to wrong pixels without an exception. They now decode as Pillow and ImageMagick decode them, and so does chunky subsampled YCbCr at many widths. Files with 8, 16 or 32 bits per sample are supported. Other bit depths, separate planes of subsampled YCbCr, and subsampled YCbCr at the other widths now throw `NotSupportedException` instead of giving wrong pixels ([#505](https://github.com/PinataLabs/ImagePastel/issues/505)).
 
+- **Saved TIFF files with a predictor have the right pixels.** A loaded TIFF with LZW or Deflate compression and `Predictor` 2 was saved as a corrupt file if it held RGBA, CMYK, 32-bit gray or 32-bit RGB samples. The encoder now writes these files as 24-bit RGB with a correct predictor. The same images saved with PackBits compression caused an exception. Encoder options with 8 bits per pixel and the `Rgb` photometric interpretation gave a corrupt file with PackBits compression or a predictor. Both now give a correct 24-bit RGB file ([#507](https://github.com/PinataLabs/ImagePastel/issues/507)).
+
 - **`ExifTag.IccProfile` has a fixed type.** `ExifProfile.SetValue(ExifTag.IccProfile, ...)` now stores the value instead of throwing `NotSupportedException`, and the tag is written as `Undefined` in JPEG, PNG and WebP Exif. A profile read with another type is ignored ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)).
 
 ## v3.0.0 - 2026-12-10
