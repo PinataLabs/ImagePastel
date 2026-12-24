@@ -50,6 +50,8 @@
 
 - **Fax-compressed TIFF files keep the last pixels of each strip.** When the last byte of a Group 3 strip held the codes of several runs, the decoder read at most one of them. It also skipped a Group 3 or Modified Huffman row that started in the last byte, which happens in narrow images. The pixels were wrong without an exception ([#498](https://github.com/PinataLabs/ImagePastel/issues/498)).
 
+- **A TIFF strip with too few rows no longer repeats rows of the strip before it.** If a strip held less data than its rows need, or the file ended inside it, the missing rows could show the pixels of the strip before, without an exception. This affected PackBits, LZW, Deflate, JPEG and Group 4 strips. The missing rows are now 0 ([#490](https://github.com/PinataLabs/ImagePastel/issues/490), [#500](https://github.com/PinataLabs/ImagePastel/issues/500)).
+
 - **`ExifTag.IccProfile` has a fixed type.** `ExifProfile.SetValue(ExifTag.IccProfile, ...)` now stores the value instead of throwing `NotSupportedException`, and the tag is written as `Undefined` in JPEG, PNG and WebP Exif. A profile read with another type is ignored ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)).
 
 ## v3.0.0 - 2026-12-10
