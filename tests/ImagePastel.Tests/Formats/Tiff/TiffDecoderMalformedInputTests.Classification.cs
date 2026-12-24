@@ -223,6 +223,27 @@ public partial class TiffDecoderMalformedInputTests
     }
 
     [Fact]
+    public void Decode_DeflateStripWithTooFewRows_LeavesNothingAfterItsLastRow()
+    {
+        // Values with many short matches. The inflater wrote about 25 bytes past the last row of this data.
+        const int width = 72;
+        var random = new Random(1);
+        byte[] rows = Enumerable.Range(0, width * 3).Select(_ => (byte)(1 + random.Next(4))).ToArray();
+        using var stream = new MemoryStream();
+        using (var deflate = new System.IO.Compression.ZLibStream(stream, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            deflate.Write(rows, 0, rows.Length);
+        }
+
+        TiffPage page = TiffPage.Create(width, 8, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, 8, new[] { stream.ToArray() });
+        page.Compression = TiffCompression.Deflate;
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        Assert.Equal(rows.Concat(new byte[width * 5]), Pixels(image).Select(p => p.PackedValue));
+    }
+
+    [Fact]
     public void Decode_Group4StripCutByEndOfFile_DecodesMissingRowsAsZero()
     {
         // The first strip holds two rows of 8 black pixels, which are 1 bits. The second holds one row of 4 white and 4 black.

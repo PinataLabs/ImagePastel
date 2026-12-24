@@ -33,6 +33,12 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
     protected bool StripContradictsImage { get; set; }
 
     /// <summary>
+    /// Gets a value indicating whether the decompressor itself sets the samples that the strip does not hold to 0.
+    /// The buffer is not cleared for it then, which is measurable only where the samples are just copied.
+    /// </summary>
+    protected virtual bool ClearsMissingSamples => false;
+
+    /// <summary>
     /// Decompresses image data into the supplied buffer.
     /// </summary>
     /// <param name="stream">The <see cref="Stream" /> to read image data from.</param>
@@ -54,7 +60,10 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
         int byteCount = (int)Math.Min(stripByteCount, streamLength - stripStart);
 
         // The strips of an image share the buffer. Rows that this strip does not hold must be 0, not rows of the strip before.
-        buffer.Clear();
+        if (!this.ClearsMissingSamples)
+        {
+            buffer.Clear();
+        }
 
         stream.Seek((long)stripStart, SeekOrigin.Begin);
         if (byteCount == (long)stripByteCount)
