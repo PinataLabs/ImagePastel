@@ -5,7 +5,6 @@ using System.IO;
 using PinataLabs.ImagePastel.Compression.Zlib;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
-using PinataLabs.ImagePastel.Formats.Tiff.PhotometricInterpretation;
 using PinataLabs.ImagePastel.IO;
 
 using Xunit;
@@ -27,7 +26,7 @@ public class DeflateTiffCompressionTests
         {
             var buffer = new byte[data.Length];
 
-            using var decompressor = new DeflateTiffCompression(Configuration.Default.MemoryAllocator, 10, 8, TiffColorType.BlackIsZero8, TiffPredictor.None, false);
+            using var decompressor = new DeflateTiffCompression(Configuration.Default.MemoryAllocator, 10, 8, 8, 1, TiffPredictor.None, false);
 
             decompressor.Decompress(stream, 0, (uint)stream.Length, 1, buffer);
 
