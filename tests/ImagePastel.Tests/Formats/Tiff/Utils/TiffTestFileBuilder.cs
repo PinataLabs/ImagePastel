@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,11 +11,19 @@ using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff.Utils;
 
 /// <summary>
-/// Builds little-endian TIFF files from explicit IFD entries, so tests can use tag combinations the encoder never writes.
+/// Builds TIFF files from explicit IFD entries, so tests can use tag combinations the encoder never writes.
 /// </summary>
 internal sealed class TiffTestFileBuilder
 {
     private readonly List<Page> pages = new();
+
+    private readonly bool bigEndian;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="TiffTestFileBuilder"/> class.
+    /// </summary>
+    /// <param name="bigEndian">Whether the header and the entries are written in big-endian byte order. The strips are written as they are.</param>
+    public TiffTestFileBuilder(bool bigEndian = false) => this.bigEndian = bigEndian;
 
     /// <summary>
     /// Starts a new page (IFD). The entries added next belong to this page.
@@ -55,9 +64,10 @@ internal sealed class TiffTestFileBuilder
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
-        writer.Write((byte)'I');
-        writer.Write((byte)'I');
-        writer.Write((ushort)42);
+        byte byteOrder = (byte)(this.bigEndian ? 'M' : 'I');
+        writer.Write(byteOrder);
+        writer.Write(byteOrder);
+        this.Write(writer, (ushort)42);
         long nextIfdPointer = stream.Position;
         writer.Write(0u);
 
@@ -84,29 +94,29 @@ internal sealed class TiffTestFileBuilder
             {
                 AlignToWord(writer);
                 valueOffsets[entry] = (uint)stream.Position;
-                writer.Write(entry.Value);
+                writer.Write(this.ToFileOrder(entry));
             }
 
             AlignToWord(writer);
             uint ifdOffset = (uint)stream.Position;
             stream.Position = nextIfdPointer;
-            writer.Write(ifdOffset);
+            this.Write(writer, ifdOffset);
             stream.Position = ifdOffset;
 
-            writer.Write((ushort)entries.Count);
+            this.Write(writer, (ushort)entries.Count);
             foreach (Entry entry in entries)
             {
-                writer.Write(entry.Tag);
-                writer.Write(entry.Type);
-                writer.Write(entry.Count);
+                this.Write(writer, entry.Tag);
+                this.Write(writer, entry.Type);
+                this.Write(writer, entry.Count);
                 if (valueOffsets.TryGetValue(entry, out uint valueOffset))
                 {
-                    writer.Write(valueOffset);
+                    this.Write(writer, valueOffset);
                 }
                 else
                 {
                     var inline = new byte[4];
-                    entry.Value.CopyTo(inline, 0);
+                    this.ToFileOrder(entry).CopyTo(inline, 0);
                     writer.Write(inline);
                 }
             }
@@ -118,6 +128,13 @@ internal sealed class TiffTestFileBuilder
         writer.Flush();
         return stream.ToArray();
     }
+
+    private void Write(BinaryWriter writer, ushort value) => writer.Write(this.bigEndian ? BinaryPrimitives.ReverseEndianness(value) : value);
+
+    private void Write(BinaryWriter writer, uint value) => writer.Write(this.bigEndian ? BinaryPrimitives.ReverseEndianness(value) : value);
+
+    private byte[] ToFileOrder(Entry entry)
+        => this.bigEndian ? entry.Value.Chunk(entry.Value.Length / (int)entry.Count).SelectMany(v => v.Reverse()).ToArray() : entry.Value;
 
     private static byte[] ToBytes(uint[] values) => values.SelectMany(BitConverter.GetBytes).ToArray();
 
