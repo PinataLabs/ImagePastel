@@ -204,6 +204,25 @@ public partial class TiffDecoderMalformedInputTests
     }
 
     [Fact]
+    public void Decode_UncompressedYCbCrStripWithTooFewRows_DoesNotRepeatTheStripBefore()
+    {
+        // YCbCr strips are read whole, not in bands. The first strip is white, and the second holds one white row of two.
+        byte[] row = Enumerable.Repeat(new byte[] { 255, 128, 128 }, 2).SelectMany(p => p).ToArray();
+        TiffPage page = TiffPage.Create(2, 4, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.YCbCr, false, 2, new[] { row.Concat(row).ToArray(), row });
+        page.ExtraEntries.Add((ExifTagValue.YCbCrSubsampling, ExifDataType.Short, new uint[] { 1, 1 }));
+
+        // The same image with a second strip that stores zeros for the missing row.
+        TiffPage complete = TiffPage.Create(2, 4, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.YCbCr, false, 2, new[] { row.Concat(row).ToArray(), row.Concat(new byte[6]).ToArray() });
+        complete.ExtraEntries.Add((ExifTagValue.YCbCrSubsampling, ExifDataType.Short, new uint[] { 1, 1 }));
+
+        using Image<Rgb24> image = Decode<Rgb24>(BuildTiff(page));
+        using Image<Rgb24> expected = Decode<Rgb24>(BuildTiff(complete));
+
+        Assert.NotEqual(image[0, 0], image[0, 3]);
+        Assert.Equal(Pixels(expected), Pixels(image));
+    }
+
+    [Fact]
     public void Decode_Group4StripCutByEndOfFile_DecodesMissingRowsAsZero()
     {
         // The first strip holds two rows of 8 black pixels, which are 1 bits. The second holds one row of 4 white and 4 black.
