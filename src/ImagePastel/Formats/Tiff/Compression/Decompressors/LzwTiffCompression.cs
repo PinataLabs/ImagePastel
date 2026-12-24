@@ -3,7 +3,6 @@
 
 using System;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
-using PinataLabs.ImagePastel.Formats.Tiff.PhotometricInterpretation;
 using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
 
@@ -16,21 +15,25 @@ internal sealed class LzwTiffCompression : TiffBaseDecompressor
 {
     private readonly bool isBigEndian;
 
-    private readonly TiffColorType colorType;
+    private readonly int bitsPerSample;
+
+    private readonly int samplesPerStrip;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LzwTiffCompression" /> class.
     /// </summary>
     /// <param name="memoryAllocator">The memoryAllocator to use for buffer allocations.</param>
-    /// <param name="width">The image width.</param>
+    /// <param name="width">The number of sample groups in a row, which is the image width except for a predictor on subsampled YCbCr data.</param>
     /// <param name="bitsPerPixel">The bits used per pixel.</param>
-    /// <param name="colorType">The color type of the pixel data.</param>
+    /// <param name="bitsPerSample">The number of bits per sample.</param>
+    /// <param name="samplesPerStrip">The number of samples per pixel that a strip holds, which is 1 for planar data.</param>
     /// <param name="predictor">The tiff predictor used.</param>
     /// <param name="isBigEndian">if set to <c>true</c> decodes the pixel data as big endian, otherwise as little endian.</param>
-    public LzwTiffCompression(MemoryAllocator memoryAllocator, int width, int bitsPerPixel, TiffColorType colorType, TiffPredictor predictor, bool isBigEndian)
+    public LzwTiffCompression(MemoryAllocator memoryAllocator, int width, int bitsPerPixel, int bitsPerSample, int samplesPerStrip, TiffPredictor predictor, bool isBigEndian)
         : base(memoryAllocator, width, bitsPerPixel, predictor)
     {
-        this.colorType = colorType;
+        this.bitsPerSample = bitsPerSample;
+        this.samplesPerStrip = samplesPerStrip;
         this.isBigEndian = isBigEndian;
     }
 
@@ -42,7 +45,7 @@ internal sealed class LzwTiffCompression : TiffBaseDecompressor
 
         if (this.Predictor == TiffPredictor.Horizontal)
         {
-            HorizontalPredictor.Undo(buffer, this.Width, this.colorType, this.isBigEndian);
+            HorizontalPredictor.Undo(buffer, this.Width, this.bitsPerSample, this.samplesPerStrip, this.isBigEndian);
         }
     }
 

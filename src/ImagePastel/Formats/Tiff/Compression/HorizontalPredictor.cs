@@ -17,54 +17,83 @@ namespace PinataLabs.ImagePastel.Formats.Tiff.Compression;
 internal static class HorizontalPredictor
 {
     /// <summary>
-    /// Inverts the horizontal prediction.
+    /// Inverts the horizontal prediction. Only the size of the samples and their number in a group matter, not their color.
     /// </summary>
     /// <param name="pixelBytes">Buffer with decompressed pixel data.</param>
-    /// <param name="width">The width of the image or strip.</param>
-    /// <param name="colorType">The color type of the pixel data.</param>
+    /// <param name="groupsPerRow">The number of sample groups in a row, see <see cref="GetGroupsPerRow"/>.</param>
+    /// <param name="bitsPerSample">The number of bits per sample.</param>
+    /// <param name="samplesPerGroup">The number of samples per pixel for chunky data, or 1 for a plane.</param>
     /// <param name="isBigEndian">If set to <c>true</c> decodes the pixel data as big endian, otherwise as little endian.</param>
-    public static void Undo(Span<byte> pixelBytes, int width, TiffColorType colorType, bool isBigEndian)
+    public static void Undo(Span<byte> pixelBytes, int groupsPerRow, int bitsPerSample, int samplesPerGroup, bool isBigEndian)
     {
-        switch (colorType)
+        if (groupsPerRow == 1)
         {
-            case TiffColorType.BlackIsZero8:
-            case TiffColorType.WhiteIsZero8:
-            case TiffColorType.PaletteColor:
+            // A row of one group holds no differences.
+            return;
+        }
 
-            // A planar buffer holds one ink, so the predictor works on single samples.
-            case TiffColorType.Cmyk8888Planar:
-                UndoGray8Bit(pixelBytes, width);
+        switch ((bitsPerSample, samplesPerGroup))
+        {
+            case (8, 1):
+                UndoGray8Bit(pixelBytes, groupsPerRow);
                 break;
-            case TiffColorType.BlackIsZero16:
-            case TiffColorType.WhiteIsZero16:
-            case TiffColorType.Cmyk16161616Planar:
-                UndoGray16Bit(pixelBytes, width, isBigEndian);
+            case (16, 1):
+                UndoGray16Bit(pixelBytes, groupsPerRow, isBigEndian);
                 break;
-            case TiffColorType.BlackIsZero32:
-            case TiffColorType.WhiteIsZero32:
-                UndoGray32Bit(pixelBytes, width, isBigEndian);
+            case (32, 1):
+                UndoGray32Bit(pixelBytes, groupsPerRow, isBigEndian);
                 break;
-            case TiffColorType.Rgb888:
-                UndoRgb24Bit(pixelBytes, width);
+            case (8, 3):
+                UndoRgb24Bit(pixelBytes, groupsPerRow);
                 break;
-            case TiffColorType.Rgba8888:
-            case TiffColorType.Cmyk8888:
-                UndoRgba32Bit(pixelBytes, width);
+            case (8, 4):
+                UndoRgba32Bit(pixelBytes, groupsPerRow);
                 break;
-            case TiffColorType.Rgb161616:
-                UndoRgb48Bit(pixelBytes, width, isBigEndian);
+            case (16, 3):
+                UndoRgb48Bit(pixelBytes, groupsPerRow, isBigEndian);
                 break;
-            case TiffColorType.Rgba16161616:
-            case TiffColorType.Cmyk16161616:
-                UndoRgba64Bit(pixelBytes, width, isBigEndian);
+            case (16, 4):
+                UndoRgba64Bit(pixelBytes, groupsPerRow, isBigEndian);
                 break;
-            case TiffColorType.Rgb323232:
-                UndoRgb96Bit(pixelBytes, width, isBigEndian);
+            case (32, 3):
+                UndoRgb96Bit(pixelBytes, groupsPerRow, isBigEndian);
                 break;
-            case TiffColorType.Rgba32323232:
-                UndoRgba128Bit(pixelBytes, width, isBigEndian);
+            case (32, 4):
+                UndoRgba128Bit(pixelBytes, groupsPerRow, isBigEndian);
+                break;
+            default:
+                TiffThrowHelper.ThrowNotSupported($"The TIFF horizontal predictor is not supported with {bitsPerSample} bits per sample.");
                 break;
         }
+    }
+
+    /// <summary>
+    /// Gets the number of sample groups in a row that the predictor works on. This is the image width, except for
+    /// subsampled YCbCr data.
+    /// </summary>
+    /// <param name="width">The width of the image.</param>
+    /// <param name="colorType">The color type of the pixel data.</param>
+    /// <param name="ycbcrSubSampling">The YCbCr subsampling, or null.</param>
+    /// <returns>The number of sample groups in a row.</returns>
+    public static int GetGroupsPerRow(int width, TiffColorType colorType, ushort[] ycbcrSubSampling)
+    {
+        if (colorType is not (TiffColorType.YCbCr or TiffColorType.YCbCrPlanar) || ycbcrSubSampling is null or [1, 1])
+        {
+            return width;
+        }
+
+        // TIFF 6.0 does not say how the predictor applies to blocks of subsampled data. Other readers split the bytes of a
+        // row of blocks evenly over the lines of the blocks, and take three bytes as a group. Files where that does not
+        // divide have no known meaning, and neither do planes of different widths.
+        int horizontal = ycbcrSubSampling[0];
+        int vertical = ycbcrSubSampling[1];
+        long blockRowBytes = (long)Numerics.DivideCeil((uint)width, (uint)horizontal) * ((horizontal * vertical) + 2);
+        if (colorType == TiffColorType.YCbCrPlanar || blockRowBytes % (vertical * 3) != 0)
+        {
+            TiffThrowHelper.ThrowNotSupported("The TIFF horizontal predictor is not supported with this width and layout of subsampled YCbCr data.");
+        }
+
+        return (int)(blockRowBytes / (vertical * 3));
     }
 
     public static void ApplyHorizontalPrediction(Span<byte> rows, int width, int bitsPerPixel)

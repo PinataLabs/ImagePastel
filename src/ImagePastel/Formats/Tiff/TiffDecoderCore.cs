@@ -600,7 +600,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
                 this.JpegTables,
                 1,
                 this.BitsPerSample.Channel0,
-                this.YcbcrSubSampling is not null,
+                this.YcbcrSubSampling,
                 this.FillOrder,
                 this.byteOrder);
 
@@ -694,7 +694,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
             this.JpegTables,
             this.BitsPerSample.Channels,
             this.BitsPerSample.Channel0,
-            this.YcbcrSubSampling is not null,
+            this.YcbcrSubSampling,
             this.FillOrder,
             this.byteOrder);
 
