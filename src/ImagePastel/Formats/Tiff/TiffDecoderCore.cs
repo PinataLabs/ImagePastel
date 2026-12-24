@@ -535,14 +535,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
             stripByteCount = availableBytes > skippedBytes ? Math.Min(stripByteCount, availableBytes - skippedBytes) : 0;
             stripOffset += skippedBytes;
 
-            // Do not decode stale rows of the previous band when the strip, or the file, holds less data than the band needs.
-            if (stripByteCount < bandBytes)
+            // Do not decode stale rows of the previous band when the strip, or the file, holds no data for this one.
+            if (stripByteCount == 0)
             {
                 buffer.Slice(0, (int)bandBytes).Clear();
-                if (stripByteCount == 0)
-                {
-                    return;
-                }
+                return;
             }
         }
 

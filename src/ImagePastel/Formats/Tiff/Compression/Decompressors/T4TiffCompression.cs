@@ -54,7 +54,6 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
         bool eolPadding = this.faxCompressionOptions.HasFlag(FaxCompressionOptions.EolPadding);
         using var bitReader = new T4BitReader(stream, this.FillOrder, byteCount, this.Allocator, eolPadding);
 
-        buffer.Clear();
         uint bitsWritten = 0;
         uint pixelWritten = 0;
         while (bitReader.HasMoreData)

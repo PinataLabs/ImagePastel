@@ -24,8 +24,14 @@ internal sealed class NoneTiffCompression : TiffBaseDecompressor
     }
 
     /// <inheritdoc/>
+    protected override bool ClearsMissingSamples => true;
+
+    /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
-        => _ = stream.Read(buffer, 0, Math.Min(buffer.Length, byteCount));
+    {
+        int bytesRead = stream.Read(buffer, 0, Math.Min(buffer.Length, byteCount));
+        buffer.Slice(bytesRead).Clear();
+    }
 
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)

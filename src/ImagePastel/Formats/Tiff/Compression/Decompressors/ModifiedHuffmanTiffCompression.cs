@@ -36,7 +36,6 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
     {
         using var bitReader = new ModifiedHuffmanBitReader(stream, this.FillOrder, byteCount, this.Allocator);
 
-        buffer.Clear();
         uint bitsWritten = 0;
         uint pixelsWritten = 0;
         while (bitReader.HasMoreData)
@@ -69,7 +68,7 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
     /// Writes the current run to the strip buffer: 0 bits for white and 1 bits for black, whatever the
     /// PhotometricInterpretation is. The color decoder applies the interpretation.
     /// </summary>
-    /// <param name="buffer">The strip buffer, which must be cleared before the first run.</param>
+    /// <param name="buffer">The strip buffer, which must be 0 before the first run.</param>
     /// <param name="bitsWritten">The bits written to the strip buffer so far.</param>
     /// <param name="bitReader">The bit reader.</param>
     internal static void WriteRun(Span<byte> buffer, uint bitsWritten, T4BitReader bitReader)

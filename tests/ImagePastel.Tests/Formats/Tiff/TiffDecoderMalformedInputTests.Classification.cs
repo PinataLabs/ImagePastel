@@ -177,6 +177,141 @@ public partial class TiffDecoderMalformedInputTests
         Assert.All(pixels.Skip(16), p => Assert.Equal(0, p));
     }
 
+    // The strips of an image share one buffer. Rows that a strip does not hold must be 0, not the rows of the strip before.
+    [Theory]
+    [InlineData(TiffCompression.None, false)]
+    [InlineData(TiffCompression.None, true)]
+    [InlineData(TiffCompression.PackBits, false)]
+    [InlineData(TiffCompression.PackBits, true)]
+    [InlineData(TiffCompression.Lzw, false)]
+    [InlineData(TiffCompression.Lzw, true)]
+    [InlineData(TiffCompression.Deflate, false)]
+    [InlineData(TiffCompression.Deflate, true)]
+    public void Decode_StripWithTooFewRows_DecodesMissingRowsAsZero(TiffCompression compression, bool cutByEndOfFile)
+    {
+        // The first strip holds two rows of 200, and the second strip only one row of 100.
+        byte[][] strips = { CompressRun(compression, 200, 16), CompressRun(compression, 100, 8) };
+        TiffPage page = TiffPage.Create(8, 4, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, 2, strips);
+        page.Compression = compression;
+        if (cutByEndOfFile)
+        {
+            page.StripByteCounts[1] += 100;
+        }
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        Assert.Equal(new byte[] { 200, 200, 100, 0 }, FirstColumn(image));
+    }
+
+    [Fact]
+    public void Decode_UncompressedYCbCrStripWithTooFewRows_DoesNotRepeatTheStripBefore()
+    {
+        // YCbCr strips are read whole, not in bands. The first strip is white, and the second holds one white row of two.
+        byte[] row = Enumerable.Repeat(new byte[] { 255, 128, 128 }, 2).SelectMany(p => p).ToArray();
+        TiffPage page = TiffPage.Create(2, 4, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.YCbCr, false, 2, new[] { row.Concat(row).ToArray(), row });
+        page.ExtraEntries.Add((ExifTagValue.YCbCrSubsampling, ExifDataType.Short, new uint[] { 1, 1 }));
+
+        // The same image with a second strip that stores zeros for the missing row.
+        TiffPage complete = TiffPage.Create(2, 4, new ushort[] { 8, 8, 8 }, TiffPhotometricInterpretation.YCbCr, false, 2, new[] { row.Concat(row).ToArray(), row.Concat(new byte[6]).ToArray() });
+        complete.ExtraEntries.Add((ExifTagValue.YCbCrSubsampling, ExifDataType.Short, new uint[] { 1, 1 }));
+
+        using Image<Rgb24> image = Decode<Rgb24>(BuildTiff(page));
+        using Image<Rgb24> expected = Decode<Rgb24>(BuildTiff(complete));
+
+        Assert.NotEqual(image[0, 0], image[0, 3]);
+        Assert.Equal(Pixels(expected), Pixels(image));
+    }
+
+    [Fact]
+    public void Decode_DeflateStripWithTooFewRows_LeavesNothingAfterItsLastRow()
+    {
+        // Values with many short matches. The inflater wrote about 25 bytes past the last row of this data.
+        const int width = 72;
+        var random = new Random(1);
+        byte[] rows = Enumerable.Range(0, width * 3).Select(_ => (byte)(1 + random.Next(4))).ToArray();
+        using var stream = new MemoryStream();
+        using (var deflate = new System.IO.Compression.ZLibStream(stream, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            deflate.Write(rows, 0, rows.Length);
+        }
+
+        TiffPage page = TiffPage.Create(width, 8, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, 8, new[] { stream.ToArray() });
+        page.Compression = TiffCompression.Deflate;
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        Assert.Equal(rows.Concat(new byte[width * 5]), Pixels(image).Select(p => p.PackedValue));
+    }
+
+    [Fact]
+    public void Decode_Group4StripCutByEndOfFile_DecodesMissingRowsAsZero()
+    {
+        // The first strip holds two rows of 8 black pixels, which are 1 bits. The second holds one row of 4 white and 4 black.
+        TiffPage page = TiffPage.Create(8, 4, new ushort[] { 1 }, TiffPhotometricInterpretation.BlackIsZero, false, 2, new[] { new byte[] { 0x26, 0xA2, 0xE0, 0x02, 0x00, 0x20 }, new byte[] { 0x36, 0xC0 } });
+        page.Compression = TiffCompression.CcittGroup4Fax;
+        page.StripByteCounts[1] += 100;
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        Assert.Equal(new byte[] { 255, 255, 0, 0 }, FirstColumn(image));
+        Assert.Equal(255, image[7, 2].PackedValue);
+        Assert.Equal(0, image[7, 3].PackedValue);
+    }
+
+    [Fact]
+    public void Decode_JpegStripWithTooFewRows_DecodesMissingRowsAsZero()
+    {
+        TiffPage page = TiffPage.Create(8, 32, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, 16, new[] { EncodeJpeg(200, 16), EncodeJpeg(100, 8) });
+        page.Compression = TiffCompression.Jpeg;
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        byte[] column = FirstColumn(image);
+        Assert.All(column.Take(16), p => Assert.InRange(p, 198, 202));
+        Assert.All(column.Skip(16).Take(8), p => Assert.InRange(p, 98, 102));
+        Assert.All(column.Skip(24), p => Assert.Equal(0, p));
+    }
+
+    private static byte[] FirstColumn(Image<L8> image) => Enumerable.Range(0, image.Height).Select(y => image[0, y].PackedValue).ToArray();
+
+    private static byte[] EncodeJpeg(byte value, int height)
+    {
+        using var image = new Image<L8>(8, height, new L8(value));
+        using var stream = new MemoryStream();
+        image.SaveAsJpeg(stream);
+        return stream.ToArray();
+    }
+
+    private static byte[] CompressRun(TiffCompression compression, byte value, int length)
+    {
+        byte[] run = Enumerable.Repeat(value, length).ToArray();
+        switch (compression)
+        {
+            case TiffCompression.PackBits:
+                return new[] { (byte)(257 - length), value };
+
+            case TiffCompression.Lzw:
+                // A clear code, a 9-bit code for each byte, and the code for the end.
+                string bits = string.Concat(new[] { 256 }.Concat(run.Select(b => (int)b)).Append(257).Select(c => Convert.ToString(c, 2).PadLeft(9, '0')));
+                bits = bits.PadRight((bits.Length + 7) / 8 * 8, '0');
+                return Enumerable.Range(0, bits.Length / 8).Select(i => Convert.ToByte(bits.Substring(i * 8, 8), 2)).ToArray();
+
+            case TiffCompression.Deflate:
+                using (var stream = new MemoryStream())
+                {
+                    using (var deflate = new System.IO.Compression.ZLibStream(stream, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+                    {
+                        deflate.Write(run, 0, run.Length);
+                    }
+
+                    return stream.ToArray();
+                }
+
+            default:
+                return run;
+        }
+    }
+
     // The JPEG decoder reports a component count it does not handle as unsupported. In a TIFF strip the count
     // must match the samples per pixel, so a strip that disagrees is corrupt.
     [Fact]
