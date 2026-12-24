@@ -388,7 +388,10 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
                 case TiffBitsPerPixel.Bit4:
                     this.SetEncoderOptions(bitsPerPixel, TiffPhotometricInterpretation.PaletteColor, compression, TiffPredictor.None);
                     break;
-                case TiffBitsPerPixel.Bit8:
+                case TiffBitsPerPixel.Bit8 when photometricInterpretation is null
+                    or TiffPhotometricInterpretation.BlackIsZero
+                    or TiffPhotometricInterpretation.WhiteIsZero
+                    or TiffPhotometricInterpretation.PaletteColor:
                     this.SetEncoderOptions(bitsPerPixel, photometricInterpretation ?? TiffPhotometricInterpretation.BlackIsZero, compression, predictor);
                     break;
                 case TiffBitsPerPixel.Bit6:
@@ -404,7 +407,9 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
                     this.SetEncoderOptions(TiffBitsPerPixel.Bit24, TiffPhotometricInterpretation.Rgb, compression, TiffPredictor.None);
                     break;
                 default:
-                    this.SetEncoderOptions(bitsPerPixel, TiffPhotometricInterpretation.Rgb, compression, predictor);
+                    // All other data is written as 24 bit RGB: other bit depths, which a loaded file can have (32 for RGBA and CMYK),
+                    // and 8 bits with a photometric interpretation that is not gray or palette.
+                    this.SetEncoderOptions(TiffBitsPerPixel.Bit24, TiffPhotometricInterpretation.Rgb, compression, predictor);
                     break;
             }
 

@@ -106,6 +106,11 @@ internal static class HorizontalPredictor
         {
             ApplyHorizontalPrediction24Bit(rows, width);
         }
+        else
+        {
+            // The file gets a Predictor tag, so unpredicted data would be corrupt.
+            TiffThrowHelper.ThrowNotSupported($"The TIFF encoder does not support the horizontal predictor with {bitsPerPixel} bits per pixel.");
+        }
     }
 
     /// <summary>

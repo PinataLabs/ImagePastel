@@ -144,7 +144,7 @@ public class TiffDecoderPredictorTests
 
     private static Image<Rgba64> Load(byte[] tiff) => Image.Load<Rgba64>(tiff);
 
-    private static byte[] CreateTiff(Layout layout, TiffPredictor predictor)
+    internal static byte[] CreateTiff(Layout layout, TiffPredictor predictor)
     {
         var random = new Random(505);
         int strips = (Height + layout.RowsPerStrip - 1) / layout.RowsPerStrip;
@@ -260,7 +260,7 @@ public class TiffDecoderPredictorTests
         return stream.ToArray();
     }
 
-    private sealed record Layout(TiffPhotometricInterpretation Photometric, int Samples, int Bits)
+    internal sealed record Layout(TiffPhotometricInterpretation Photometric, int Samples, int Bits)
     {
         public int Width { get; init; } = 7;
 
