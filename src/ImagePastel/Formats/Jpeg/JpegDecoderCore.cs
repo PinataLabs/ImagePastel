@@ -32,6 +32,11 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg;
 internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 {
     /// <summary>
+    /// A code has up to 16 bits, and up to 16 bits follow it.
+    /// </summary>
+    private const long MaxBytesPerSample = 4;
+
+    /// <summary>
     /// The only supported precision
     /// </summary>
     private readonly byte[] supportedPrecisions = { 8, 12 };
@@ -134,6 +139,15 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     private bool hasScan;
 
     /// <summary>
+    /// Whether fewer rows are decoded than the frame header claims.
+    /// </summary>
+    private bool hasFewerRows;
+
+    private long entropyByteCount;
+
+    private long skippedByteCount;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="JpegDecoderCore" /> class.
     /// </summary>
     /// <param name="configuration">The configuration.</param>
@@ -194,6 +208,19 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
     /// <inheritdoc/>
     public IccColorTransform CmykTransform { get; private set; }
+
+    /// <summary>
+    /// Gets or sets a function that a container format uses to limit the frame it holds. It receives a frame of a kind that
+    /// the decoder accepts, with the values of its header, before anything is allocated for it, and returns the most rows to
+    /// decode. It throws for a frame that the container cannot hold.
+    /// </summary>
+    internal Func<JpegFrame, int> SelectRows { get; set; }
+
+    /// <summary>
+    /// Gets what is read of the stream so far.
+    /// </summary>
+    internal JpegReadCounts ReadCounts
+        => new JpegReadCounts(Math.Min(this.entropyByteCount, MaxBytesPerSample * CountSamples(this.Frame)), this.skippedByteCount);
 
     /// <summary>
     /// Finds the next file marker within the byte stream, skipping any bytes before it one at a time.
@@ -318,6 +345,12 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         Size pixelSize = this.Frame.PixelSize;
         return new ImageInfo(new PixelTypeInfo(this.Frame.BitsPerPixel), pixelSize.Width, pixelSize.Height, this.Metadata);
     }
+
+    /// <summary>
+    /// Sets the quantization tables that apply until the stream defines others.
+    /// </summary>
+    /// <param name="tables">The tables. They are copied.</param>
+    internal void SetQuantizationTables(Block8x8F[] tables) => this.QuantizationTables = (Block8x8F[])tables.Clone();
 
     /// <summary>
     /// Load quantization and/or Huffman tables for subsequent use for jpeg's embedded in tiff's,
@@ -499,6 +532,12 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                         if (!metadataOnly)
                         {
                             this.ProcessStartOfScanMarker(stream, markerContentByteSize);
+                            if (this.hasFewerRows && !this.Frame.Progressive && !this.Frame.MultiScan)
+                            {
+                                // The only scan is decoded, and the entropy-coded data of the other rows follows.
+                                return;
+                            }
+
                             break;
                         }
                         else
@@ -564,7 +603,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                     case JpegConstants.Markers.APP10:
                     case JpegConstants.Markers.APP11:
                     case JpegConstants.Markers.APP12:
-                        stream.Skip(markerContentByteSize);
+                        this.SkipSegment(stream, markerContentByteSize);
                         break;
 
                     case JpegConstants.Markers.APP13:
@@ -577,7 +616,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
                     case JpegConstants.Markers.APP15:
                     case JpegConstants.Markers.COM:
-                        stream.Skip(markerContentByteSize);
+                        this.SkipSegment(stream, markerContentByteSize);
                         break;
 
                     case JpegConstants.Markers.DAC:
@@ -929,7 +968,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         if (remaining < ExifMarkerLength || this.IgnoreMetadata)
         {
             // Skip the application header length.
-            stream.Skip(remaining);
+            this.SkipSegment(stream, remaining);
             return;
         }
 
@@ -960,7 +999,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             if (remaining < remainingXmpMarkerBytes || this.IgnoreMetadata)
             {
                 // Skip the application header length.
-                stream.Skip(remaining);
+                this.SkipSegment(stream, remaining);
                 return;
             }
 
@@ -994,7 +1033,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         const int Icclength = 14;
         if (remaining < Icclength || this.IgnoreMetadata)
         {
-            stream.Skip(remaining);
+            this.SkipSegment(stream, remaining);
             return;
         }
 
@@ -1028,7 +1067,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     {
         if (remaining < ProfileResolver.AdobePhotoshopApp13Marker.Length || this.IgnoreMetadata)
         {
-            stream.Skip(remaining);
+            this.SkipSegment(stream, remaining);
             return;
         }
 
@@ -1384,6 +1423,12 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         }
 
         this.Frame = new JpegFrame(frameMarker, precision, frameWidth, frameHeight, componentCount);
+        if (this.SelectRows?.Invoke(this.Frame) is int rows && rows < frameHeight)
+        {
+            // The rows of a frame do not depend on the rows below them.
+            this.Frame = new JpegFrame(frameMarker, precision, frameWidth, rows, componentCount);
+            this.hasFewerRows = true;
+        }
 
         remaining -= length;
 
@@ -1684,7 +1729,9 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         this.scanDecoder.SuccessiveHigh = successiveApproximation >> 4;
         this.scanDecoder.SuccessiveLow = successiveApproximation & 15;
 
+        long start = stream.Position;
         this.scanDecoder.ParseEntropyCodedData(selectorsCount);
+        this.entropyByteCount += stream.Position - start;
     }
 
     /// <summary>
@@ -1705,6 +1752,30 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             stream.Position = position;
             this.ComponentCountRead(this.temp[5]);
         }
+    }
+
+    private static long CountSamples(JpegFrame frame)
+    {
+        long samples = 0;
+        if (frame?.Components is not null)
+        {
+            foreach (JpegComponent component in frame.Components)
+            {
+                if (component is not null)
+                {
+                    // A lossless frame has no blocks.
+                    samples += frame.Lossless ? (long)frame.PixelWidth * frame.PixelHeight : 64L * component.SizeInBlocks.Width * component.SizeInBlocks.Height;
+                }
+            }
+        }
+
+        return samples;
+    }
+
+    private void SkipSegment(BufferedReadStream stream, int length)
+    {
+        stream.Skip(length);
+        this.skippedByteCount += length;
     }
 
     /// <summary>

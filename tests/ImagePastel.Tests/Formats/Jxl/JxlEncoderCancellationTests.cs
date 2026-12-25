@@ -404,7 +404,7 @@ public class JxlEncoderCancellationTests
         using JxlModularImage image = JxlModularImage.Create(Allocator, 64, 64, 8, 3);
         List<JxlPropertyDecisionNode> tree = JxlModularEncoder.TokenizeTree(JxlModularEncoder.PredefinedTreeWpFixedDc(64 * 64 * 3, 8), new List<JxlToken>());
 
-        Assert.ThrowsAny<OperationCanceledException>(() => JxlModularEncoder.ModularCompress(image, new JxlModularOptions(), 0, tree, new JxlGroupHeader(), new List<JxlToken>(), Cancelled()));
+        Assert.ThrowsAny<OperationCanceledException>(() => JxlModularEncoder.ModularCompress(image, new JxlModularOptions(), 0, tree, new JxlClampedGradient(tree), new JxlGroupHeader(), new List<JxlToken>(), Cancelled()));
     }
 
     [Fact]

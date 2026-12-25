@@ -32,6 +32,9 @@ public struct MemoryAllocatorOptions
     /// <summary>
     /// Gets or sets a value defining the maximum (discontiguous) buffer size that can be allocated by the allocator in Megabytes.
     /// <see langword="null"/> means platform default: 1GB on 32-bit processes, 4GB on 64-bit processes.
+    /// When a value is set, the frames of a GIF or JPEG XL file, and the pages of a TIFF file, that one decode loads
+    /// must also fit in this size together. The platform default applies to each frame alone.
+    /// The working memory of a decoder is limited for each buffer, not in total, so a decode can use more than this size.
     /// </summary>
     public int? AllocationLimitMegabytes
     {

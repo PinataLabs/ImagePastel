@@ -41,8 +41,8 @@ internal sealed class KernelSamplingMap : IDisposable
     /// <param name="bounds">The source bounds.</param>
     public void BuildSamplingOffsetMap(int kernelHeight, int kernelWidth, Rectangle bounds)
     {
-        this.yOffsets = this.allocator.Allocate<int>(bounds.Height * kernelHeight);
-        this.xOffsets = this.allocator.Allocate<int>(bounds.Width * kernelWidth);
+        this.yOffsets = this.allocator.AllocateLong<int>((long)bounds.Height * kernelHeight);
+        this.xOffsets = this.allocator.AllocateLong<int>((long)bounds.Width * kernelWidth);
 
         int minY = bounds.Y;
         int maxY = bounds.Bottom - 1;

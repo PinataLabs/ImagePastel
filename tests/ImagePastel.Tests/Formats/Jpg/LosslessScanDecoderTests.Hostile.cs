@@ -243,6 +243,89 @@ public partial class LosslessScanDecoderTests
         }
     }
 
+    [Fact]
+    public void ScanDataEndsAtAMarkerWithBytesAfterIt_LeavesTheRemainingSamplesZero()
+    {
+        byte[] jpeg = ReadImage("gray8-psv1");
+        Pnm source = Pnm.Read("gray8.pgm");
+        int scanData = FindSegment(jpeg, JpegConstants.Markers.SOS) + 10;
+        int half = scanData + ((jpeg.Length - scanData) / 2);
+        byte[] cut = jpeg.Take(half).Concat(new byte[] { 0xFF, JpegConstants.Markers.EOI }).Concat(new byte[64]).ToArray();
+
+        using LosslessJpegFrame frame = Decode(cut, TestContext.Current.CancellationToken);
+
+        Assert.Equal(source.Samples.AsSpan(0, source.Width).ToArray(), frame.Samples.DangerousGetRowSpan(0).ToArray());
+        Assert.All(frame.Samples.DangerousGetRowSpan(source.Height - 1).ToArray(), sample => Assert.Equal(0, sample));
+        Assert.False(frame.IsComplete);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(10)]
+    public void RestartIntervalWithoutData_ResumesAtTheNextInterval(int keptBytes)
+    {
+        const int linesPerInterval = 3;
+        const int emptyInterval = 2;
+        byte[] jpeg = ReadImage("gray16-psv6-pt2-restart3");
+        int[] restarts = FindRestartMarkers(jpeg);
+        byte[] cut = jpeg.Take(restarts[emptyInterval - 1] + 2 + keptBytes).Concat(jpeg.Skip(restarts[emptyInterval])).ToArray();
+
+        using LosslessJpegFrame expected = Decode(jpeg, TestContext.Current.CancellationToken);
+        using LosslessJpegFrame actual = Decode(cut, TestContext.Current.CancellationToken);
+
+        int lastEmptyLine = (emptyInterval * linesPerInterval) + linesPerInterval - 1;
+        Assert.All(actual.Samples.DangerousGetRowSpan(lastEmptyLine).ToArray(), sample => Assert.Equal(0, sample));
+        for (int y = 0; y < expected.Height; y++)
+        {
+            if (y / linesPerInterval != emptyInterval)
+            {
+                Assert.Equal(expected.Samples.DangerousGetRowSpan(y).ToArray(), actual.Samples.DangerousGetRowSpan(y).ToArray());
+            }
+        }
+
+        Assert.False(actual.IsComplete);
+    }
+
+    [Fact]
+    public void LaterScanOfACodedComponent_IsSkipped()
+    {
+        byte[] jpeg = ReadImage("gray8-psv1");
+        int sos = FindSegment(jpeg, JpegConstants.Markers.SOS);
+        byte[] emptyScan = jpeg.AsSpan(sos, 10).ToArray();
+        byte[] repeated = jpeg.Take(jpeg.Length - 2).Concat(emptyScan).Concat(emptyScan).Concat(jpeg.TakeLast(2)).ToArray();
+
+        using LosslessJpegFrame expected = Decode(jpeg, TestContext.Current.CancellationToken);
+        using LosslessJpegFrame actual = Decode(repeated, TestContext.Current.CancellationToken);
+
+        for (int y = 0; y < expected.Height; y++)
+        {
+            Assert.Equal(expected.Samples.DangerousGetRowSpan(y).ToArray(), actual.Samples.DangerousGetRowSpan(y).ToArray());
+        }
+
+        Assert.True(actual.IsComplete);
+    }
+
+    [Fact]
+    public void WideLineWithoutData_IsNotDecodedToItsEnd()
+    {
+        // One component of 1000x2 samples with a restart interval of one line. The only code is 16 zero bits, so the
+        // zero bits that stand in for missing data keep decoding.
+        byte[] jpeg = new byte[] { 0xFF, JpegConstants.Markers.SOI }
+            .Concat(new byte[] { 0xFF, JpegConstants.Markers.SOF3, 0, 11, 8, 0, 2, 0x03, 0xE8, 1, 1, 0x11, 0 })
+            .Concat(new byte[] { 0xFF, JpegConstants.Markers.DHT, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 15 })
+            .Concat(new byte[] { 0xFF, JpegConstants.Markers.DRI, 0, 4, 0x03, 0xE8 })
+            .Concat(new byte[] { 0xFF, JpegConstants.Markers.SOS, 0, 8, 1, 1, 0, 1, 0, 0 })
+            .Concat(new byte[] { 0, 0, 0xFF, JpegConstants.Markers.RST0, 0, 0, 0xFF, JpegConstants.Markers.EOI })
+            .ToArray();
+
+        using LosslessJpegFrame frame = Decode(jpeg, TestContext.Current.CancellationToken);
+
+        Assert.All(frame.Samples.DangerousGetRowSpan(0).Slice(500).ToArray(), sample => Assert.Equal(0, sample));
+        Assert.All(frame.Samples.DangerousGetRowSpan(1).Slice(500).ToArray(), sample => Assert.Equal(0, sample));
+        Assert.False(frame.IsComplete);
+    }
+
     private static void DecodeAndDispose(byte[] jpeg, Configuration configuration = null)
     {
         configuration ??= Configuration.Default;

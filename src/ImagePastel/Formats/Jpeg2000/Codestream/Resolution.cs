@@ -9,7 +9,7 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 /// </summary>
 internal sealed class Resolution
 {
-    public Resolution(GridRectangle bounds, Subband[] bands, Precinct[] precincts)
+    public Resolution(GridRectangle bounds, Subband[] bands, PrecinctPartition precincts)
     {
         this.Bounds = bounds;
         this.Bands = bands;
@@ -22,5 +22,5 @@ internal sealed class Resolution
     public Subband[] Bands { get; }
 
     /// <summary>Gets the precincts in raster order. A resolution with no samples has none.</summary>
-    public Precinct[] Precincts { get; }
+    public PrecinctPartition Precincts { get; }
 }

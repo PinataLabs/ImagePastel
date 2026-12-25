@@ -73,6 +73,12 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
     public Configuration Configuration { get; }
 
     /// <summary>
+    /// Gets a value indicating whether all bytes of the stream have been read.
+    /// Every row that starts after that has the same pixels, so only the first of them is decoded.
+    /// </summary>
+    private bool IsEndOfData => this.currentStream.RemainingBytes <= 0;
+
+    /// <summary>
     /// Gets the dimensions of the image.
     /// </summary>
     public Size Dimensions => new Size(this.fileHeader.Width, this.fileHeader.Height);
@@ -81,6 +87,7 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
     public Image<TPixel> Decode<TPixel>(BufferedReadStream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        Image<TPixel> image = null;
         try
         {
             TgaImageOrigin origin = this.ReadFileHeader(stream);
@@ -97,7 +104,7 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
                 throw new UnknownImageFormatException("Width or height cannot be 0");
             }
 
-            Image<TPixel> image = new(this.Configuration, this.fileHeader.Width, this.fileHeader.Height, this.metadata);
+            image = new Image<TPixel>(this.Configuration, this.fileHeader.Width, this.fileHeader.Height, this.metadata);
             Buffer2D<TPixel> pixels = image.GetRootFramePixelBuffer();
 
             if (this.fileHeader.ColorMapType == 1)
@@ -211,7 +218,13 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         }
         catch (IndexOutOfRangeException e)
         {
+            image?.Dispose();
             throw new ImageFormatException("TGA image does not have a valid format.", e);
+        }
+        catch
+        {
+            image?.Dispose();
+            throw;
         }
     }
 
@@ -313,9 +326,9 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         {
             TPixel color = default;
             Span<byte> bufferSpan = buffer.GetSpan();
-            this.UncompressRle(width, height, bufferSpan, bytesPerPixel: 1);
+            int rowCount = this.UncompressRle(width, height, bufferSpan, bytesPerPixel: 1);
 
-            for (int y = 0; y < height; y++)
+            for (int y = 0; y < rowCount; y++)
             {
                 int newY = InvertY(y, height, origin);
                 Span<TPixel> pixelRow = pixels.DangerousGetRowSpan(newY);
@@ -343,6 +356,8 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
                     pixelRow[newX] = color;
                 }
             }
+
+            RepeatLastRow(pixels, rowCount, origin);
         }
     }
 
@@ -358,39 +373,37 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         bool invertX = InvertX(origin);
+        int rowCount = height;
         if (invertX)
         {
-            TPixel color = default;
-            for (int y = 0; y < height; y++)
+            for (int y = 0; y < rowCount; y++)
             {
-                int newY = InvertY(y, height, origin);
-                Span<TPixel> pixelSpan = pixels.DangerousGetRowSpan(newY);
-                for (int x = width - 1; x >= 0; x--)
+                if (this.IsEndOfData)
                 {
-                    this.ReadL8Pixel(color, x, pixelSpan);
+                    rowCount = y + 1;
                 }
+
+                int newY = InvertY(y, height, origin);
+                this.ReadL8PixelsReversed(pixels.DangerousGetRowSpan(newY));
             }
 
+            RepeatLastRow(pixels, rowCount, origin);
             return;
         }
 
-        using IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 1, 0);
+        using IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 1, 0, AllocationOptions.Clean);
         Span<byte> rowSpan = row.GetSpan();
-        bool invertY = InvertY(origin);
-        if (invertY)
+        for (int y = 0; y < rowCount; y++)
         {
-            for (int y = height - 1; y >= 0; y--)
+            if (this.IsEndOfData)
             {
-                this.ReadL8Row(width, pixels, rowSpan, y);
+                rowCount = y + 1;
             }
+
+            this.ReadL8Row(width, pixels, rowSpan, InvertY(y, height, origin));
         }
-        else
-        {
-            for (int y = 0; y < height; y++)
-            {
-                this.ReadL8Row(width, pixels, rowSpan, y);
-            }
-        }
+
+        RepeatLastRow(pixels, rowCount, origin);
     }
 
     /// <summary>
@@ -406,11 +419,17 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
     {
         TPixel color = default;
         bool invertX = InvertX(origin);
-        using IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 2, 0);
+        int rowCount = height;
+        using IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 2, 0, AllocationOptions.Clean);
         Span<byte> rowSpan = row.GetSpan();
 
-        for (int y = 0; y < height; y++)
+        for (int y = 0; y < rowCount; y++)
         {
+            if (this.IsEndOfData)
+            {
+                rowCount = y + 1;
+            }
+
             int newY = InvertY(y, height, origin);
             Span<TPixel> pixelSpan = pixels.DangerousGetRowSpan(newY);
 
@@ -418,47 +437,16 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
             {
                 for (int x = width - 1; x >= 0; x--)
                 {
-                    this.currentStream.Read(this.scratchBuffer, 0, 2);
-                    if (!this.hasAlpha)
-                    {
-                        this.scratchBuffer[1] |= 1 << 7;
-                    }
-
-                    if (this.fileHeader.ImageType == TgaImageType.BlackAndWhite)
-                    {
-                        color.FromLa16(Unsafe.As<byte, La16>(ref this.scratchBuffer[0]));
-                    }
-                    else
-                    {
-                        color.FromBgra5551(Unsafe.As<byte, Bgra5551>(ref this.scratchBuffer[0]));
-                    }
-
-                    pixelSpan[x] = color;
+                    this.ReadBgra16Pixel(color, x, pixelSpan);
                 }
             }
             else
             {
-                this.currentStream.Read(rowSpan);
-
-                if (!this.hasAlpha)
-                {
-                    // We need to set the alpha component value to fully opaque.
-                    for (int x = 1; x < rowSpan.Length; x += 2)
-                    {
-                        rowSpan[x] |= 1 << 7;
-                    }
-                }
-
-                if (this.fileHeader.ImageType == TgaImageType.BlackAndWhite)
-                {
-                    PixelOperations<TPixel>.Instance.FromLa16Bytes(this.Configuration, rowSpan, pixelSpan, width);
-                }
-                else
-                {
-                    PixelOperations<TPixel>.Instance.FromBgra5551Bytes(this.Configuration, rowSpan, pixelSpan, width);
-                }
+                this.ReadBgra16Row(rowSpan, pixelSpan);
             }
         }
+
+        RepeatLastRow(pixels, rowCount, origin);
     }
 
     /// <summary>
@@ -473,40 +461,37 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         bool invertX = InvertX(origin);
+        int rowCount = height;
         if (invertX)
         {
-            TPixel color = default;
-            for (int y = 0; y < height; y++)
+            for (int y = 0; y < rowCount; y++)
             {
-                int newY = InvertY(y, height, origin);
-                Span<TPixel> pixelSpan = pixels.DangerousGetRowSpan(newY);
-                for (int x = width - 1; x >= 0; x--)
+                if (this.IsEndOfData)
                 {
-                    this.ReadBgr24Pixel(color, x, pixelSpan);
+                    rowCount = y + 1;
                 }
+
+                int newY = InvertY(y, height, origin);
+                this.ReadBgr24PixelsReversed(pixels.DangerousGetRowSpan(newY));
             }
 
+            RepeatLastRow(pixels, rowCount, origin);
             return;
         }
 
-        using IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 3, 0);
+        using IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 3, 0, AllocationOptions.Clean);
         Span<byte> rowSpan = row.GetSpan();
-        bool invertY = InvertY(origin);
+        for (int y = 0; y < rowCount; y++)
+        {
+            if (this.IsEndOfData)
+            {
+                rowCount = y + 1;
+            }
 
-        if (invertY)
-        {
-            for (int y = height - 1; y >= 0; y--)
-            {
-                this.ReadBgr24Row(width, pixels, rowSpan, y);
-            }
+            this.ReadBgr24Row(width, pixels, rowSpan, InvertY(y, height, origin));
         }
-        else
-        {
-            for (int y = 0; y < height; y++)
-            {
-                this.ReadBgr24Row(width, pixels, rowSpan, y);
-            }
-        }
+
+        RepeatLastRow(pixels, rowCount, origin);
     }
 
     /// <summary>
@@ -520,50 +505,40 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
     private void ReadBgra32<TPixel>(int width, int height, Buffer2D<TPixel> pixels, TgaImageOrigin origin)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        TPixel color = default;
         bool invertX = InvertX(origin);
+        int rowCount = height;
         if (this.tgaMetadata.AlphaChannelBits == 8 && !invertX)
         {
-            using IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 4, 0);
+            using IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 4, 0, AllocationOptions.Clean);
             Span<byte> rowSpan = row.GetSpan();
 
-            if (InvertY(origin))
+            for (int y = 0; y < rowCount; y++)
             {
-                for (int y = height - 1; y >= 0; y--)
+                if (this.IsEndOfData)
                 {
-                    this.ReadBgra32Row(width, pixels, rowSpan, y);
+                    rowCount = y + 1;
                 }
-            }
-            else
-            {
-                for (int y = 0; y < height; y++)
-                {
-                    this.ReadBgra32Row(width, pixels, rowSpan, y);
-                }
+
+                this.ReadBgra32Row(width, pixels, rowSpan, InvertY(y, height, origin));
             }
 
+            RepeatLastRow(pixels, rowCount, origin);
             return;
         }
 
-        for (int y = 0; y < height; y++)
+        for (int y = 0; y < rowCount; y++)
         {
+            if (this.IsEndOfData)
+            {
+                rowCount = y + 1;
+            }
+
             int newY = InvertY(y, height, origin);
             Span<TPixel> pixelRow = pixels.DangerousGetRowSpan(newY);
-            if (invertX)
-            {
-                for (int x = width - 1; x >= 0; x--)
-                {
-                    this.ReadBgra32Pixel(x, color, pixelRow);
-                }
-            }
-            else
-            {
-                for (int x = 0; x < width; x++)
-                {
-                    this.ReadBgra32Pixel(x, color, pixelRow);
-                }
-            }
+            this.ReadBgra32Pixels(pixelRow, invertX);
         }
+
+        RepeatLastRow(pixels, rowCount, origin);
     }
 
     /// <summary>
@@ -583,8 +558,8 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         using (IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>(width * height * bytesPerPixel, AllocationOptions.Clean))
         {
             Span<byte> bufferSpan = buffer.GetSpan();
-            this.UncompressRle(width, height, bufferSpan, bytesPerPixel);
-            for (int y = 0; y < height; y++)
+            int rowCount = this.UncompressRle(width, height, bufferSpan, bytesPerPixel);
+            for (int y = 0; y < rowCount; y++)
             {
                 int newY = InvertY(y, height, origin);
                 Span<TPixel> pixelRow = pixels.DangerousGetRowSpan(newY);
@@ -635,6 +610,25 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
                     pixelRow[newX] = color;
                 }
             }
+
+            RepeatLastRow(pixels, rowCount, origin);
+        }
+    }
+
+    /// <summary>
+    /// Copies the last decoded row to the rows after it, whose data is missing.
+    /// </summary>
+    /// <typeparam name="TPixel">The pixel type.</typeparam>
+    /// <param name="pixels">The pixels of the image.</param>
+    /// <param name="rowCount">The number of decoded rows.</param>
+    /// <param name="origin">The image origin.</param>
+    private static void RepeatLastRow<TPixel>(Buffer2D<TPixel> pixels, int rowCount, TgaImageOrigin origin)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        Span<TPixel> lastRow = pixels.DangerousGetRowSpan(InvertY(rowCount - 1, pixels.Height, origin));
+        for (int y = rowCount; y < pixels.Height; y++)
+        {
+            lastRow.CopyTo(pixels.DangerousGetRowSpan(InvertY(y, pixels.Height, origin)));
         }
     }
 
@@ -658,6 +652,18 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         PixelOperations<TPixel>.Instance.FromL8Bytes(this.Configuration, row, pixelSpan, width);
     }
 
+    // Not inlined, because the locals of the caller would take registers from this loop.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ReadL8PixelsReversed<TPixel>(Span<TPixel> pixelSpan)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        TPixel color = default;
+        for (int x = pixelSpan.Length - 1; x >= 0; x--)
+        {
+            this.ReadL8Pixel(color, x, pixelSpan);
+        }
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ReadL8Pixel<TPixel>(TPixel color, int x, Span<TPixel> pixelSpan)
         where TPixel : unmanaged, IPixel<TPixel>
@@ -665,6 +671,66 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         var pixelValue = (byte)this.currentStream.ReadByte();
         color.FromL8(Unsafe.As<byte, L8>(ref pixelValue));
         pixelSpan[x] = color;
+    }
+
+    // Not inlined, because the locals of the caller would take registers from the alpha loop.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ReadBgra16Row<TPixel>(Span<byte> rowSpan, Span<TPixel> pixelSpan)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        this.currentStream.Read(rowSpan);
+
+        if (!this.hasAlpha)
+        {
+            // We need to set the alpha component value to fully opaque.
+            for (int x = 1; x < rowSpan.Length; x += 2)
+            {
+                rowSpan[x] |= 1 << 7;
+            }
+        }
+
+        if (this.fileHeader.ImageType == TgaImageType.BlackAndWhite)
+        {
+            PixelOperations<TPixel>.Instance.FromLa16Bytes(this.Configuration, rowSpan, pixelSpan, pixelSpan.Length);
+        }
+        else
+        {
+            PixelOperations<TPixel>.Instance.FromBgra5551Bytes(this.Configuration, rowSpan, pixelSpan, pixelSpan.Length);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ReadBgra16Pixel<TPixel>(TPixel color, int x, Span<TPixel> pixelSpan)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        this.currentStream.Read(this.scratchBuffer, 0, 2);
+        if (!this.hasAlpha)
+        {
+            this.scratchBuffer[1] |= 1 << 7;
+        }
+
+        if (this.fileHeader.ImageType == TgaImageType.BlackAndWhite)
+        {
+            color.FromLa16(Unsafe.As<byte, La16>(ref this.scratchBuffer[0]));
+        }
+        else
+        {
+            color.FromBgra5551(Unsafe.As<byte, Bgra5551>(ref this.scratchBuffer[0]));
+        }
+
+        pixelSpan[x] = color;
+    }
+
+    // Not inlined, because the locals of the caller would take registers from this loop.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ReadBgr24PixelsReversed<TPixel>(Span<TPixel> pixelSpan)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        TPixel color = default;
+        for (int x = pixelSpan.Length - 1; x >= 0; x--)
+        {
+            this.ReadBgr24Pixel(color, x, pixelSpan);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -683,6 +749,28 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         this.currentStream.Read(row);
         Span<TPixel> pixelSpan = pixels.DangerousGetRowSpan(y);
         PixelOperations<TPixel>.Instance.FromBgr24Bytes(this.Configuration, row, pixelSpan, width);
+    }
+
+    // Not inlined, because the locals of the caller would take registers from this loop.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ReadBgra32Pixels<TPixel>(Span<TPixel> pixelRow, bool invertX)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        TPixel color = default;
+        if (invertX)
+        {
+            for (int x = pixelRow.Length - 1; x >= 0; x--)
+            {
+                this.ReadBgra32Pixel(x, color, pixelRow);
+            }
+        }
+        else
+        {
+            for (int x = 0; x < pixelRow.Length; x++)
+            {
+                this.ReadBgra32Pixel(x, color, pixelRow);
+            }
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -754,41 +842,94 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
     /// <param name="height">The height of the image.</param>
     /// <param name="buffer">Buffer for uncompressed data.</param>
     /// <param name="bytesPerPixel">The bytes used per pixel.</param>
-    private void UncompressRle(int width, int height, Span<byte> buffer, int bytesPerPixel)
+    /// <returns>
+    /// The number of uncompressed rows. It is less than the height if the data ends early.
+    /// The rest of the rows are then the same as the last uncompressed row.
+    /// </returns>
+    /// <exception cref="InvalidImageContentException">The packets do not add up to the size of the image.</exception>
+    private int UncompressRle(int width, int height, Span<byte> buffer, int bytesPerPixel)
     {
         int uncompressedPixels = 0;
         var pixel = new byte[bytesPerPixel];
         int totalPixels = width * height;
         while (uncompressedPixels < totalPixels)
         {
-            byte runLengthByte = (byte)this.currentStream.ReadByte();
-
-            // The high bit of a run length packet is set to 1.
-            int highBit = runLengthByte >> 7;
-            if (highBit == 1)
+            int packetHeader = this.currentStream.ReadByte();
+            if (packetHeader < 0)
             {
-                int runLength = runLengthByte & 127;
+                return FillMissingRlePixels(width, height, buffer, pixel, uncompressedPixels);
+            }
+
+            // The high bit of a run length packet is set to 1. The other bits are the pixel count minus 1.
+            int packetPixels = (packetHeader & 127) + 1;
+            if (packetPixels > totalPixels - uncompressedPixels)
+            {
+                TgaThrowHelper.ThrowInvalidImageContentException("A run length encoded packet runs past the last pixel of the image.");
+            }
+
+            Span<byte> packet = buffer.Slice(uncompressedPixels * bytesPerPixel, packetPixels * bytesPerPixel);
+            uncompressedPixels += packetPixels;
+            if (packetHeader > 127)
+            {
                 this.currentStream.Read(pixel, 0, bytesPerPixel);
-                int bufferIdx = uncompressedPixels * bytesPerPixel;
-                for (int i = 0; i < runLength + 1; i++, uncompressedPixels++)
+                if (bytesPerPixel == 1)
                 {
-                    pixel.AsSpan().CopyTo(buffer.Slice(bufferIdx));
-                    bufferIdx += bytesPerPixel;
+                    packet.Fill(pixel[0]);
+                    continue;
                 }
+
+                for (int i = 0; i < packet.Length; i += bytesPerPixel)
+                {
+                    pixel.AsSpan().CopyTo(packet.Slice(i));
+                }
+            }
+            else if (this.currentStream.RemainingBytes >= packet.Length)
+            {
+                this.currentStream.Read(packet);
+                packet.Slice(packet.Length - bytesPerPixel).CopyTo(pixel);
             }
             else
             {
-                // Non-run-length encoded packet.
-                int runLength = runLengthByte;
-                int bufferIdx = uncompressedPixels * bytesPerPixel;
-                for (int i = 0; i < runLength + 1; i++, uncompressedPixels++)
+                // The packet is cut off, so its missing pixels repeat the last pixel.
+                for (int i = 0; i < packet.Length; i += bytesPerPixel)
                 {
                     this.currentStream.Read(pixel, 0, bytesPerPixel);
-                    pixel.AsSpan().CopyTo(buffer.Slice(bufferIdx));
-                    bufferIdx += bytesPerPixel;
+                    pixel.AsSpan().CopyTo(packet.Slice(i));
                 }
             }
         }
+
+        return height;
+    }
+
+    /// <summary>
+    /// Handles run length encoded data that ends before the last pixel.
+    /// </summary>
+    /// <param name="width">The width of the image.</param>
+    /// <param name="height">The height of the image.</param>
+    /// <param name="buffer">Buffer for uncompressed data.</param>
+    /// <param name="pixel">The last pixel that was read.</param>
+    /// <param name="uncompressedPixels">The number of uncompressed pixels.</param>
+    /// <returns>The number of uncompressed rows.</returns>
+    /// <exception cref="InvalidImageContentException">The missing pixels are not a whole number of the longest runs.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int FillMissingRlePixels(int width, int height, Span<byte> buffer, ReadOnlySpan<byte> pixel, int uncompressedPixels)
+    {
+        // Missing packets are read as runs of the longest length that repeat the last pixel.
+        const int MaxPacketLength = 128;
+        if (((width * height) - uncompressedPixels) % MaxPacketLength != 0)
+        {
+            TgaThrowHelper.ThrowInvalidImageContentException("The run length encoded data ends before the last pixel of the image.");
+        }
+
+        // The row that starts after the last packet has only the repeated pixel.
+        int rowCount = Math.Min(height, ((uncompressedPixels + width - 1) / width) + 1);
+        for (int i = uncompressedPixels; i < rowCount * width; i++)
+        {
+            pixel.CopyTo(buffer.Slice(i * pixel.Length));
+        }
+
+        return rowCount;
     }
 
     /// <summary>

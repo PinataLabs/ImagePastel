@@ -611,6 +611,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
         this.streamHeaders = new JxlGroupHeader[numStreams];
         this.tokens = new List<JxlToken>[numStreams];
         this.imageWidths = new int[numStreams];
+        JxlClampedGradient clampedGradient = this.tree == null ? null : new(this.tree);
         for (int streamId = 0; streamId < numStreams; streamId++)
         {
             this.cancellationToken.ThrowIfCancellationRequested();
@@ -618,7 +619,7 @@ internal sealed class JxlModularFrameEncoder : IDisposable
             this.tokens[streamId] = new List<JxlToken>();
 
             // The width of the widest channel, which LZ77 uses.
-            this.imageWidths[streamId] = JxlModularEncoder.ModularCompress(this.streamImages[streamId], this.streamOptions[streamId], streamId, this.tree, this.streamHeaders[streamId], this.tokens[streamId], this.cancellationToken);
+            this.imageWidths[streamId] = JxlModularEncoder.ModularCompress(this.streamImages[streamId], this.streamOptions[streamId], streamId, this.tree, clampedGradient, this.streamHeaders[streamId], this.tokens[streamId], this.cancellationToken);
         }
     }
 

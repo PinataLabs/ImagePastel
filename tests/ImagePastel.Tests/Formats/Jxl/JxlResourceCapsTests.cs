@@ -163,7 +163,7 @@ public class JxlResourceCapsTests
     [Fact]
     public async Task Modular_RepeatedSqueezesOfMetaChannels_StopAtTheChannelCap()
     {
-        // #161: every step of 272 transforms of 296 steps, which would make about 1.5 million channels.
+        // #161: every step of 31 transforms of 296 steps, which would make about 174,000 channels.
         // The cap's message shows that the squeezes stopped at 2^14 channels, which bounds the work; the
         // test does not time it, as a time limit can fail at random in a parallel run.
         byte[] codestream = MetaSqueezeCodestream(int.MaxValue);
@@ -196,18 +196,18 @@ public class JxlResourceCapsTests
     }
 
     // An 8 x 8 RGB Modular frame whose global stream ends after its transforms (#161). A palette of
-    // channel 0 makes a meta channel 65536 wide. Meta channels keep a shift of -1, so the shift > 30
+    // channel 0 makes a meta channel 4096 wide. Meta channels keep a shift of -1, so the shift > 30
     // check never stops squeezing them, and each step adds a residual channel for each channel it
     // squeezes. The steps double the meta channels up to 19 at a time (the most one step can name),
     // then squeeze the first 19 again and again, until they have added `added` channels or every step
-    // of 272 transforms of 296 steps is used.
+    // of 31 transforms of 296 steps is used: with the palette, the most a stream may have.
     private static byte[] MetaSqueezeCodestream(int added)
     {
         JxlGroupHeader header = new();
-        header.Transforms.Add(new JxlTransform { Id = JxlTransformId.Palette, BeginC = 0, NumC = 1, NbColors = 1 << 16 });
+        header.Transforms.Add(new JxlTransform { Id = JxlTransformId.Palette, BeginC = 0, NumC = 1, NbColors = 1 << 12 });
         long metaChannels = 1;
         long left = added;
-        for (int t = 0; t < 272 && left > 0; t++)
+        for (int t = 0; t < 31 && left > 0; t++)
         {
             JxlTransform squeeze = new() { Id = JxlTransformId.Squeeze };
             for (int s = 0; s < 296 && left > 0; s++)

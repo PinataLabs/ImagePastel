@@ -121,6 +121,17 @@ internal sealed class JxlHuffmanDecodingData
         return table[index].Value;
     }
 
+    /// <summary>Gets the next symbol if its code has no bits, which is so when the code has one symbol.</summary>
+    /// <param name="br">The reader, refilled by the caller.</param>
+    /// <param name="symbol">The symbol.</param>
+    /// <returns><see langword="true"/> if reading the symbol takes no bits.</returns>
+    public bool TryPeekFreeSymbol(JxlBitReader br, out int symbol)
+    {
+        JxlHuffmanCode code = this.Table[(int)br.PeekBits(HuffmanTableBits)];
+        symbol = code.Value;
+        return code.Bits == 0;
+    }
+
     /// <summary>
     /// Builds a lookup table from code lengths in symbol order. <paramref name="count"/> is the histogram
     /// of code lengths and is consumed.

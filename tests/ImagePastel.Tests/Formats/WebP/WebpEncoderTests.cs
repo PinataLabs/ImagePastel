@@ -184,6 +184,100 @@ public class WebpEncoderTests
     }
 
     [Theory]
+    [InlineData(64, 3, 200, 60)]
+    [InlineData(64, 64, 200, 0)]
+    [InlineData(65, 70, 8, 0)]
+    public void Encode_NearLossless_WithFewColorsAndBestQuality_StaysNearTheImage(int width, int height, int colors, int nearLosslessQuality)
+    {
+        var random = new Random(1);
+        Rgba32[] palette = new Rgba32[colors];
+        for (int i = 0; i < colors; i++)
+        {
+            palette[i] = new Rgba32((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), 255);
+        }
+
+        using var image = new Image<Rgba32>(width, height);
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                image[x, y] = palette[random.Next(colors)];
+            }
+        }
+
+        using var stream = new MemoryStream();
+        image.Save(stream, new WebpEncoder
+        {
+            FileFormat = WebpFileFormatType.Lossless,
+            Method = WebpEncodingMethod.BestQuality,
+            Quality = 100,
+            NearLossless = true,
+            NearLosslessQuality = nearLosslessQuality
+        });
+
+        stream.Position = 0;
+        using Image<Rgba32> actual = Image.Load<Rgba32>(stream);
+        int bound = 1 << LosslessUtils.NearLosslessBits(nearLosslessQuality) >> 1;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                Assert.InRange(actual[x, y].R, image[x, y].R - bound, image[x, y].R + bound);
+                Assert.InRange(actual[x, y].G, image[x, y].G - bound, image[x, y].G + bound);
+                Assert.InRange(actual[x, y].B, image[x, y].B - bound, image[x, y].B + bound);
+            }
+        }
+    }
+
+    [Fact]
+    public void Encode_Lossless_LastHuffmanGroupIsNotUsed_IsLossless()
+    {
+        // Merging the Huffman groups of this image leaves no tile for the last group.
+        const int size = 200;
+        var random = new Random(105849);
+        for (int i = 0; i < 15; i++)
+        {
+            random.Next();
+        }
+
+        uint[] pixels = new uint[size * size];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = (uint)((random.Next(256) << 16) | (random.Next(256) << 8) | random.Next(256) | (random.Next(256) << 24));
+        }
+
+        NearLosslessEnc.ApplyNearLossless(size, size, 20, pixels, pixels, size);
+        using var image = Image.LoadPixelData<Bgra32>(MemoryMarshal.Cast<uint, Bgra32>(pixels), size, size);
+        using var stream = new MemoryStream();
+        image.Save(stream, new WebpEncoder
+        {
+            FileFormat = WebpFileFormatType.Lossless,
+            Method = WebpEncodingMethod.Level5,
+            Quality = 100,
+            TransparentColorMode = WebpTransparentColorMode.Preserve
+        });
+
+        stream.Position = 0;
+        using Image<Bgra32> actual = Image.Load<Bgra32>(stream);
+        ImageComparer.Exact.VerifySimilarity(image, actual);
+    }
+
+    [Fact]
+    public void Vp8LEncoder_NearLossless_KeepsTheSourcePixels()
+    {
+        // The encoder tries several transforms at this quality, and each of them starts from these pixels.
+        using Image<Rgba32> image = CreateNoisyImage(64, 64);
+        using var encoder = new Vp8LEncoder(Configuration.Default.MemoryAllocator, Configuration.Default, 64, 64, 100, WebpEncodingMethod.BestQuality, WebpTransparentColorMode.Preserve, true, 0);
+
+        encoder.Encode(image, new MemoryStream());
+
+        using Image<Bgra32> expected = image.CloneAs<Bgra32>();
+        Bgra32[] pixels = new Bgra32[64 * 64];
+        expected.CopyPixelDataTo(pixels);
+        Assert.Equal(pixels, MemoryMarshal.Cast<uint, Bgra32>(encoder.Bgra.GetSpan().Slice(0, pixels.Length)).ToArray());
+    }
+
+    [Theory]
     [WithFile(Lossy.NoFilter06, PixelTypes.Rgba32, 0)]
     [WithFile(Lossy.NoFilter06, PixelTypes.Rgba32, 1)]
     [WithFile(Lossy.NoFilter06, PixelTypes.Rgba32, 2)]
@@ -760,6 +854,37 @@ public class WebpEncoderTests
         using var memStream = new MemoryStream();
 
         image.SaveAsWebp(memStream, encoder);
+    }
+
+    [Theory]
+    [InlineData(WebpEncodingMethod.Default)]
+    [InlineData(WebpEncodingMethod.BestQuality)]
+    public void Encode_NearLossless_DoesNotDependOnOldBufferContent(WebpEncodingMethod method)
+    {
+        byte[] expected = Encode(method, 0);
+        Assert.Equal(expected, Encode(method, 0x7F));
+        Assert.Equal(expected, Encode(method, 0xFF));
+
+        static byte[] Encode(WebpEncodingMethod method, byte dirtyValue)
+        {
+            Configuration configuration = Configuration.CreateDefaultInstance();
+            configuration.MemoryAllocator = new TestMemoryAllocator(dirtyValue);
+
+            // Several prediction tiles wide, with steps that near lossless coding can round.
+            using var image = new Image<Rgba32>(configuration, 200, 70);
+            var random = new Random(42);
+            for (int y = 0; y < image.Height; y++)
+            {
+                for (int x = 0; x < image.Width; x++)
+                {
+                    image[x, y] = new Rgba32((byte)(x + random.Next(9)), (byte)((y * 2) + random.Next(9)), (byte)(x + y), 255);
+                }
+            }
+
+            using var stream = new MemoryStream();
+            image.Save(stream, new WebpEncoder { FileFormat = WebpFileFormatType.Lossless, Method = method, NearLossless = true, NearLosslessQuality = 0 });
+            return stream.ToArray();
+        }
     }
 
     private static Image<Rgba32> CreateNoisyImage(int width, int height)

@@ -203,6 +203,38 @@ public partial class TiffDecoderMalformedInputTests
         Assert.Equal(new byte[] { 200, 200, 100, 0 }, FirstColumn(image));
     }
 
+    // Every second pair of strips is a strip that holds one row of two. Its rows are decoded once and copied, for the entry
+    // after it and, with many bytes after its data, for the later entries too.
+    [Theory]
+    [InlineData(TiffCompression.None, false, false)]
+    [InlineData(TiffCompression.PackBits, false, false)]
+    [InlineData(TiffCompression.PackBits, true, false)]
+    [InlineData(TiffCompression.Lzw, false, false)]
+    [InlineData(TiffCompression.Lzw, true, false)]
+    [InlineData(TiffCompression.Lzw, true, true)]
+    [InlineData(TiffCompression.Deflate, false, false)]
+    [InlineData(TiffCompression.Deflate, true, false)]
+    [InlineData(TiffCompression.Deflate, true, true)]
+    public void Decode_StripWithTooFewRowsInManyEntries_DecodesMissingRowsAsZero(TiffCompression compression, bool padded, bool predictor)
+    {
+        // 0x80 does nothing in PackBits, and the data of the others marks its end.
+        byte[] shortStrip = CompressRun(compression, 100, 8).Concat(Enumerable.Repeat((byte)0x80, padded ? 1000 : 0)).ToArray();
+        byte[] fullStrip = CompressRun(compression, 200, 16);
+        TiffPage page = TiffPage.Create(8, 16, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, 2, new[] { fullStrip, shortStrip });
+        page.Compression = compression;
+        page.StripOffsets = Enumerable.Range(0, 8).Select(i => page.StripOffsets[(i / 2) % 2]).ToArray();
+        page.StripByteCounts = Enumerable.Range(0, 8).Select(i => page.StripByteCounts[(i / 2) % 2]).ToArray();
+        if (predictor)
+        {
+            page.ExtraEntries.Add((ExifTagValue.Predictor, ExifDataType.Short, new uint[] { 2 }));
+        }
+
+        using Image<L8> image = Decode<L8>(BuildTiff(page));
+
+        byte[] expected = { 200, 200, 200, 200, 100, 0, 100, 0 };
+        Assert.Equal(expected.Concat(expected), FirstColumn(image));
+    }
+
     [Fact]
     public void Decode_UncompressedYCbCrStripWithTooFewRows_DoesNotRepeatTheStripBefore()
     {

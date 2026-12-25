@@ -17,12 +17,30 @@ using static PinataLabs.ImagePastel.Formats.Jxl.Fields.JxlU32Distr;
 namespace PinataLabs.ImagePastel.Formats.Jxl.Modular;
 
 /// <summary>
-/// Decodes Modular sub-streams. Only libjxl's general path is ported: its four fast paths
-/// (single leaf, fjxl gradient RLE, gradient-only and weighted-only lookup tables) decode the same
-/// samples faster and can come later.
+/// Decodes Modular sub-streams. Only libjxl's general path is ported, not its four fast paths (single leaf, fjxl
+/// gradient RLE, gradient-only and weighted-only lookup tables). The gradient-only one also gives other samples than the
+/// general path if W + N - NW does not fit in 32 bits, and files depend on it (<see cref="JxlClampedGradient"/>).
 /// </summary>
 internal static class JxlModularDecoder
 {
+    // A deliberate departure from libjxl, which takes as many as can be coded, 273. A transform takes a few
+    // bits, and its undo a pass over the channels it covers. Each Modular stream is counted on its own: the
+    // global stream of a frame, and each stream of a group. A squeeze is one transform, whatever the number of
+    // its steps: each step halves a side of its channels, which bounds them. IsUncountedChannelPalette leaves
+    // out the palettes that an encoder may make for each channel, so the number of channels does not matter.
+    private const int MaxTransforms = 32;
+
+    // Of these, the palettes that may predict samples (IsDeltaPalette), counted in the same way. The undo of one
+    // takes about ten times as long as that of another transform, and libjxl's encoder makes at most one.
+    private const int MaxDeltaPalettes = 4;
+
+    // A deliberate departure from libjxl. All palettes of a stream may have as many samples (their colours and delta
+    // entries, for each of their channels) as its channels have before the transforms, and this many more. The
+    // symbols of a palette may take no bits, and a colour that no sample uses is of little use to an encoder.
+    // cjxl still writes one such colour at effort 1, and up to 171 samples too many in the lossy palettes of tiny
+    // images. Another encoder may write the same 1,024 colours for four channels in every stream, however small.
+    private const int MaxExtraPaletteSamples = 4096;
+
     /// <summary>
     /// Decodes a Modular sub-stream into <paramref name="image"/>, whose channels are sized beforehand.
     /// Throws <see cref="InvalidImageContentException"/> for invalid or truncated data.
@@ -35,7 +53,6 @@ internal static class JxlModularDecoder
     /// <param name="undoTransforms">Whether to undo the transforms after decoding.</param>
     /// <param name="tree">The global tree, or <see langword="null"/>.</param>
     /// <param name="code">The global histograms, or <see langword="null"/>.</param>
-    /// <param name="ctxMap">The global context map, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">
     /// The cancellation token, checked per transform, per squeeze step and per channel. libjxl has no
     /// cancellation (#293).
@@ -47,9 +64,8 @@ internal static class JxlModularDecoder
         int groupId,
         JxlModularOptions options,
         bool undoTransforms,
-        List<JxlPropertyDecisionNode> tree,
+        JxlContextTree tree,
         JxlAnsCode code,
-        byte[] ctxMap,
         CancellationToken cancellationToken)
     {
         List<(int W, int H)> reqSizes = new(image.Channel.Count);
@@ -59,7 +75,7 @@ internal static class JxlModularDecoder
         }
 
         header ??= new JxlGroupHeader();
-        ModularDecode(br, image, header, groupId, options, tree, code, ctxMap, cancellationToken);
+        ModularDecode(br, image, header, groupId, options, tree, code, cancellationToken);
         if (undoTransforms)
         {
             image.UndoTransforms(header.WpHeader, cancellationToken);
@@ -91,7 +107,7 @@ internal static class JxlModularDecoder
     /// descends two levels. The encoder uses it too, as libjxl's does.
     /// </summary>
     /// <param name="globalTree">The tree.</param>
-    /// <param name="staticProps">The channel and the group id.</param>
+    /// <param name="staticProps">The channel and the group id, or empty to leave the splits on them in the tree.</param>
     /// <param name="numProps">The number of properties the tree uses, rounded up to whole reference channels.</param>
     /// <param name="useWp">Whether the tree uses the weighted predictor or its property.</param>
     /// <returns>The flattened tree. Each leaf's <see cref="JxlFlatDecisionNode.ChildId"/> is its leaf id, not yet clustered.</returns>
@@ -233,15 +249,42 @@ internal static class JxlModularDecoder
         }
     }
 
+    // Whether the undo of a transform is a palette's that predicts samples (JxlPalette.InvPalette). With a
+    // predictor, it does so without delta entries too, as an index below zero selects a built-in one.
+    private static bool IsDeltaPalette(JxlTransform transform)
+        => transform.Id == JxlTransformId.Palette && (transform.NbDeltas != 0 || transform.Predictor != JxlPredictor.Zero);
+
+    // Whether a transform is left out of MaxTransforms: a palette of one channel, as libjxl's encoder makes for
+    // each channel whose values are few. Its undo is one look-up for each sample. All the palettes left out may
+    // cover as many samples as the stream has, which is one palette for each channel, and each may have a colour
+    // for each sample. The rest count, and so do those of a channel without samples, which would otherwise take
+    // nothing from the allowance.
+    private static bool IsUncountedChannelPalette(JxlModularImage image, JxlTransform transform, ref long samplesLeft)
+    {
+        if (transform.Id != JxlTransformId.Palette || transform.NumC != 1 || IsDeltaPalette(transform) || transform.BeginC >= image.Channel.Count)
+        {
+            return false;
+        }
+
+        JxlModularChannel channel = image.Channel[(int)transform.BeginC];
+        long samples = (long)channel.W * channel.H;
+        if (samples == 0 || samples > samplesLeft || transform.NbColors > samples)
+        {
+            return false;
+        }
+
+        samplesLeft -= samples;
+        return true;
+    }
+
     private static void ModularDecode(
         JxlBitReader br,
         JxlModularImage image,
         JxlGroupHeader header,
         int groupId,
         JxlModularOptions options,
-        List<JxlPropertyDecisionNode> globalTree,
+        JxlContextTree globalTree,
         JxlAnsCode globalCode,
-        byte[] globalCtxMap,
         CancellationToken cancellationToken)
     {
         if (image.Channel.Count == 0)
@@ -254,8 +297,37 @@ internal static class JxlModularDecoder
         br.EnsureAllReadsWithinBounds("ModularDecode");
 
         image.Transform = new List<JxlTransform>(header.Transforms);
+        long channelPaletteSamplesLeft = 0;
+        foreach (JxlModularChannel channel in image.Channel)
+        {
+            channelPaletteSamplesLeft += (long)channel.W * channel.H;
+        }
+
+        long paletteSamplesLeft = channelPaletteSamplesLeft + MaxExtraPaletteSamples;
+        int countedTransforms = 0;
+        int deltaPalettes = 0;
         foreach (JxlTransform transform in image.Transform)
         {
+            if (IsDeltaPalette(transform) && ++deltaPalettes > MaxDeltaPalettes)
+            {
+                JxlThrowHelper.ThrowInvalidImageContentException($"A Modular stream has more than {MaxDeltaPalettes} delta palettes");
+            }
+
+            if (!IsUncountedChannelPalette(image, transform, ref channelPaletteSamplesLeft) && ++countedTransforms > MaxTransforms)
+            {
+                JxlThrowHelper.ThrowInvalidImageContentException($"A Modular stream has more than {MaxTransforms} transforms");
+            }
+
+            if (transform.Id == JxlTransformId.Palette)
+            {
+                // At most 2^31, so that the difference cannot overflow.
+                paletteSamplesLeft -= ((long)transform.NbColors + transform.NbDeltas) * transform.NumC;
+                if (paletteSamplesLeft < 0)
+                {
+                    JxlThrowHelper.ThrowInvalidImageContentException($"The palettes of a Modular stream have more than {MaxExtraPaletteSamples} samples over those of its channels");
+                }
+            }
+
             transform.MetaApply(image, cancellationToken);
         }
 
@@ -297,9 +369,8 @@ internal static class JxlModularDecoder
         }
 
         // Read tree.
-        List<JxlPropertyDecisionNode> tree;
+        JxlContextTree tree;
         JxlAnsCode code;
-        byte[] contextMap;
         if (!header.UseGlobalTree)
         {
             long maxTreeSize = 1024;
@@ -316,24 +387,24 @@ internal static class JxlModularDecoder
             }
 
             maxTreeSize = Math.Min(1 << 20, maxTreeSize);
-            tree = JxlMaTree.DecodeTree(br, maxTreeSize);
+            List<JxlPropertyDecisionNode> nodes = JxlMaTree.DecodeTree(br, maxTreeSize);
             code = new JxlAnsCode();
-            contextMap = JxlEntropyDecoder.DecodeHistograms(br, (tree.Count + 1) / 2, code);
+            tree = new JxlContextTree(nodes, JxlEntropyDecoder.DecodeHistograms(br, (nodes.Count + 1) / 2, code));
         }
         else
         {
-            if (globalTree == null || globalCode == null || globalCtxMap == null || globalTree.Count == 0)
+            if (globalTree == null || globalCode == null || globalTree.Nodes.Count == 0)
             {
                 JxlThrowHelper.ThrowInvalidImageContentException("No global tree available but one was requested");
             }
 
             tree = globalTree;
             code = globalCode;
-            contextMap = globalCtxMap;
         }
 
         // Read channels.
         JxlAnsSymbolReader reader = new(code, br, distanceMultiplier);
+        JxlEarlierChannels channels = new(image);
         for (int nextChannel = 0; nextChannel < nbChannels; nextChannel++)
         {
             JxlModularChannel channel = image.Channel[nextChannel];
@@ -348,7 +419,7 @@ internal static class JxlModularDecoder
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            DecodeModularChannelMaAns(br, reader, contextMap, tree, header.WpHeader, nextChannel, groupId, image);
+            DecodeModularChannelMaAns(br, reader, tree, header.WpHeader, nextChannel, groupId, channels);
 
             // Truncated group.
             br.EnsureAllReadsWithinBounds("ModularDecode");
@@ -362,7 +433,7 @@ internal static class JxlModularDecoder
 
     private static int SkipStaticSplits(List<JxlPropertyDecisionNode> tree, ReadOnlySpan<int> staticProps, int cur)
     {
-        while (tree[cur].Property < JxlModularPredict.NumStaticProperties && tree[cur].Property != -1)
+        while (!staticProps.IsEmpty && tree[cur].Property < JxlModularPredict.NumStaticProperties && tree[cur].Property != -1)
         {
             cur = (int)(staticProps[tree[cur].Property] > tree[cur].SplitVal ? tree[cur].LChild : tree[cur].RChild);
         }
@@ -371,66 +442,70 @@ internal static class JxlModularDecoder
     }
 
     // libjxl's "slow track" (no weighted predictor) and "slowest track" (with it): the general path.
-    private static void DecodeModularChannelMaAns(
+    // Returns the number of rows whose samples were decoded; the others were copied from the row above.
+    internal static int DecodeModularChannelMaAns(
         JxlBitReader br,
         JxlAnsSymbolReader reader,
-        byte[] contextMap,
-        List<JxlPropertyDecisionNode> globalTree,
+        JxlContextTree contextTree,
         JxlWeightedHeader wpHeader,
         int chan,
         int groupId,
-        JxlModularImage image)
+        JxlEarlierChannels channels)
     {
-        JxlModularChannel channel = image.Channel[chan];
+        JxlModularChannel channel = channels.Image.Channel[chan];
         if (channel.W == 0 || channel.H == 0)
         {
-            return;
+            return 0;
         }
 
-        Span<int> staticProps = stackalloc int[] { chan, groupId };
-        JxlFlatDecisionNode[] tree = FilterTree(globalTree, staticProps, out int numProps, out bool treeHasWpPropOrPred);
-
-        // From here on, tree lookup returns a *clustered* context ID. This avoids an extra memory
-        // lookup after tree traversal.
-        for (int i = 0; i < tree.Length; i++)
-        {
-            if (tree[i].Property0 == -1)
-            {
-                tree[i].ChildId = contextMap[tree[i].ChildId];
-            }
-        }
-
-        int[] properties = new int[numProps];
-        int numExtraProps = numProps - JxlModularPredict.NumNonrefProperties;
-        int[] references = numExtraProps == 0 ? Array.Empty<int>() : new int[numExtraProps * channel.W];
-        JxlWeightedState wpState = treeHasWpPropOrPred ? new JxlWeightedState(wpHeader, channel.W) : null;
         int w = channel.W;
+        JxlChannelTree tree = contextTree.ForChannel(chan, groupId, (long)w * channel.H);
+        bool histogramsAreFree = tree.HistogramsAreFree(reader, br);
+        JxlReferenceProperties references = tree.References;
+        bool hasReferences = references.Count > 0;
+        if (hasReferences)
+        {
+            references.StartChannel(channels, chan);
+        }
+
+        int[] properties = new int[JxlModularPredict.NumNonrefProperties + references.Count];
+        JxlWeightedState wpState = tree.UsesWeightedPredictor ? new JxlWeightedState(wpHeader, w) : null;
+        JxlRepeatedRows repeatedRows = histogramsAreFree || reader.HasLz77 ? new JxlRepeatedRows(tree.YSplits, wpState, w) : null;
+        JxlModularRowDecoder rowDecoder = new(tree, wpState, reader, br, references, histogramsAreFree, contextTree.ClampsGradient(chan, groupId));
+        int decodedRows = 0;
+        bool startsBlock = false;
         for (int y = 0; y < channel.H; y++)
         {
             Span<int> p = channel.Row(y);
             ReadOnlySpan<int> top = y > 0 ? channel.Row(y - 1) : Span<int>.Empty;
             ReadOnlySpan<int> topTop = y > 1 ? channel.Row(y - 2) : Span<int>.Empty;
             JxlModularPredict.InitPropsRow(properties, chan, groupId, y);
-            if (numExtraProps > 0)
+            startsBlock |= hasReferences && references.StartRow(y);
+
+            if (repeatedRows != null)
             {
-                JxlModularPredict.PrecomputeReferences(channel, y, image, chan, references, numExtraProps);
+                if (repeatedRows.HasInputsOfRowAbove(y, references) && reader.TryRepeat(w, histogramsAreFree))
+                {
+                    top.CopyTo(p);
+                    repeatedRows.RowDone(y, p, top, copied: true);
+                    continue;
+                }
+
+                repeatedRows.BeforeDecodedRow(y);
             }
 
-            for (int x = 0; x < w; x++)
+            // A block whose rows are all copied needs no properties.
+            if (startsBlock)
             {
-                JxlPredictionResult res = JxlModularPredict.PredictTree(properties, w, p, top, topTop, x, y, tree, references, numExtraProps, wpState);
-                uint v = reader.ReadHybridUintClustered(res.Context, br);
-                p[x] = MakePixel(v, res.Multiplier, res.Guess);
-                wpState?.UpdateErrors(p[x], x, y, w);
+                rowDecoder.StartBlock();
+                startsBlock = false;
             }
+
+            decodedRows++;
+            rowDecoder.DecodeRow(y, p, top, topTop, properties);
+            repeatedRows?.RowDone(y, p, top, copied: false);
         }
-    }
 
-    private static int MakePixel(uint v, int multiplier, long offset)
-    {
-        long val = JxlBits.UnpackSigned(v);
-
-        // if it overflows, it overflows, and we have a problem anyway
-        return unchecked((int)((val * multiplier) + offset));
+        return decodedRows;
     }
 }

@@ -43,7 +43,7 @@ internal readonly struct DefaultShuffle4Slice3 : IShuffle4Slice3
         int p1 = this.p1;
         int p0 = this.p0;
 
-        for (int i = 0, j = 0; i < dest.Length; i += 3, j += 4)
+        for (int i = 0, j = 0; j < source.Length; i += 3, j += 4)
         {
             Unsafe.Add(ref dBase, i) = Unsafe.Add(ref sBase, p0 + j);
             Unsafe.Add(ref dBase, i + 1) = Unsafe.Add(ref sBase, p1 + j);

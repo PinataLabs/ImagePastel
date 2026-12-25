@@ -64,6 +64,10 @@ internal static unsafe class PredictorEncoder
             histo[i] = new int[256];
         }
 
+        // Room for the rows of one tile, each with a column on both sides.
+        int tileSize = 1 << bits;
+        Span<byte> tileMaxDiffs = stackalloc byte[tileSize * (tileSize + 2)];
+
         if (lowEffort)
         {
             for (int i = 0; i < tilesPerRow * tilesPerCol; i++)
@@ -88,6 +92,7 @@ internal static unsafe class PredictorEncoder
                         bgra,
                         histoArgb,
                         bestHisto,
+                        tileMaxDiffs,
                         maxQuantization,
                         transparentColorMode,
                         usedSubtractGreen,
@@ -200,6 +205,7 @@ internal static unsafe class PredictorEncoder
         Span<uint> argb,
         int[][] histoArgb,
         int[][] bestHisto,
+        Span<byte> tileMaxDiffs,
         int maxQuantization,
         WebpTransparentColorMode transparentColorMode,
         bool usedSubtractGreen,
@@ -219,7 +225,7 @@ internal static unsafe class PredictorEncoder
 
         // Position and size of the strip covering the tile and adjacent columns if they exist.
         int contextStartX = startX - haveLeft;
-        int contextWidth = maxX + haveLeft + (maxX < width ? 1 : 0) - startX;
+        int contextWidth = maxX + haveLeft + (startX + maxX < width ? 1 : 0);
         int tilesPerRow = LosslessUtils.SubSampleSize(width, bits);
 
         // Prediction modes of the left and above neighbor tiles.
@@ -235,6 +241,9 @@ internal static unsafe class PredictorEncoder
         float bestDiff = MaxDiffCost;
         int bestMode = 0;
         uint[] residuals = new uint[1 << WebpConstants.MaxTransformBits];
+
+        // The differences depend on the source pixels only, so the first mode computes them for all modes.
+        bool useMaxDiffs = nearLossless && maxQuantization > 1;
         for (int i = 0; i < 4; i++)
         {
             histoArgb[i].AsSpan().Clear();
@@ -270,12 +279,15 @@ internal static unsafe class PredictorEncoder
                 Span<uint> dst = currentRow.Slice(contextStartX);
                 src.CopyTo(dst);
 
-                if (nearLossless)
+                if (useMaxDiffs && y >= 1 && y + 1 < height)
                 {
-                    if (maxQuantization > 1 && y >= 1 && y + 1 < height)
+                    Span<byte> rowMaxDiffs = tileMaxDiffs.Slice(relativeY * contextWidth, contextWidth);
+                    if (mode == 0)
                     {
-                        MaxDiffsForRow(contextWidth, width, argb, offset, maxDiffs.Slice(contextStartX), usedSubtractGreen);
+                        MaxDiffsForRow(contextWidth, width, argb, offset, rowMaxDiffs, usedSubtractGreen);
                     }
+
+                    rowMaxDiffs.CopyTo(maxDiffs.Slice(contextStartX));
                 }
 
                 GetResidual(width, height, upperRow, currentRow, maxDiffs, mode, startX, startX + maxX, y, maxQuantization, transparentColorMode, usedSubtractGreen, nearLossless, residuals, scratch);

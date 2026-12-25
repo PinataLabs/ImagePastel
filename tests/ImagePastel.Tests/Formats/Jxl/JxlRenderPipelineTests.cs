@@ -64,6 +64,29 @@ public class JxlRenderPipelineTests
         Assert.Equal(new[] { Sample + 1, Sample + 1, Sample + 1, Sample }, FirstSamples(saved.Planes));
     }
 
+    // Without patches, nothing in this frame looks at the token.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Finish_CancelledToken_StopsThePatches(bool withPatches)
+    {
+        JxlFrameHeader frameHeader = FrameHeader(JxlTestFrame.Last(JxlTestLayers.ColourA));
+        using JxlReferenceFrames references = new();
+        using JxlPatchesStage patches = new(Configuration.Default.MemoryAllocator, new JxlPatchDictionary(references), frameHeader.NonserializedMetadata.M, Width);
+        using RecordingSink sink = new();
+
+        if (withPatches)
+        {
+            Assert.Throws<OperationCanceledException>(() => Finish(frameHeader, frameHeader.ToFrameDimensions(), null, sink, patches, cancelled: true));
+            Assert.Null(sink.Samples);
+        }
+        else
+        {
+            Finish(frameHeader, frameHeader.ToFrameDimensions(), null, sink, null, cancelled: true)?.Dispose();
+            Assert.NotNull(sink.Samples);
+        }
+    }
+
     [Fact]
     public void New_VarDctFrame_PadsOnlyTheColorPlanesToWholeBlocks()
     {
@@ -117,7 +140,7 @@ public class JxlRenderPipelineTests
         => JxlTestLayers.ReadFirstFrameHeader(new JxlTestLayers(Width, Height).Add(frame).ToArray());
 
     // Fills the frame with Sample and any padding past it with Padding, then finishes the frame.
-    private static JxlReferenceFrame Finish(JxlFrameHeader frameHeader, JxlFrameDimensions frameDim, IJxlColorStage colorStage, IJxlRenderSink sink)
+    private static JxlReferenceFrame Finish(JxlFrameHeader frameHeader, JxlFrameDimensions frameDim, IJxlColorStage colorStage, IJxlRenderSink sink, JxlPatchesStage patches = null, bool cancelled = false)
     {
         using JxlRenderPipeline pipeline = new(Configuration.Default.MemoryAllocator, frameDim, NumColorPlanes, new JxlChannelShift[NumColorPlanes + NumExtraChannels]);
         for (int c = 0; c < pipeline.NumChannels; c++)
@@ -131,7 +154,7 @@ public class JxlRenderPipelineTests
         }
 
         IJxlColorStage[] colorStages = colorStage != null ? new[] { colorStage } : Array.Empty<IJxlColorStage>();
-        return pipeline.Finish(frameHeader, Array.Empty<IJxlNeighbourStage>(), null, null, Array.Empty<IJxlNeighbourStage>(), null, colorStages, null, sink, CancellationToken.None);
+        return pipeline.Finish(frameHeader, Array.Empty<IJxlNeighbourStage>(), patches, null, Array.Empty<IJxlNeighbourStage>(), null, colorStages, null, sink, new CancellationToken(cancelled));
     }
 
     // The planes may keep their padding, so only the frame's samples are checked.

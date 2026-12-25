@@ -39,6 +39,8 @@ public partial class ImageFrame
     internal static ImageFrame<TPixel> LoadPixelData<TPixel>(Configuration configuration, ReadOnlySpan<TPixel> data, int width, int height)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        Guard.IsTrue((long)width * height <= int.MaxValue, nameof(data), "The image has more pixels than the data can hold");
+
         int count = width * height;
         Guard.MustBeGreaterThanOrEqualTo(data.Length, count, nameof(data));
 

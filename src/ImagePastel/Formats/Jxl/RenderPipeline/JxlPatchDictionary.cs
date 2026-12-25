@@ -45,6 +45,18 @@ internal sealed class JxlPatchDictionary
     // Decode checks the cancellation token once every 4096 positions of a reference patch.
     private const long CancellationCheckMask = 4095;
 
+    // A deliberate departure from libjxl, which has no limit on the area. All the placements of a frame may
+    // cover this many times its area, and the allowance more: a few milliseconds of work, with which a frame
+    // of any size may have the 4096 patches that libjxl allows the smallest frame, if they are small. The
+    // patches blend every channel of the frame, so the extra channels need no count of their own: the limit
+    // is this many passes over the samples of the frame, whatever their number. The fixed cost of a
+    // placement, and of each of its rows, counts as pixels too, so that many small or narrow patches cannot
+    // take more time than the limit intends.
+    private const long MaxPatchAreaFactor = 16;
+    private const long PatchAreaAllowance = 1 << 21;
+    private const long PlacementPixels = 256;
+    private const long MinPixelsPerRow = 32;
+
     private static readonly IComparer<PatchInterval> ByY0 = Comparer<PatchInterval>.Create(static (i0, i1) => i0.Y0.CompareTo(i1.Y0));
     private static readonly IComparer<PatchInterval> ByY1 = Comparer<PatchInterval>.Create(static (i0, i1) => i0.Y1.CompareTo(i1.Y1));
 
@@ -100,10 +112,8 @@ internal sealed class JxlPatchDictionary
         long numRefPatch = ReadNum(NumRefPatchContext);
 
         // Limit max memory usage of patches to about 66 bytes per pixel (assuming 8 bytes per size_t).
-        // These are libjxl's limits, kept as they are so that every file libjxl accepts decodes. They
-        // bound the memory, not the time: a dictionary of a few bytes can place about one patch per pixel,
-        // each as large as the frame, so the patches pass may blend patches x pixels samples. The work is
-        // proportional to that and stops when the decode is cancelled; a time budget is D14's.
+        // These are libjxl's limits. They bound the memory, not the time: a dictionary of a few bytes can
+        // place about one patch per pixel, each as large as the frame. The area limit bounds the time.
         long numPixels = xsize * ysize;
         long maxRefPatches = 1024 + (numPixels / 4);
         long maxPatches = maxRefPatches * 4;
@@ -113,6 +123,7 @@ internal sealed class JxlPatchDictionary
             JxlThrowHelper.ThrowInvalidImageContentException("Too many patches in dictionary");
         }
 
+        long areaLeft = (numPixels * MaxPatchAreaFactor) + PatchAreaAllowance;
         long totalPatches = 0;
         long nextSize = 1;
 
@@ -158,6 +169,15 @@ internal sealed class JxlPatchDictionary
             {
                 JxlThrowHelper.ThrowInvalidImageContentException("Too many patches in dictionary");
             }
+
+            // By division, as the product may pass 64 bits.
+            long placementArea = PlacementPixels + (refPos.YSize * Math.Max(refPos.XSize, MinPixelsPerRow));
+            if (placementArea > areaLeft / idCount)
+            {
+                JxlThrowHelper.ThrowInvalidImageContentException($"The patches of a frame cover more than {MaxPatchAreaFactor} times its area");
+            }
+
+            areaLeft -= placementArea * idCount;
 
             if (nextSize < totalPatches)
             {
@@ -308,7 +328,10 @@ internal sealed class JxlPatchDictionary
 
             // Ensure that the relative order of patches that affect the same pixels is preserved. This
             // is important for patches that have a blend mode different from kAdd.
-            result.Sort();
+            if (!IsSorted(result))
+            {
+                result.Sort();
+            }
         }
     }
 
@@ -390,6 +413,19 @@ internal sealed class JxlPatchDictionary
 
     private static bool UsesClamp(JxlPatchBlendMode mode) => UsesAlpha(mode) || mode == JxlPatchBlendMode.Mul;
 
+    private static bool IsSorted(List<int> list)
+    {
+        for (int i = 1; i < list.Count; i++)
+        {
+            if (list[i - 1] > list[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // std::vector::reserve. List.EnsureCapacity is not in netstandard2.1.
     private static void Reserve<T>(List<T> list, int capacity)
     {
@@ -420,8 +456,23 @@ internal sealed class JxlPatchDictionary
             intervals[i].Y1 = pos.Y + this.refPositions[pos.RefPosIdx].YSize;
         }
 
-        void SortByY0(int start, int end) => Array.Sort(intervals, start, end - start, ByY0);
-        void SortByY1(int start, int end) => Array.Sort(intervals, start, end - start, ByY1);
+        // Many patches are often in order already: those of one reference patch that go down the frame, or
+        // that are all at one place. Then the sort, the largest cost of a small patch, is not needed. The
+        // order of equal keys does not matter, as GetPatchesForRow puts the patches of a row in stream order.
+        void Sort(int start, int end, IComparer<PatchInterval> comparer)
+        {
+            for (int i = start + 1; i < end; i++)
+            {
+                if (comparer.Compare(intervals[i - 1], intervals[i]) > 0)
+                {
+                    Array.Sort(intervals, start, end - start, comparer);
+                    return;
+                }
+            }
+        }
+
+        void SortByY0(int start, int end) => Sort(start, end, ByY0);
+        void SortByY1(int start, int end) => Sort(start, end, ByY1);
 
         // Count the number of patches for each row. libjxl adds one to every row of every patch, which
         // takes the sum of the patch heights; here each patch adds one at its first row and takes one off

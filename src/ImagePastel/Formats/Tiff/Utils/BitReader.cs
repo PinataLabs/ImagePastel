@@ -34,12 +34,16 @@ internal ref struct BitReader
     {
         int value = 0;
 
-        for (uint i = 0; i < bits; i++)
+        int remaining = (int)bits;
+        while (remaining > 0)
         {
-            int bit = (this.array[this.offset] >> (7 - this.bitOffset)) & 0x01;
-            value = (value << 1) | bit;
+            int available = 8 - this.bitOffset;
+            int count = Math.Min(available, remaining);
+            int read = (this.array[this.offset] >> (available - count)) & ((1 << count) - 1);
+            value = (value << count) | read;
 
-            this.bitOffset++;
+            remaining -= count;
+            this.bitOffset += count;
 
             if (this.bitOffset == 8)
             {

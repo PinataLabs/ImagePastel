@@ -18,13 +18,11 @@ internal class Vp8LDecoder : IDisposable
     /// </summary>
     /// <param name="width">The width of the image.</param>
     /// <param name="height">The height of the image.</param>
-    /// <param name="memoryAllocator">Used for allocating memory for the pixel data output.</param>
-    public Vp8LDecoder(int width, int height, MemoryAllocator memoryAllocator)
+    public Vp8LDecoder(int width, int height)
     {
         this.Width = width;
         this.Height = height;
         this.Metadata = new Vp8LMetadata();
-        this.Pixels = memoryAllocator.Allocate<uint>(width * height, AllocationOptions.Clean);
     }
 
     /// <summary>
@@ -50,12 +48,20 @@ internal class Vp8LDecoder : IDisposable
     /// <summary>
     /// Gets the pixel data.
     /// </summary>
-    public IMemoryOwner<uint> Pixels { get; }
+    public IMemoryOwner<uint> Pixels { get; private set; }
+
+    /// <summary>
+    /// Allocates the pixel data. This is done after the headers and Huffman codes are read, so that they can be rejected first.
+    /// </summary>
+    /// <param name="memoryAllocator">The memory allocator.</param>
+    /// <param name="length">The number of pixels.</param>
+    public void AllocatePixels(MemoryAllocator memoryAllocator, int length)
+        => this.Pixels = memoryAllocator.Allocate<uint>(length, AllocationOptions.Clean);
 
     /// <inheritdoc/>
     public void Dispose()
     {
-        this.Pixels.Dispose();
+        this.Pixels?.Dispose();
         this.Metadata?.HuffmanImage?.Dispose();
 
         if (this.Transforms != null)

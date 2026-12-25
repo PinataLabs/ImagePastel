@@ -70,11 +70,6 @@ internal sealed class LzwDecoder : IDisposable
     private int first;
 
     /// <summary>
-    /// Whether the end of the frame data has been reached. No further indices are decoded once it is.
-    /// </summary>
-    private bool endOfData;
-
-    /// <summary>
     /// Whether the data sub-blocks have been read up to and including the block terminator.
     /// </summary>
     private bool blocksConsumed;
@@ -117,6 +112,12 @@ internal sealed class LzwDecoder : IDisposable
     }
 
     /// <summary>
+    /// Gets a value indicating whether the end of the frame data has been reached.
+    /// No further indices are decoded once it is, so every row that follows is zero.
+    /// </summary>
+    public bool EndOfData { get; private set; }
+
+    /// <summary>
     /// Gets a value indicating whether the minimum code size is valid.
     /// </summary>
     /// <param name="minCodeSize">The minimum code size.</param>
@@ -142,12 +143,13 @@ internal sealed class LzwDecoder : IDisposable
     /// <summary>
     /// Decodes and decompresses all pixel indices for a single row from the stream, assigning the pixel values to the buffer.
     /// </summary>
-    /// <param name="indices">The pixel indices array to decode to.</param>
-    public void DecodePixelRow(Span<byte> indices)
+    /// <param name="indices">The buffer for the first pixel indices of the row. The rest of the row is discarded.</param>
+    /// <param name="length">The number of indices in the row.</param>
+    public void DecodePixelRow(Span<byte> indices, int length)
     {
         // Indices past the end of the frame data stay zero.
         indices.Clear();
-        this.DecodeIndices(indices, indices.Length);
+        this.DecodeIndices(indices, length);
     }
 
     /// <summary>
@@ -178,17 +180,15 @@ internal sealed class LzwDecoder : IDisposable
     /// <summary>
     /// Decodes and decompresses the next pixel indices from the stream.
     /// </summary>
-    /// <param name="indices">The buffer to decode to, or an empty span to discard the decoded indices.</param>
+    /// <param name="indices">The buffer to decode to. Indices that do not fit are discarded.</param>
     /// <param name="length">The number of indices to decode.</param>
     private void DecodeIndices(Span<byte> indices, int length)
     {
         // Once the frame data has ended, reading on would consume the blocks that follow the frame.
-        if (this.endOfData)
+        if (this.EndOfData)
         {
             return;
         }
-
-        bool discard = indices.IsEmpty;
 
         // Get span values from the owners.
         Span<int> prefix = this.prefixOwner.GetSpan();
@@ -322,7 +322,7 @@ internal sealed class LzwDecoder : IDisposable
 
             // Pop a pixel off the pixel stack.
             top--;
-            if (!discard)
+            if (i < indices.Length)
             {
                 indices[i] = (byte)pixelStack[top];
             }
@@ -342,7 +342,7 @@ internal sealed class LzwDecoder : IDisposable
         this.count = count;
         this.bufferIndex = bufferIndex;
         this.code = code;
-        this.endOfData = endOfData;
+        this.EndOfData = endOfData;
     }
 
     /// <summary>

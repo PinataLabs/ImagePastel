@@ -27,6 +27,12 @@ public abstract class MemoryAllocator
 
     internal long MemoryGroupAllocationLimitBytes { get; private set; } = Environment.Is64BitProcess ? 4L * OneGigabyte : OneGigabyte;
 
+    /// <summary>
+    /// Gets a value indicating whether <see cref="MemoryAllocatorOptions.AllocationLimitMegabytes"/> set
+    /// <see cref="MemoryGroupAllocationLimitBytes"/>, so that it is not the platform default.
+    /// </summary>
+    internal bool HasConfiguredAllocationLimit { get; private set; }
+
     internal int SingleBufferAllocationLimitBytes { get; private set; } = OneGigabyte;
 
     /// <summary>
@@ -51,6 +57,7 @@ public abstract class MemoryAllocator
         UniformUnmanagedMemoryPoolMemoryAllocator allocator = new(options.MaximumPoolSizeMegabytes);
         if (options.AllocationLimitMegabytes.HasValue)
         {
+            allocator.HasConfiguredAllocationLimit = true;
             allocator.MemoryGroupAllocationLimitBytes = options.AllocationLimitMegabytes.Value * 1024L * 1024L;
             allocator.SingleBufferAllocationLimitBytes = (int)Math.Min(allocator.SingleBufferAllocationLimitBytes, allocator.MemoryGroupAllocationLimitBytes);
         }
@@ -98,14 +105,13 @@ public abstract class MemoryAllocator
             throw new InvalidMemoryOperationException($"Attempted to allocate a buffer of negative length={totalLength}.");
         }
 
-        ulong totalLengthInBytes = (ulong)totalLength * (ulong)Unsafe.SizeOf<T>();
-        if (totalLengthInBytes > (ulong)this.MemoryGroupAllocationLimitBytes)
+        // Compare in elements. An image of 2^30 x 2^30 pixels of 16 bytes has 2^64 bytes, which is 0 in 64 bits.
+        if (totalLength > this.MemoryGroupAllocationLimitBytes / Unsafe.SizeOf<T>())
         {
-            throw new InvalidMemoryOperationException($"Attempted to allocate a buffer of length={totalLengthInBytes} that exceeded the limit {this.MemoryGroupAllocationLimitBytes}.");
+            throw new InvalidMemoryOperationException($"Attempted to allocate a buffer of length={(decimal)totalLength * Unsafe.SizeOf<T>()} that exceeded the limit {this.MemoryGroupAllocationLimitBytes}.");
         }
 
-        // Cast to long is safe because we already checked that the total length is within the limit.
-        return this.AllocateGroupCore<T>(totalLength, (long)totalLengthInBytes, bufferAlignment, options);
+        return this.AllocateGroupCore<T>(totalLength, totalLength * Unsafe.SizeOf<T>(), bufferAlignment, options);
     }
 
     internal virtual MemoryGroup<T> AllocateGroupCore<T>(long totalLengthInElements, long totalLengthInBytes, int bufferAlignment, AllocationOptions options)

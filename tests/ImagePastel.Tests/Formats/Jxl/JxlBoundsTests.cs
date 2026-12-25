@@ -540,14 +540,33 @@ public class JxlBoundsTests
 
     // A flood within libjxl's limits: 4 * (1024 + 256 * 256 / 4) = 69632 copies of a 256 x 256 patch at
     // (0, 0), each alpha-blended over the whole frame, about 2^32 pixel blends from a 35 KB dictionary
-    // (a copy costs only the raw bits of its blend modes). The limits stay libjxl's; the decode stops
-    // before the next row after it is cancelled instead. Uncancelled, it takes over 30 s. The first blend
-    // cancels the decode, and the blends are counted, as the time of a row depends on the machine (#465).
+    // (a copy costs only the raw bits of its blend modes). The area limit, which libjxl does not have,
+    // rejects it before any is drawn.
+    [Fact]
+    public void PatchDictionary_FloodWithinLibjxlsLimits_IsRejected()
+    {
+        const int size = 256;
+        JxlTestPatchBlending blend = new(JxlPatchBlendMode.BlendAbove);
+        JxlTestRefPatch flood = new(3, 0, 0, size, size, Enumerable.Repeat(new JxlTestPatch(0, 0, blend, blend), 69632).ToArray());
+        byte[] codestream = new JxlTestLayers(size, size)
+            .Add(new JxlTestFrame(JxlTestLayers.Ramp) { Type = JxlFrameType.ReferenceOnly, SaveAsReference = 3, SaveBeforeColorTransform = true })
+            .Add(JxlTestFrame.Last(JxlTestLayers.ColourA) with { Patches = new JxlTestPatchDictionary(flood) })
+            .ToArray();
+        using MemoryStream stream = new(codestream);
+
+        InvalidImageContentException exception = Assert.Throws<InvalidImageContentException>(() => new JxlDecoderCore(Configuration.Default).DecodeToPlanes(stream, CancellationToken.None));
+
+        Assert.Contains("more than 16 times its area", exception.Message);
+    }
+
+    // The most copies of a patch of the size of the frame that the area limit takes. The decode stops before the next
+    // row after it is cancelled. The first blend cancels it, and the blends are counted, as the time of a row depends
+    // on the machine (#465).
     [Fact]
     public void PatchDictionary_FloodWithinTheLimits_StopsWhenCancelled()
     {
         const int size = 256;
-        const int copies = 69632;
+        const int copies = 47;
 
         // One copy is one blend in each row, so this gives the scratch uses of a blend.
         PatchScratchAllocator oneCopy = new(size, () => { });

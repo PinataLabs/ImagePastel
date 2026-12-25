@@ -51,13 +51,23 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
     /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
-        int height = stripHeight;
+        using var bitReader = new T6BitReader(stream, this.FillOrder, byteCount, this.Allocator);
+        try
+        {
+            this.DecodeRows(bitReader, stripHeight, buffer);
+        }
+        finally
+        {
+            // The error of a strip that is cut by the end of the file is ignored.
+            this.ExcessByteCount = bitReader.CountExcessBytes(stripHeight, buffer.Length);
+        }
+    }
 
+    private void DecodeRows(T6BitReader bitReader, int height, Span<byte> buffer)
+    {
         using System.Buffers.IMemoryOwner<byte> scanLineBuffer = this.Allocator.Allocate<byte>(this.width * 2);
         Span<byte> scanLine = scanLineBuffer.GetSpan().Slice(0, this.width);
         Span<byte> referenceScanLineSpan = scanLineBuffer.GetSpan().Slice(this.width, this.width);
-
-        using var bitReader = new T6BitReader(stream, this.FillOrder, byteCount, this.Allocator);
 
         var referenceScanLine = new CcittReferenceScanline(this.width);
         uint bitsWritten = 0;
@@ -77,10 +87,19 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
     {
         // White runs are 0 bits and black runs are 1 bits, whatever the PhotometricInterpretation is.
         // The color decoder applies the interpretation.
-        for (int i = 0; i < scanLine.Length; i++)
+        while (!scanLine.IsEmpty)
         {
-            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, 1, (byte)(scanLine[i] == White ? 0 : 1));
-            bitsWritten++;
+            // The samples are 0 or 255.
+            byte sample = scanLine[0];
+            int runLength = scanLine.IndexOf((byte)~sample);
+            if (runLength < 0)
+            {
+                runLength = scanLine.Length;
+            }
+
+            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, (uint)runLength, (byte)(sample == White ? 0 : 1));
+            bitsWritten += (uint)runLength;
+            scanLine = scanLine.Slice(runLength);
         }
 
         // Write padding bytes, if necessary.
@@ -108,6 +127,9 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
         int unpacked = 0;
         while (true)
         {
+            long start = bitReader.BitPosition;
+            int previous = unpacked;
+
             // Read next code word and advance pass it.
             bool isEol = bitReader.ReadNextCodeWord();
 
@@ -120,8 +142,9 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
                 break;
             }
 
-            // Update 2D Encoding variables.
-            int b1 = referenceScanline.FindB1(a0, fillByte);
+            // A horizontal code does not use b1. The search for it can pass over the whole row, and a row can hold many
+            // horizontal codes that do not move a0.
+            int b1 = bitReader.Code.Type == CcittTwoDimensionalCodeType.Horizontal ? 0 : referenceScanline.FindB1(a0, fillByte);
 
             // Switch on the code word.
             int a1;
@@ -238,6 +261,11 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
                     TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, an extension code where T6Options does not allow uncompressed mode.");
                     break;
+            }
+
+            if (unpacked == previous)
+            {
+                bitReader.EmptyBits += bitReader.BitPosition - start;
             }
 
             // This line is fully unpacked. Should exit and process next line.

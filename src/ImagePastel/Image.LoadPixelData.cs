@@ -126,6 +126,8 @@ public abstract partial class Image
     {
         Guard.NotNull(configuration, nameof(configuration));
 
+        Guard.IsTrue((long)width * height <= int.MaxValue, nameof(data), "The image has more pixels than the data can hold");
+
         int count = width * height;
         Guard.MustBeGreaterThanOrEqualTo(data.Length, count, nameof(data));
 

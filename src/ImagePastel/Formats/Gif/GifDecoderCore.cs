@@ -76,6 +76,11 @@ internal sealed class GifDecoderCore : IImageDecoderInternals
     private readonly MemoryAllocator memoryAllocator;
 
     /// <summary>
+    /// The memory for the pixels of all frames.
+    /// </summary>
+    private readonly PixelMemoryBudget pixelMemoryBudget;
+
+    /// <summary>
     /// The maximum number of frames to decode. Inclusive.
     /// </summary>
     private readonly uint maxFrames;
@@ -106,6 +111,7 @@ internal sealed class GifDecoderCore : IImageDecoderInternals
         this.configuration = configuration ?? Configuration.Default;
         this.maxFrames = options.DecodingMode == FrameDecodingMode.All ? options.MaxFrames : 1;
         this.memoryAllocator = this.configuration.MemoryAllocator;
+        this.pixelMemoryBudget = new PixelMemoryBudget(this.memoryAllocator);
     }
 
     /// <inheritdoc />
@@ -517,6 +523,9 @@ internal sealed class GifDecoderCore : IImageDecoderInternals
             rawColorTable = this.globalColorTable.GetSpan();
         }
 
+        // Every frame has the size of the logical screen.
+        this.pixelMemoryBudget.Add<TPixel>(this.logicalScreenDescriptor.Width, this.logicalScreenDescriptor.Height);
+
         ReadOnlySpan<Rgb24> colorTable = MemoryMarshal.Cast<byte, Rgb24>(rawColorTable);
         this.ReadFrameColors(stream, ref image, ref previousFrame, colorTable, this.imageDescriptor);
     }
@@ -587,17 +596,18 @@ internal sealed class GifDecoderCore : IImageDecoderInternals
         int descriptorTop = descriptor.Top;
         int descriptorBottom = descriptorTop + descriptor.Height;
         int descriptorLeft = descriptor.Left;
-        int descriptorRight = descriptorLeft + descriptor.Width;
+
+        // For a properly encoded gif the descriptor dimensions will never exceed the logical screen dimensions.
+        // However we have images that exceed this that can be decoded by other libraries. #403 #1530
+        int visibleWidth = Math.Min(descriptor.Width, imageWidth - descriptorLeft);
         byte transIndex = this.graphicsControlExtension.TransparencyIndex;
         int colorTableMaxIdx = colorTable.Length - 1;
 
-        // A frame without a color table, or that starts below the canvas, has nothing to draw. Its data is skipped.
+        // A frame without a color table, or that starts outside the canvas, has nothing to draw. Its data is skipped.
         int minCodeSize = stream.ReadByte();
-        if (colorTable.Length > 0 && descriptorTop < imageHeight && LzwDecoder.IsValidMinCodeSize(minCodeSize))
+        if (colorTable.Length > 0 && descriptorTop < imageHeight && visibleWidth > 0 && LzwDecoder.IsValidMinCodeSize(minCodeSize))
         {
-            // For a properly encoded gif the descriptor dimensions will never exceed the logical screen dimensions.
-            // However we have images that exceed this that can be decoded by other libraries. #1530
-            using IMemoryOwner<byte> indicesRowOwner = this.memoryAllocator.Allocate<byte>(descriptor.Width);
+            using IMemoryOwner<byte> indicesRowOwner = this.memoryAllocator.Allocate<byte>(visibleWidth);
             Span<byte> indicesRow = indicesRowOwner.Memory.Span;
             ref byte indicesRowRef = ref MemoryMarshal.GetReference(indicesRow);
 
@@ -655,15 +665,30 @@ internal sealed class GifDecoderCore : IImageDecoderInternals
                     continue;
                 }
 
-                lzwDecoder.DecodePixelRow(indicesRow);
-                ref TPixel rowRef = ref MemoryMarshal.GetReference(imageFrame.PixelBuffer.DangerousGetRowSpan(writeY));
+                Span<TPixel> pixelRow = imageFrame.PixelBuffer.DangerousGetRowSpan(writeY).Slice(descriptorLeft, visibleWidth);
+
+                // Every index past the end of the data is zero.
+                if (lzwDecoder.EndOfData)
+                {
+                    if (transFlag && transIndex == 0)
+                    {
+                        break;
+                    }
+
+                    TPixel missing = default;
+                    missing.FromRgb24(colorTable[0]);
+                    pixelRow.Fill(missing);
+                    continue;
+                }
+
+                lzwDecoder.DecodePixelRow(indicesRow, descriptor.Width);
+                ref TPixel rowRef = ref MemoryMarshal.GetReference(pixelRow);
 
                 if (!transFlag)
                 {
-                    // #403 The left + width value can be larger than the image width
-                    for (int x = descriptorLeft; x < descriptorRight && x < imageWidth; x++)
+                    for (int x = 0; x < visibleWidth; x++)
                     {
-                        int index = Numerics.Clamp(Unsafe.Add(ref indicesRowRef, x - descriptorLeft), 0, colorTableMaxIdx);
+                        int index = Numerics.Clamp(Unsafe.Add(ref indicesRowRef, x), 0, colorTableMaxIdx);
                         ref TPixel pixel = ref Unsafe.Add(ref rowRef, x);
                         Rgb24 rgb = colorTable[index];
                         pixel.FromRgb24(rgb);
@@ -671,9 +696,9 @@ internal sealed class GifDecoderCore : IImageDecoderInternals
                 }
                 else
                 {
-                    for (int x = descriptorLeft; x < descriptorRight && x < imageWidth; x++)
+                    for (int x = 0; x < visibleWidth; x++)
                     {
-                        int index = Unsafe.Add(ref indicesRowRef, x - descriptorLeft);
+                        int index = Unsafe.Add(ref indicesRowRef, x);
 
                         // Treat any out of bounds values as transparent.
                         if (index > colorTableMaxIdx || index == transIndex)

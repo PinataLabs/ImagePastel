@@ -3,7 +3,10 @@
 
 using System;
 using System.IO;
+using PinataLabs.ImagePastel.Formats.Bmp;
 using PinataLabs.ImagePastel.IO;
+using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Memory;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.IO;
@@ -314,6 +317,94 @@ public class BufferedReadStreamTests
 
     [Theory]
     [MemberData(nameof(BufferSizes))]
+    public void BufferedStreamReadsZerosWhenTheStreamEndsBeforeItsLength(int bufferSize)
+    {
+        this.configuration.StreamProcessingBufferSize = bufferSize;
+        byte[] data = new byte[bufferSize + (bufferSize / 2)];
+        data.AsSpan().Fill(0xA7);
+        byte[] expected = new byte[bufferSize * 2];
+        data.CopyTo(expected, 0);
+
+        using (var reader = new BufferedReadStream(this.configuration, new ShortStream(data, expected.Length)))
+        {
+            byte[] actual = new byte[expected.Length];
+            for (int i = 0; i < actual.Length; i++)
+            {
+                actual[i] = (byte)reader.ReadByte();
+            }
+
+            Assert.Equal(expected, actual);
+        }
+
+        using (var reader = new BufferedReadStream(this.configuration, new ShortStream(data, expected.Length)))
+        {
+            byte[] actual = new byte[expected.Length];
+            Assert.Equal(bufferSize, reader.Read(actual, 0, bufferSize));
+            Assert.Equal(bufferSize, reader.Read(actual, bufferSize, bufferSize));
+
+            Assert.Equal(expected, actual);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(BufferSizes))]
+    public void BufferedStreamClearsWhatALargeReadMissesWhenTheStreamEndsBeforeItsLength(int bufferSize)
+    {
+        // The stream has one byte and promises all but the last byte of a read that is too large for the buffer.
+        this.configuration.StreamProcessingBufferSize = bufferSize;
+        int count = bufferSize + 2;
+        byte[] data = { 7 };
+        byte[] expected = new byte[count];
+        expected[0] = 7;
+        expected[count - 1] = 0xA7;
+
+        using (var reader = new BufferedReadStream(this.configuration, new ShortStream(data, count - 1)))
+        {
+            byte[] actual = new byte[count + 2];
+            actual.AsSpan().Fill(0xA7);
+
+            Assert.Equal(1, reader.Read(actual, 1, count));
+            Assert.Equal(expected, actual[1..(count + 1)]);
+            Assert.Equal(0xA7, actual[0]);
+            Assert.Equal(0xA7, actual[count + 1]);
+            Assert.Equal(1, reader.Position);
+        }
+
+        using (var reader = new BufferedReadStream(this.configuration, new ShortStream(data, count - 1)))
+        {
+            byte[] actual = new byte[count];
+            actual.AsSpan().Fill(0xA7);
+
+            Assert.Equal(1, reader.Read(actual.AsSpan()));
+            Assert.Equal(expected, actual);
+            Assert.Equal(1, reader.Position);
+        }
+    }
+
+    [Fact]
+    public void LoadFromAStreamThatEndsBeforeItsLengthDoesNotShowOldBufferContent()
+    {
+        // The rows are larger than the buffer, and the stream ends after the headers.
+        using var source = new Image<Rgb24>(40, 4, new Rgb24(9, 9, 9));
+        using var encoded = new MemoryStream();
+        source.SaveAsBmp(encoded, new BmpEncoder { BitsPerPixel = BmpBitsPerPixel.Pixel24 });
+        byte[] headers = encoded.ToArray()[..^(120 * 4)];
+        this.configuration.StreamProcessingBufferSize = 16;
+        this.configuration.MemoryAllocator = new TestMemoryAllocator(0xA7);
+
+        using Image<Rgb24> image = Image.Load<Rgb24>(this.configuration, new ShortStream(headers, encoded.Length));
+
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < image.Width; x++)
+            {
+                Assert.Equal(default, image[x, y]);
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(BufferSizes))]
     public void BufferedStreamThrowsOnNegativePosition(int bufferSize)
     {
         this.configuration.StreamProcessingBufferSize = bufferSize;
@@ -355,6 +446,38 @@ public class BufferedReadStreamTests
         }
     }
 
+    [Fact]
+    public void BufferedStreamReadsAfterSeekingForwardAndBackAgain()
+    {
+        // The position moves out of the buffer and then a little back, with no read in between.
+        int bufferSize = this.configuration.StreamProcessingBufferSize;
+        using MemoryStream stream = this.CreateTestStream(bufferSize * 4);
+        byte[] expected = stream.ToArray();
+        using var reader = new BufferedReadStream(this.configuration, stream);
+        reader.ReadByte();
+
+        reader.Position = bufferSize * 3;
+        reader.Position -= 10;
+
+        Assert.Equal(expected[(bufferSize * 3) - 10], reader.ReadByte());
+    }
+
+    [Fact]
+    public void BufferedStreamReadsAfterLargeReadAndSeekingBack()
+    {
+        // A read that is larger than the buffer does not fill it.
+        int bufferSize = this.configuration.StreamProcessingBufferSize;
+        using MemoryStream stream = this.CreateTestStream(bufferSize * 4);
+        byte[] expected = stream.ToArray();
+        using var reader = new BufferedReadStream(this.configuration, stream);
+        reader.ReadByte();
+
+        Assert.Equal(bufferSize * 2, reader.Read(new byte[bufferSize * 2], 0, bufferSize * 2));
+        reader.Position -= 10;
+
+        Assert.Equal(expected[(bufferSize * 2) + 1 - 10], reader.ReadByte());
+    }
+
     private MemoryStream CreateTestStream(int length)
     {
         var buffer = new byte[length];
@@ -377,5 +500,19 @@ public class BufferedReadStreamTests
         {
             return base.Read(buffer, offset, 1);
         }
+    }
+
+    // Reports a length that is larger than its data, as a file that is cut while it is read.
+    private class ShortStream : MemoryStream
+    {
+        private readonly long length;
+
+        public ShortStream(byte[] buffer, long length)
+            : base(buffer)
+        {
+            this.length = length;
+        }
+
+        public override long Length => this.length;
     }
 }

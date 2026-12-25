@@ -8,6 +8,7 @@ using System.Text;
 using PinataLabs.ImagePastel.Formats.Pbm;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Memory;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 using static PinataLabs.ImagePastel.Tests.TestImages.Pbm;
@@ -327,5 +328,25 @@ public class PbmDecoderTests
 
         Assert.True(eofHitCounter.EofHitCount <= 2);
         Assert.Equal(new Size(29, 30), eofHitCounter.Image.Size());
+    }
+
+    [Theory]
+    [InlineData("P1\n5 2\n1", 1)]
+    [InlineData("P2\n5 2\n255\n0", 1)]
+    [InlineData("P2\n5 2\n65535\n0 0", 2)]
+    [InlineData("P3\n5 2\n255\n9 9 9", 1)]
+    [InlineData("P3\n5 2\n255\n9 9", 0)]
+    [InlineData("P3\n5 2\n65535\n9 9 9", 1)]
+    public void PlainText_PrematureEofInTheFirstRow_LeavesTheRestOfTheRowBlack(string data, int pixelsInFile)
+    {
+        Configuration configuration = Configuration.CreateDefaultInstance();
+        configuration.MemoryAllocator = new TestMemoryAllocator(0xA7);
+
+        using Image<Rgb24> image = Image.Load<Rgb24>(configuration, Encoding.ASCII.GetBytes(data));
+
+        for (int x = pixelsInFile; x < image.Width; x++)
+        {
+            Assert.Equal(default, image[x, 0]);
+        }
     }
 }

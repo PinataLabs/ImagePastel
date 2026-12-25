@@ -14,13 +14,12 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000;
 internal static class Jpeg2000CodestreamDecoder
 {
     // T.800 Table A.15: a tile-component has at most 32 decomposition levels.
-    private const int MaxDecompositionLevels = 32;
+    public const int MaxDecompositionLevels = 32;
 
     /// <summary>Reads the main header up to and including SIZ, without decoding any tile.</summary>
     public static Jpeg2000CodestreamInfo Identify(ReadOnlySpan<byte> codestream)
     {
-        BigEndianReader reader = new(codestream);
-        ImageSize size = CodestreamLayout.ReadImageSize(ref reader);
+        ImageSize size = ReadImageSize(codestream);
         int maxBitDepth = 0;
         foreach (ComponentSize component in size.Components)
         {
@@ -28,6 +27,13 @@ internal static class Jpeg2000CodestreamDecoder
         }
 
         return new Jpeg2000CodestreamInfo(size.Area.Width, size.Area.Height, size.Components.Length, maxBitDepth);
+    }
+
+    /// <summary>Reads SIZ, which opens the codestream.</summary>
+    public static ImageSize ReadImageSize(ReadOnlySpan<byte> codestream)
+    {
+        BigEndianReader reader = new(codestream);
+        return CodestreamLayout.ReadImageSize(ref reader);
     }
 
     /// <summary>Decodes every tile and returns the image area on the reference grid and the components, both at the decoded resolution.</summary>

@@ -249,9 +249,10 @@ internal class SpectralConverter<TPixel> : SpectralConverter, IDisposable
 
         // PackFromRgbPlanes expects the destination to be padded, so try to get padded span containing extra elements from the next row.
         // The padding is overwritten with junk, so use it only when the next row is converted too: a scan that
-        // ends early leaves the rows after its last stride unconverted (#430).
+        // ends early leaves the rows after its last stride unconverted (#430). In an image narrower than the padding,
+        // the padding reaches past the next row.
         // Otherwise pack pixels to a temporary, padded proxy buffer, then copy the relevant values to the destination row.
-        if (nextRowFollows && this.pixelBuffer.DangerousTryGetPaddedRowSpan(yy, 3, out Span<TPixel> destRow))
+        if (nextRowFollows && width >= 3 && this.pixelBuffer.DangerousTryGetPaddedRowSpan(yy, 3, out Span<TPixel> destRow))
         {
             PixelOperations<TPixel>.Instance.PackFromRgbPlanes(this.configuration, r, g, b, destRow);
         }

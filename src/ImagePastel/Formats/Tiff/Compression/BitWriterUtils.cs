@@ -11,36 +11,40 @@ internal static class BitWriterUtils
     {
         int bitPos = pos % 8;
         int bufferPos = pos / 8;
-        int startIdx = bufferPos + bitPos;
-        int endIdx = (int)(startIdx + count);
+        int remaining = (int)count;
 
+        while (remaining > 0 && bitPos != 0)
+        {
+            WriteBit(buffer, bufferPos, bitPos, value);
+            remaining--;
+            bitPos++;
+            if (bitPos == 8)
+            {
+                bitPos = 0;
+                bufferPos++;
+            }
+        }
+
+        int wholeBytes = remaining / 8;
+        buffer.Slice(bufferPos, wholeBytes).Fill(value == 1 ? (byte)0xFF : (byte)0);
+        bufferPos += wholeBytes;
+        remaining -= wholeBytes * 8;
+
+        for (int i = 0; i < remaining; i++)
+        {
+            WriteBit(buffer, bufferPos, i, value);
+        }
+    }
+
+    private static void WriteBit(Span<byte> buffer, int bufferPos, int bitPos, byte value)
+    {
         if (value == 1)
         {
-            for (int i = startIdx; i < endIdx; i++)
-            {
-                WriteBit(buffer, bufferPos, bitPos);
-
-                bitPos++;
-                if (bitPos >= 8)
-                {
-                    bitPos = 0;
-                    bufferPos++;
-                }
-            }
+            WriteBit(buffer, bufferPos, bitPos);
         }
         else
         {
-            for (int i = startIdx; i < endIdx; i++)
-            {
-                WriteZeroBit(buffer, bufferPos, bitPos);
-
-                bitPos++;
-                if (bitPos >= 8)
-                {
-                    bitPos = 0;
-                    bufferPos++;
-                }
-            }
+            WriteZeroBit(buffer, bufferPos, bitPos);
         }
     }
 

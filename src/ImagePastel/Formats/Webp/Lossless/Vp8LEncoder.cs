@@ -363,17 +363,6 @@ internal class Vp8LEncoder : IDisposable
             this.CacheBits = 0;
             this.ClearRefs();
 
-            if (this.nearLossless)
-            {
-                // Apply near-lossless preprocessing.
-                bool useNearLossless = this.nearLosslessQuality < 100 && !this.UsePalette && !this.UsePredictorTransform;
-                if (useNearLossless)
-                {
-                    this.AllocateTransformBuffer(width, height);
-                    NearLosslessEnc.ApplyNearLossless(width, height, this.nearLosslessQuality, bgra, bgra, width);
-                }
-            }
-
             // Encode palette.
             if (this.UsePalette)
             {
@@ -633,6 +622,9 @@ internal class Vp8LEncoder : IDisposable
                     }
                 }
 
+                // Decoders read as many groups as the tiles use, so do not write the groups after them.
+                histogramImageSize = maxIndex;
+
                 this.bitWriter.PutBits((uint)(this.HistoBits - 2), 3);
                 this.EncodeImageNoHuffman(
                     histogramBgra,
@@ -648,7 +640,7 @@ internal class Vp8LEncoder : IDisposable
             // Store Huffman codes.
             // Find maximum number of symbols for the huffman tree-set.
             int maxTokens = 0;
-            for (int i = 0; i < 5 * histogramImage.Count; i++)
+            for (int i = 0; i < 5 * histogramImageSize; i++)
             {
                 HuffmanTreeCode codes = huffmanCodes[i];
                 if (maxTokens < codes.NumSymbols)
@@ -663,7 +655,7 @@ internal class Vp8LEncoder : IDisposable
                 tokens[i] = new HuffmanTreeToken();
             }
 
-            for (int i = 0; i < 5 * histogramImage.Count; i++)
+            for (int i = 0; i < 5 * histogramImageSize; i++)
             {
                 HuffmanTreeCode codes = huffmanCodes[i];
                 this.StoreHuffmanCode(huffTree, tokens, codes);
@@ -1499,7 +1491,7 @@ internal class Vp8LEncoder : IDisposable
             return low;  // loop invariant: sorted[low] != color
         }
 
-        while (true)
+        while (hi - low > 1)
         {
             int mid = (low + hi) >> 1;
             if (sorted[mid] == color)
@@ -1516,6 +1508,8 @@ internal class Vp8LEncoder : IDisposable
                 hi = mid;
             }
         }
+
+        throw new InvalidOperationException("The color is not in the palette");
     }
 
     private static void ClearHuffmanTreeIfOnlyOneSymbol(HuffmanTreeCode huffmanCode)

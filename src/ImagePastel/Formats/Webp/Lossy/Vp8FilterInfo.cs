@@ -6,32 +6,13 @@ namespace PinataLabs.ImagePastel.Formats.Webp.Lossy;
 /// <summary>
 /// Filter information.
 /// </summary>
-internal class Vp8FilterInfo : IDeepCloneable
+internal class Vp8FilterInfo
 {
     private byte limit;
 
     private byte innerLevel;
 
     private byte highEdgeVarianceThreshold;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Vp8FilterInfo"/> class.
-    /// </summary>
-    public Vp8FilterInfo()
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Vp8FilterInfo"/> class.
-    /// </summary>
-    /// <param name="other">The filter info to create a copy from.</param>
-    public Vp8FilterInfo(Vp8FilterInfo other)
-    {
-        this.Limit = other.Limit;
-        this.HighEdgeVarianceThreshold = other.HighEdgeVarianceThreshold;
-        this.InnerLevel = other.InnerLevel;
-        this.UseInnerFiltering = other.UseInnerFiltering;
-    }
 
     /// <summary>
     /// Gets or sets the filter limit in [3..189], or 0 if no filtering.
@@ -77,6 +58,15 @@ internal class Vp8FilterInfo : IDeepCloneable
         }
     }
 
-    /// <inheritdoc/>
-    public IDeepCloneable DeepClone() => new Vp8FilterInfo(this);
+    /// <summary>
+    /// Copies the values of another filter info.
+    /// </summary>
+    /// <param name="other">The filter info to copy from.</param>
+    public void CopyFrom(Vp8FilterInfo other)
+    {
+        this.limit = other.limit;
+        this.innerLevel = other.innerLevel;
+        this.highEdgeVarianceThreshold = other.highEdgeVarianceThreshold;
+        this.UseInnerFiltering = other.UseInnerFiltering;
+    }
 }

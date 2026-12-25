@@ -19,6 +19,8 @@ internal sealed class LzwTiffCompression : TiffBaseDecompressor
 
     private readonly int samplesPerStrip;
 
+    private readonly TiffLzwDecoder decoder = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="LzwTiffCompression" /> class.
     /// </summary>
@@ -40,8 +42,7 @@ internal sealed class LzwTiffCompression : TiffBaseDecompressor
     /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
-        var decoder = new TiffLzwDecoder(stream);
-        decoder.DecodePixels(buffer);
+        this.decoder.DecodePixels(stream, buffer);
 
         if (this.Predictor == TiffPredictor.Horizontal)
         {

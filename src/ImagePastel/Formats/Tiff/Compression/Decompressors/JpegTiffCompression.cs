@@ -3,9 +3,11 @@
 
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Jpeg.Components;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder.Lossless;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
@@ -21,9 +23,24 @@ namespace PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 /// </summary>
 internal sealed class JpegTiffCompression : TiffBaseDecompressor
 {
+    /// <summary>
+    /// The size of the headers and tables that a frame needs. They take about 600 bytes for a color frame.
+    /// </summary>
+    private const int HeaderLength = 1024;
+
+    /// <summary>
+    /// The number of bytes of <see cref="HeaderLength"/> that count as one, so that small strips can share their data. A
+    /// strip takes about 15 microseconds and has some 300 bytes of headers, so they take less time than other excess bytes.
+    /// </summary>
+    private const int HeaderBytesPerExcessByte = 4;
+
     private readonly Configuration configuration;
 
-    private readonly byte[] jpegTables;
+    /// <summary>
+    /// The tables that the strips share, read when the first strip needs them. Many strips can use tables that take
+    /// longer to read than a strip. An error is kept too, and thrown for each strip.
+    /// </summary>
+    private readonly Lazy<JpegTables> jpegTables;
 
     private readonly int samplesPerStrip;
 
@@ -34,6 +51,11 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     private readonly TiffColorType colorType;
 
     private readonly bool hasYCbCrSubSampling;
+
+    /// <summary>
+    /// What was read of the last strip.
+    /// </summary>
+    private JpegReadCounts readCounts;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="JpegTiffCompression"/> class.
@@ -62,7 +84,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         : base(memoryAllocator, width, bitsPerPixel)
     {
         this.configuration = configuration;
-        this.jpegTables = jpegTables;
+        this.jpegTables = jpegTables is null ? null : new Lazy<JpegTables>(() => new JpegTables(configuration, jpegTables));
         this.samplesPerStrip = samplesPerStrip;
         this.bitsPerSample = bitsPerSample;
         this.photometricInterpretation = photometricInterpretation;
@@ -98,6 +120,8 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
+        long start = stream.Position;
+        this.readCounts = default;
         try
         {
             this.DecompressJpeg(stream, stripHeight, buffer);
@@ -108,6 +132,21 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
             // the TIFF. A NotSupportedException, such as for arithmetic coding, names a JPEG feature and passes through.
             throw new InvalidImageContentException("TIFF strip is not a JPEG stream that can be read.", ex);
         }
+        finally
+        {
+            // The error of a strip that is cut by the end of the file is ignored.
+            this.ExcessByteCount = this.CountExcessBytes(stream.Position - start);
+        }
+    }
+
+    /// <summary>
+    /// The entropy-coded data gives the samples. The rest that is read is headers, tables, and data that belongs to no scan.
+    /// A scan without data has a header, so many of them count too.
+    /// </summary>
+    private long CountExcessBytes(long bytesRead)
+    {
+        long headerBytes = Math.Max(0, bytesRead - this.readCounts.SkippedBytes - this.readCounts.SampleBytes);
+        return (Math.Min(headerBytes, HeaderLength) / HeaderBytesPerExcessByte) + Math.Max(0, headerBytes - HeaderLength);
     }
 
     private void DecompressJpeg(BufferedReadStream stream, int stripHeight, Span<byte> buffer)
@@ -151,17 +190,28 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     {
         // TODO: Should we pass through the CancellationToken from the tiff decoder?
         long start = stream.Position;
-        using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder()) { ComponentCountRead = this.VerifyComponentCount };
-        var scanDecoder = new HuffmanScanDecoder(stream, converter, CancellationToken.None);
-        if (this.jpegTables is not null)
+        int maxRows = Math.Max(buffer.Length / (this.Width * Unsafe.SizeOf<TPixel>()), stripHeight);
+        int SelectRows(JpegFrame header) => this.SelectRows(header, stripHeight, maxRows);
+
+        using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder { IgnoreMetadata = true })
         {
-            jpegDecoder.LoadTables(this.jpegTables, scanDecoder);
+            ComponentCountRead = this.VerifyComponentCount,
+            SelectRows = SelectRows
+        };
+        var scanDecoder = new HuffmanScanDecoder(stream, converter, CancellationToken.None);
+        this.jpegTables?.Value.CopyTo(jpegDecoder, scanDecoder);
+
+        try
+        {
+            jpegDecoder.ParseStream(stream, scanDecoder, CancellationToken.None);
+        }
+        finally
+        {
+            this.readCounts = jpegDecoder.ReadCounts;
         }
 
-        jpegDecoder.ParseStream(stream, scanDecoder, CancellationToken.None);
-
         JpegFrame frame = jpegDecoder.Frame;
-        if (frame.Lossless || (this.samplesPerStrip == 1 && !this.IsGray))
+        if (this.MustFillTheStrip(frame))
         {
             this.VerifyFrame(frame, stripHeight);
         }
@@ -175,7 +225,8 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
             // The parser stops at the first scan of a lossless frame, which has a scan decoder of its own.
             stream.Position = start;
-            using LosslessJpegFrame samples = LosslessScanDecoder.DecodeFrame(this.configuration, stream, CancellationToken.None, this.jpegTables);
+            using LosslessJpegFrame samples = LosslessScanDecoder.DecodeFrame(this.configuration, stream, CancellationToken.None, this.jpegTables?.Value.LosslessTables, SelectRows);
+            this.readCounts = samples.ReadCounts;
             using Buffer2D<TPixel> pixels = LosslessJpegConverter.ToPixels<TPixel>(this.configuration, samples, JpegColorSpace.RGB, CancellationToken.None);
             this.CopyImageBytesToBuffer(buffer, pixels);
             return;
@@ -201,6 +252,30 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
             TiffThrowHelper.ThrowNotSupported($"JPEG compressed TIFF strips with {components} samples per pixel are not supported.");
         }
     }
+
+    /// <summary>
+    /// Checks the width of a frame, and selects the rows to decode. Rows past the end of the strip are ignored, but the
+    /// frame header can claim 65,535 of them.
+    /// </summary>
+    private int SelectRows(JpegFrame header, int stripHeight, int maxRows)
+    {
+        if (header.PixelWidth != this.Width)
+        {
+            if (this.MustFillTheStrip(header))
+            {
+                this.VerifyFrame(header, stripHeight);
+            }
+
+            TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip is {header.PixelWidth} pixels wide, but the image is {this.Width} pixels wide.");
+        }
+
+        return maxRows;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a frame is checked by <see cref="VerifyFrame"/>.
+    /// </summary>
+    private bool MustFillTheStrip(JpegFrame frame) => frame.Lossless || (this.samplesPerStrip == 1 && !this.IsGray);
 
     /// <summary>
     /// Checks that the frame gives the strip buffer all its samples, at the size that the color decoder reads.
@@ -232,11 +307,6 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     private void CopyImageBytesToBuffer<TPixel>(Span<byte> buffer, Buffer2D<TPixel> pixelBuffer)
         where TPixel : unmanaged
     {
-        if (pixelBuffer.Width != this.Width)
-        {
-            TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip is {pixelBuffer.Width} pixels wide, but the image is {this.Width} pixels wide.");
-        }
-
         // Rows past the end of the strip are ignored, as LZW ignores data past the end of the strip.
         int offset = 0;
         for (int y = 0; y < pixelBuffer.Height; y++)
@@ -255,5 +325,39 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
+    }
+
+    /// <summary>
+    /// The quantization tables, the Huffman tables and the restart interval of the JPEGTables entry.
+    /// </summary>
+    private sealed class JpegTables
+    {
+        private readonly HuffmanScanDecoder scanDecoder = new(null, null, CancellationToken.None);
+
+        private readonly Block8x8F[] quantizationTables;
+
+        private readonly Lazy<LosslessScanDecoder> losslessTables;
+
+        public JpegTables(Configuration configuration, byte[] tables)
+        {
+            using var decoder = new JpegDecoderCore(configuration, new JpegDecoder());
+            decoder.LoadTables(tables, this.scanDecoder);
+            this.quantizationTables = decoder.QuantizationTables;
+            this.losslessTables = new Lazy<LosslessScanDecoder>(() => LosslessScanDecoder.LoadTables(configuration, tables));
+        }
+
+        /// <summary>
+        /// Gets the tables for lossless strips.
+        /// </summary>
+        public LosslessScanDecoder LosslessTables => this.losslessTables.Value;
+
+        /// <summary>
+        /// Gives the tables to the decoders of a strip, which can replace them for itself.
+        /// </summary>
+        public void CopyTo(JpegDecoderCore decoder, HuffmanScanDecoder stripScanDecoder)
+        {
+            decoder.SetQuantizationTables(this.quantizationTables);
+            stripScanDecoder.CopyTablesFrom(this.scanDecoder);
+        }
     }
 }

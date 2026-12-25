@@ -35,7 +35,7 @@ public sealed class InvalidImageContentException : ImageFormatException
     }
 
     internal InvalidImageContentException(Size size, InvalidMemoryOperationException memoryException)
-        : this($"Cannot decode image. Failed to allocate buffers for possibly degenerate dimensions: {size.Width}x{size.Height}.", memoryException)
+        : this($"Cannot decode image. Failed to allocate buffers for possibly degenerate dimensions: {size.Width}x{size.Height}. {memoryException.Message}", memoryException)
     {
     }
 }

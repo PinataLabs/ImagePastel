@@ -386,6 +386,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                 this.UncompressRle4(width, bufferSpan, undefinedPixelsSpan, rowsWithUndefinedPixelsSpan);
             }
 
+            TPixel skippedColor = this.GetSkippedPixelColor<TPixel>(Unsafe.As<byte, Bgr24>(ref colors[0]));
             for (int y = 0; y < height; y++)
             {
                 int newY = Invert(y, height, inverted);
@@ -397,31 +398,19 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                 if (rowHasUndefinedPixels)
                 {
                     // Slow path with undefined pixels.
+                    Span<bool> undefinedRow = undefinedPixelsSpan.Slice(rowStartIdx, width);
                     for (int x = 0; x < width; x++)
                     {
-                        byte colorIdx = bufferRow[x];
-                        if (undefinedPixelsSpan[rowStartIdx + x])
+                        if (undefinedRow[x])
                         {
-                            switch (this.options.RleSkippedPixelHandling)
-                            {
-                                case RleSkippedPixelHandling.FirstColorOfPalette:
-                                    color.FromBgr24(Unsafe.As<byte, Bgr24>(ref colors[colorIdx * 4]));
-                                    break;
-                                case RleSkippedPixelHandling.Transparent:
-                                    color.FromScaledVector4(Vector4.Zero);
-                                    break;
-
-                                // Default handling for skipped pixels is black (which is what System.Drawing is also doing).
-                                default:
-                                    color.FromScaledVector4(new Vector4(0.0f, 0.0f, 0.0f, 1.0f));
-                                    break;
-                            }
-                        }
-                        else
-                        {
-                            color.FromBgr24(Unsafe.As<byte, Bgr24>(ref colors[colorIdx * 4]));
+                            int skipped = undefinedRow.Slice(x).IndexOf(false);
+                            skipped = skipped < 0 ? width - x : skipped;
+                            pixelRow.Slice(x, skipped).Fill(skippedColor);
+                            x += skipped - 1;
+                            continue;
                         }
 
+                        color.FromBgr24(Unsafe.As<byte, Bgr24>(ref colors[bufferRow[x] * 4]));
                         pixelRow[x] = color;
                     }
                 }
@@ -436,6 +425,34 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Returns the color of the pixels that a run length encoded bitmap skips.
+    /// </summary>
+    /// <typeparam name="TPixel">The pixel format.</typeparam>
+    /// <param name="firstPaletteColor">The first color of the palette.</param>
+    /// <returns>The color.</returns>
+    private TPixel GetSkippedPixelColor<TPixel>(Bgr24 firstPaletteColor)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        TPixel color = default;
+        switch (this.options.RleSkippedPixelHandling)
+        {
+            case RleSkippedPixelHandling.FirstColorOfPalette:
+                color.FromBgr24(firstPaletteColor);
+                break;
+            case RleSkippedPixelHandling.Transparent:
+                color.FromScaledVector4(Vector4.Zero);
+                break;
+
+            // Default handling for skipped pixels is black (which is what System.Drawing is also doing).
+            default:
+                color.FromScaledVector4(new Vector4(0.0f, 0.0f, 0.0f, 1.0f));
+                break;
+        }
+
+        return color;
     }
 
     /// <summary>
@@ -459,6 +476,9 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
             Span<byte> bufferSpan = buffer.GetSpan();
 
             this.UncompressRle24(width, bufferSpan, undefinedPixelsSpan, rowsWithUndefinedPixelsSpan);
+
+            // There is no palette, so its first color counts as black.
+            TPixel skippedColor = this.GetSkippedPixelColor<TPixel>(default);
             for (int y = 0; y < height; y++)
             {
                 int newY = Invert(y, height, inverted);
@@ -469,31 +489,19 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                     // Slow path with undefined pixels.
                     var yMulWidth = y * width;
                     int rowStartIdx = yMulWidth * 3;
+                    Span<bool> undefinedRow = undefinedPixelsSpan.Slice(yMulWidth, width);
                     for (int x = 0; x < width; x++)
                     {
-                        int idx = rowStartIdx + (x * 3);
-                        if (undefinedPixelsSpan[yMulWidth + x])
+                        if (undefinedRow[x])
                         {
-                            switch (this.options.RleSkippedPixelHandling)
-                            {
-                                case RleSkippedPixelHandling.FirstColorOfPalette:
-                                    color.FromBgr24(Unsafe.As<byte, Bgr24>(ref bufferSpan[idx]));
-                                    break;
-                                case RleSkippedPixelHandling.Transparent:
-                                    color.FromScaledVector4(Vector4.Zero);
-                                    break;
-
-                                // Default handling for skipped pixels is black (which is what System.Drawing is also doing).
-                                default:
-                                    color.FromScaledVector4(new Vector4(0.0f, 0.0f, 0.0f, 1.0f));
-                                    break;
-                            }
-                        }
-                        else
-                        {
-                            color.FromBgr24(Unsafe.As<byte, Bgr24>(ref bufferSpan[idx]));
+                            int skipped = undefinedRow.Slice(x).IndexOf(false);
+                            skipped = skipped < 0 ? width - x : skipped;
+                            pixelRow.Slice(x, skipped).Fill(skippedColor);
+                            x += skipped - 1;
+                            continue;
                         }
 
+                        color.FromBgr24(Unsafe.As<byte, Bgr24>(ref bufferSpan[rowStartIdx + (x * 3)]));
                         pixelRow[x] = color;
                     }
                 }
@@ -669,6 +677,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                         // If the second byte > 2, we are in 'absolute mode'.
                         // Take this number of bytes from the stream as uncompressed data.
                         int length = cmd[1];
+                        VerifyRleRunLength(length, buffer.Length - count);
 
                         var run = new byte[length];
 
@@ -748,6 +757,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                         // If the second byte > 2, we are in 'absolute mode'.
                         // Take this number of bytes from the stream as uncompressed data.
                         int length = cmd[1];
+                        VerifyRleRunLength(length, (buffer.Length / 3) - uncompressedPixels);
 
                         var run = new byte[length * 3];
 
@@ -784,6 +794,19 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     }
 
     /// <summary>
+    /// Checks that the pixels of an absolute mode command fit in the bitmap.
+    /// </summary>
+    /// <param name="length">The number of pixels in the command.</param>
+    /// <param name="remainingPixels">The number of pixels that have not been uncompressed.</param>
+    private static void VerifyRleRunLength(int length, int remainingPixels)
+    {
+        if (length > remainingPixels)
+        {
+            BmpThrowHelper.ThrowInvalidImageContentException("An absolute mode command has more pixels than remain in the bitmap.");
+        }
+    }
+
+    /// <summary>
     /// Keeps track of skipped / undefined pixels, when the EndOfBitmap command occurs.
     /// </summary>
     /// <param name="count">The already processed pixel count.</param>
@@ -798,9 +821,9 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         Span<bool> undefinedPixels,
         Span<bool> rowsWithUndefinedPixels)
     {
-        for (int i = count; i < count + skipPixelCount; i++)
+        if (skipPixelCount > 0)
         {
-            undefinedPixels[i] = true;
+            undefinedPixels.Slice(count, skipPixelCount).Fill(true);
         }
 
         int skippedRowIdx = count / w;
@@ -827,10 +850,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         if (remainingPixelsInRow > 0)
         {
             int skipEoL = w - remainingPixelsInRow;
-            for (int i = count; i < count + skipEoL; i++)
-            {
-                undefinedPixels[i] = true;
-            }
+            undefinedPixels.Slice(count, skipEoL).Fill(true);
 
             return skipEoL;
         }
@@ -856,11 +876,14 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         Span<bool> undefinedPixels,
         Span<bool> rowsWithUndefinedPixels)
     {
-        int skipDelta = (w * dy) + dx;
-        for (int i = count; i < count + skipDelta; i++)
+        // The end of the stream reads as -1. A delta without its last byte can still end at the last pixel.
+        long skipDelta = ((long)w * dy) + dx;
+        if (skipDelta < 0 || skipDelta > undefinedPixels.Length - count)
         {
-            undefinedPixels[i] = true;
+            BmpThrowHelper.ThrowInvalidImageContentException("A delta command skips pixels past the end of the bitmap.");
         }
+
+        undefinedPixels.Slice(count, (int)skipDelta).Fill(true);
 
         int skippedRowIdx = count / w;
         int lastSkippedRow = Math.Min(skippedRowIdx + dy, rowsWithUndefinedPixels.Length - 1);
@@ -869,7 +892,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
             rowsWithUndefinedPixels[i] = true;
         }
 
-        return skipDelta;
+        return (int)skipDelta;
     }
 
     /// <summary>

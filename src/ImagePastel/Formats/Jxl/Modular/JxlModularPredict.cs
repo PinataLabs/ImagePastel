@@ -105,23 +105,38 @@ internal static class JxlModularPredict
                 continue;
             }
 
-            ReadOnlySpan<int> rpp = channels[j].Row(y);
-            ReadOnlySpan<int> rpprev = channels[j].Row(y != 0 ? y - 1 : 0);
-            int rp = offset;
-            for (int x = 0; x < ch.W; x++, rp += numExtraProps)
-            {
-                long v = rpp[x];
-                references[rp] = unchecked((int)Math.Abs(v));
-                references[rp + 1] = (int)v;
-                long vleft = x != 0 ? rpp[x - 1] : 0;
-                long vtop = y != 0 ? rpprev[x] : vleft;
-                long vtopleft = x != 0 && y != 0 ? rpprev[x - 1] : vleft;
-                long vpredicted = ClampedGradient((int)vleft, (int)vtop, (int)vtopleft);
-                references[rp + 2] = unchecked((int)Math.Abs(v - vpredicted));
-                references[rp + 3] = unchecked((int)(v - vpredicted));
-            }
-
+            PrecomputeReference(channels[j], y, references, offset, numExtraProps);
             offset += ExtraPropsPerChannel;
+        }
+    }
+
+    /// <summary>
+    /// Fills, for row <paramref name="y"/>, the <see cref="ExtraPropsPerChannel"/> properties that come from one
+    /// earlier channel.
+    /// </summary>
+    /// <param name="channel">The earlier channel.</param>
+    /// <param name="y">The row.</param>
+    /// <param name="references">The properties of each column.</param>
+    /// <param name="offset">The index of the first of the channel's properties in a column.</param>
+    /// <param name="stride">The number of reference properties per column.</param>
+    public static void PrecomputeReference(JxlModularChannel channel, int y, int[] references, int offset, int stride)
+    {
+        ReadOnlySpan<int> row = channel.Row(y);
+        ReadOnlySpan<int> topRow = channel.Row(y != 0 ? y - 1 : 0).Slice(0, row.Length);
+        int left = 0;
+        int topleft = 0;
+        for (int x = 0; x < row.Length; x++, offset += stride)
+        {
+            int v = row[x];
+            int top = y != 0 ? topRow[x] : left;
+            Span<int> properties = references.AsSpan(offset, ExtraPropsPerChannel);
+            long difference = (long)v - ClampedGradient(left, top, y != 0 ? topleft : left);
+            properties[3] = unchecked((int)difference);
+            properties[2] = unchecked((int)Math.Abs(difference));
+            properties[1] = v;
+            properties[0] = unchecked((int)Math.Abs((long)v));
+            left = v;
+            topleft = top;
         }
     }
 
@@ -152,7 +167,7 @@ internal static class JxlModularPredict
     /// <param name="wpState">The weighted predictor state, or <see langword="null"/>.</param>
     /// <returns>The prediction.</returns>
     public static JxlPredictionResult PredictNoTree(int w, ReadOnlySpan<int> row, ReadOnlySpan<int> top, ReadOnlySpan<int> topTop, int x, int y, JxlPredictor predictor, JxlWeightedState wpState)
-        => Predict(useTree: false, computeProperties: false, null, w, row, top, topTop, x, y, predictor, null, null, 0, wpState, default);
+        => Predict(useTree: false, computeProperties: false, null, w, row, top, topTop, x, y, predictor, null, null, 0, wpState, clampsGradient: false, default);
 
     /// <summary>
     /// Computes the properties of a sample, looks up its leaf in the tree and predicts it.
@@ -169,9 +184,10 @@ internal static class JxlModularPredict
     /// <param name="references">The reference properties of the row.</param>
     /// <param name="numExtraProps">The number of reference properties per column.</param>
     /// <param name="wpState">The weighted predictor state, or <see langword="null"/>.</param>
+    /// <param name="clampsGradient">Whether the property W + N - NW is clamped (<see cref="JxlClampedGradient"/>).</param>
     /// <returns>The prediction.</returns>
-    public static JxlPredictionResult PredictTree(int[] p, int w, ReadOnlySpan<int> row, ReadOnlySpan<int> top, ReadOnlySpan<int> topTop, int x, int y, JxlFlatDecisionNode[] tree, int[] references, int numExtraProps, JxlWeightedState wpState)
-        => Predict(useTree: true, computeProperties: true, p, w, row, top, topTop, x, y, JxlPredictor.Zero, tree, references, numExtraProps, wpState, default);
+    public static JxlPredictionResult PredictTree(int[] p, int w, ReadOnlySpan<int> row, ReadOnlySpan<int> top, ReadOnlySpan<int> topTop, int x, int y, JxlFlatDecisionNode[] tree, int[] references, int numExtraProps, JxlWeightedState wpState, bool clampsGradient)
+        => Predict(useTree: true, computeProperties: true, p, w, row, top, topTop, x, y, JxlPredictor.Zero, tree, references, numExtraProps, wpState, clampsGradient, default);
 
     /// <summary>
     /// Computes the properties of a sample and the prediction of every predictor, as tree learning
@@ -189,7 +205,7 @@ internal static class JxlModularPredict
     /// <param name="wpState">The weighted predictor state.</param>
     /// <param name="predictions">The prediction of each predictor, indexed by predictor.</param>
     public static void PredictLearnAll(int[] p, int w, ReadOnlySpan<int> row, ReadOnlySpan<int> top, ReadOnlySpan<int> topTop, int x, int y, int[] references, int numExtraProps, JxlWeightedState wpState, Span<long> predictions)
-        => Predict(useTree: false, computeProperties: true, p, w, row, top, topTop, x, y, JxlPredictor.Zero, null, references, numExtraProps, wpState, predictions);
+        => Predict(useTree: false, computeProperties: true, p, w, row, top, topTop, x, y, JxlPredictor.Zero, null, references, numExtraProps, wpState, clampsGradient: false, predictions);
 
     // libjxl specialises Predict on a mode bit set through a template; NoEdgeCases variants skip
     // the border checks and are only an optimisation, so the port keeps the checked form.
@@ -208,6 +224,7 @@ internal static class JxlModularPredict
         int[] references,
         int numExtraProps,
         JxlWeightedState wpState,
+        bool clampsGradient,
         Span<long> predictions)
     {
         int offset = 3;
@@ -237,7 +254,7 @@ internal static class JxlModularPredict
                 offset++;
 
                 // local gradient
-                p[offset++] = (int)(left + top - topleft);
+                p[offset++] = clampsGradient ? JxlClampedGradient.Clamp(left + top - topleft) : (int)(left + top - topleft);
 
                 // FFV1 context properties
                 p[offset++] = (int)(left - topleft);
@@ -280,7 +297,18 @@ internal static class JxlModularPredict
         return result;
     }
 
-    private static long PredictOne(JxlPredictor p, long left, long top, long toptop, long topleft, long topright, long leftleft, long toprightright, long wpPred)
+    /// <summary>Returns the prediction of <paramref name="p"/> from the neighbours of a sample.</summary>
+    /// <param name="p">The predictor.</param>
+    /// <param name="left">The sample to the left.</param>
+    /// <param name="top">The sample above.</param>
+    /// <param name="toptop">The sample two rows above.</param>
+    /// <param name="topleft">The sample above left.</param>
+    /// <param name="topright">The sample above right.</param>
+    /// <param name="leftleft">The sample two to the left.</param>
+    /// <param name="toprightright">The sample above and two to the right.</param>
+    /// <param name="wpPred">The prediction of the weighted predictor.</param>
+    /// <returns>The prediction.</returns>
+    public static long PredictOne(JxlPredictor p, long left, long top, long toptop, long topleft, long topright, long leftleft, long toprightright, long wpPred)
     {
         switch (p)
         {

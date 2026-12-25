@@ -176,4 +176,12 @@ internal static class TiffUtils
 
         return subSampling - (valueToRoundUp % subSampling);
     }
+
+    /// <summary>
+    /// Gets a value indicating whether every byte of the data has the given value.
+    /// </summary>
+    /// <param name="data">The data. It must not be empty.</param>
+    /// <param name="value">The value.</param>
+    public static bool IsFilledWith(ReadOnlySpan<byte> data, byte value)
+        => data[^1] == value && data.Slice(1).SequenceEqual(data.Slice(0, data.Length - 1));
 }

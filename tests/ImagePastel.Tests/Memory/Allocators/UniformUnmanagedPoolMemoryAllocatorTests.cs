@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Memory.Internals;
+using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.Memory.DiscontiguousBuffers;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
@@ -57,6 +58,20 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
             { default(S4), 16, 1024, 2048, 4096, 512, 256, 2, 256, 256 },
             { default(S4), 16, 1024, 1024, 1024, 511, 256, 2, 256, 255 },
         };
+
+    // The products are 2^64 and just over 2^64 bytes, which are 0 and a small number in 64 bits.
+    [Theory]
+    [InlineData(1 << 30, 1 << 30)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    [InlineData(1518494220, 1518506280)]
+    public void Allocate2D_SizeInBytesOver64Bits_Throws(int width, int height)
+    {
+        foreach (MemoryAllocator allocator in new[] { MemoryAllocator.Create(), MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = int.MaxValue }), new SimpleGcMemoryAllocator() })
+        {
+            Assert.Throws<InvalidMemoryOperationException>(() => allocator.Allocate2D<Rgba64>(width, height));
+            Assert.Throws<InvalidMemoryOperationException>(() => allocator.Allocate2D<RgbaVector>(width, height));
+        }
+    }
 
     [Theory]
     [MemberData(nameof(AllocateData))]

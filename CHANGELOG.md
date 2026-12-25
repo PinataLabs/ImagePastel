@@ -60,6 +60,28 @@
 
 - **`ExifTag.IccProfile` has a fixed type.** `ExifProfile.SetValue(ExifTag.IccProfile, ...)` now stores the value instead of throwing `NotSupportedException`, and the tag is written as `Undefined` in JPEG, PNG and WebP Exif. A profile read with another type is ignored ([#430](https://github.com/PinataLabs/ImagePastel/issues/430)).
 
+- **Lossless JPEG XL files with 32-bit float samples of 2.0 or more load with the right pixels.** Where such samples stand next to values near 0, some files threw `InvalidImageContentException`, and a few small ones loaded with wrong pixels. `cjxl` writes such files at several efforts, including the default. They now decode as `djxl` decodes them ([#508](https://github.com/PinataLabs/ImagePastel/issues/508)).
+
+- **Saving a lossless WebP with `NearLossless` always ends.** With `Level6` and quality 100, saving an ordinary image could run without end. In rare cases, a lossless WebP was also saved with wrong pixels.
+
+- **Some valid WebP files with alpha load with the right pixels.** Compressed alpha data of less than 8 bytes threw an exception, and some alpha data compressed with a palette or with another transform was read wrongly or refused. A few other valid lossless files could get wrong pixels too. They now decode as libwebp decodes them.
+
+### 🔒 Security
+
+- **Images that claim a very large size no longer crash the process.** A tiny file could claim a size that did not fit in the calculation of a buffer, and the library then used memory outside that buffer. An 81-byte PNG ended the process when it was resized to 256x256. Such images now throw an exception. This was fixed in the memory allocator, resize, blur, sharpen, edge detection, PNG loading and saving, `LoadPixelData`, `WrapMemory` and `Crop` ([GHSA-wrp8-5vh9-v786](https://github.com/PinataLabs/ImagePastel/security/advisories/GHSA-wrp8-5vh9-v786)).
+
+- **Small damaged or hostile files no longer take many seconds or gigabytes.** `Image.Load` did the work that a header claims, also when the file held no data for it. A 52-byte WebP took 36 seconds. JPEG, WebP, TIFF, GIF, BMP, TGA, JPEG XL and JPEG 2000 files now take time in proportion to their data and to one pass over the image. The areas without data stay blank. Before, a damaged JPEG repeated its last color there. A few tiny JPEG XL files still take up to about 30 seconds, so pass a cancellation token with a timeout when you decode untrusted files ([GHSA-xvw6-g5v9-jm7h](https://github.com/PinataLabs/ImagePastel/security/advisories/GHSA-xvw6-g5v9-jm7h), [GHSA-5wh7-3qfj-55j4](https://github.com/PinataLabs/ImagePastel/security/advisories/GHSA-5wh7-3qfj-55j4)).
+
+- **Images no longer hold bytes from earlier work.** Damaged TGA, PBM, TIFF, WebP and narrow JPEG files could load with old bytes from pooled memory in the pixels that the file did not supply. The row padding of 16-bit and 24-bit BMP files, and unused color table entries of GIF files, could hold such bytes too. They are now 0 ([GHSA-hhwg-jwxx-j5rr](https://github.com/PinataLabs/ImagePastel/security/advisories/GHSA-hhwg-jwxx-j5rr)).
+
+- **`AllocationLimitMegabytes` limits all frames of a file together.** When you set `MemoryAllocatorOptions.AllocationLimitMegabytes`, the frames of a GIF or JPEG XL animation and the pages of a TIFF must fit in it together. Before, it applied to each frame alone, so a small file with many frames could take many times the limit. If you set a limit and load long animations or scans, you may need to raise it, or load fewer frames with `MaxFrames` or `DecodingMode`. When you do not set it, nothing changes: the default still applies to each frame alone. A custom `MemoryAllocator` has no such limit.
+
+- **Limits for JPEG XL files.** A file throws `InvalidImageContentException` when one of its Modular streams has more than 32 transforms, more than 4 delta palettes, or palettes with over 4,096 samples more than its channels, or when the patches of a frame cover more than 16 times its area.
+
+### ⚠️ Known Issues
+
+- **A few lossless JPEG XL files that 3.0.0 saved from floating-point images do not load correctly.** This can happen when 32-bit float samples lie outside 0 to 1. Such a file does not follow the format, and `djxl` does not read it correctly either. It usually throws `InvalidImageContentException`, but a very small image can load with wrong pixels. In tests it did not happen in 5,400 photos and smooth HDR scenes, and it happened in 2 of 18,000 small scenes and icons. To recover such a file, load it with 3.0.0 and save it in another format ([#508](https://github.com/PinataLabs/ImagePastel/issues/508)).
+
 ## v3.0.0 - 2026-12-10
 
 ### ⚠️ Breaking Changes

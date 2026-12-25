@@ -2,64 +2,23 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
-using PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
+#if NETCOREAPP3_0_OR_GREATER
+using System.Numerics;
+using System.Runtime.InteropServices;
+#endif
 
 namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Transform;
 
-/// <summary>The inverse of the reversible 5-3 wavelet transform (T.800 F.3), in integers.</summary>
-internal static class ReversibleWavelet
+/// <summary>The synthesis of the reversible 5-3 wavelet transform (T.800 F.3.8.1), in integers.</summary>
+internal readonly struct ReversibleWavelet : IWaveletSynthesis<int>
 {
-    /// <summary>
-    /// Rebuilds a tile-component from its sub-bands, in place. The buffer holds each resolution level's
-    /// sub-bands around the level below: HL to the right, LH underneath, HH diagonally.
-    /// </summary>
-    /// <param name="buffer">The coefficients, <paramref name="stride"/> per row.</param>
-    /// <param name="stride">The width of the tile-component at the decoded resolution.</param>
-    /// <param name="component">The tile-component.</param>
-    /// <param name="line">A scratch line as long as the larger side of the tile-component.</param>
-    public static void Inverse(int[] buffer, int stride, TileComponent component, int[] line)
-    {
-        for (int r = 1; r < component.DecodedResolutions; r++)
-        {
-            GridRectangle lower = component.Resolutions[r - 1].Bounds;
-            GridRectangle bounds = component.Resolutions[r].Bounds;
-
-            // T.800 F.3.2: the rows are synthesized first, then the columns.
-            for (int y = 0; y < bounds.Height; y++)
-            {
-                Span<int> row = line.AsSpan(0, bounds.Width);
-                WaveletLayout.Interleave(buffer.AsSpan(y * stride), 1, lower.Width, row, bounds.X0 & 1);
-                Synthesize(row, bounds.X0 & 1);
-                row.CopyTo(buffer.AsSpan(y * stride));
-            }
-
-            for (int x = 0; x < bounds.Width; x++)
-            {
-                Span<int> column = line.AsSpan(0, bounds.Height);
-                WaveletLayout.Interleave(buffer.AsSpan(x), stride, lower.Height, column, bounds.Y0 & 1);
-                Synthesize(column, bounds.Y0 & 1);
-                WaveletLayout.Scatter(column, buffer.AsSpan(x), stride);
-            }
-        }
-    }
-
-    /// <summary>
-    /// The 1D synthesis of T.800 F.3.8.1 on an interleaved line. The low-pass samples sit at the even
-    /// coordinates, and <paramref name="firstLow"/> is the index of the first of them.
-    /// </summary>
-    private static void Synthesize(Span<int> line, int firstLow)
+    /// <inheritdoc/>
+    public void SynthesizeRow(Span<int> line, int firstLow)
     {
         int length = line.Length;
         if (length == 1)
         {
-            // T.800 F.3.6: a single sample at an odd coordinate is a high-pass sample that holds twice the value.
-            // The standard gives no meaning to an odd one. OpenJPEG halves it towards zero, and its encoder
-            // writes such values for a tile one sample wide, so the decoder does the same.
-            if (firstLow == 1)
-            {
-                line[0] /= 2;
-            }
-
+            SynthesizeSingleSample(line, firstLow);
             return;
         }
 
@@ -76,6 +35,86 @@ internal static class ReversibleWavelet
             int left = line[i > 0 ? i - 1 : i + 1];
             int right = line[i + 1 < length ? i + 1 : i - 1];
             line[i] += (left + right) >> 1;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void SynthesizeStrip(Span<int> strip, int width, int firstLow)
+    {
+        int height = strip.Length / width;
+        if (height == 1)
+        {
+            SynthesizeSingleSample(strip, firstLow);
+            return;
+        }
+
+        for (int i = firstLow; i < height; i += 2)
+        {
+            ReadOnlySpan<int> above = strip.Slice((i > 0 ? i - 1 : i + 1) * width, width);
+            ReadOnlySpan<int> below = strip.Slice((i + 1 < height ? i + 1 : i - 1) * width, width);
+            LiftLow(strip.Slice(i * width, width), above, below);
+        }
+
+        for (int i = 1 - firstLow; i < height; i += 2)
+        {
+            ReadOnlySpan<int> above = strip.Slice((i > 0 ? i - 1 : i + 1) * width, width);
+            ReadOnlySpan<int> below = strip.Slice((i + 1 < height ? i + 1 : i - 1) * width, width);
+            LiftHigh(strip.Slice(i * width, width), above, below);
+        }
+    }
+
+    // T.800 F.3.6: a single sample at an odd coordinate is a high-pass sample that holds twice the value.
+    // The standard gives no meaning to an odd one. OpenJPEG halves it towards zero, and its encoder
+    // writes such values for a tile one sample wide, so the decoder does the same.
+    private static void SynthesizeSingleSample(Span<int> samples, int firstLow)
+    {
+        if (firstLow == 1)
+        {
+            for (int x = 0; x < samples.Length; x++)
+            {
+                samples[x] /= 2;
+            }
+        }
+    }
+
+    private static void LiftLow(Span<int> row, ReadOnlySpan<int> above, ReadOnlySpan<int> below)
+    {
+        int x = 0;
+#if NETCOREAPP3_0_OR_GREATER
+        Span<Vector<int>> rows = MemoryMarshal.Cast<int, Vector<int>>(row);
+        ReadOnlySpan<Vector<int>> aboves = MemoryMarshal.Cast<int, Vector<int>>(above);
+        ReadOnlySpan<Vector<int>> belows = MemoryMarshal.Cast<int, Vector<int>>(below);
+        Vector<int> two = new(2);
+        for (int v = 0; v < rows.Length; v++)
+        {
+            rows[v] -= Vector.ShiftRightArithmetic(aboves[v] + belows[v] + two, 2);
+        }
+
+        x = rows.Length * Vector<int>.Count;
+#endif
+        for (; x < row.Length; x++)
+        {
+            row[x] -= (above[x] + below[x] + 2) >> 2;
+        }
+    }
+
+    private static void LiftHigh(Span<int> row, ReadOnlySpan<int> above, ReadOnlySpan<int> below)
+    {
+        int x = 0;
+#if NETCOREAPP3_0_OR_GREATER
+        Span<Vector<int>> rows = MemoryMarshal.Cast<int, Vector<int>>(row);
+        ReadOnlySpan<Vector<int>> aboves = MemoryMarshal.Cast<int, Vector<int>>(above);
+        ReadOnlySpan<Vector<int>> belows = MemoryMarshal.Cast<int, Vector<int>>(below);
+        for (int v = 0; v < rows.Length; v++)
+        {
+            rows[v] += Vector.ShiftRightArithmetic(aboves[v] + belows[v], 1);
+        }
+
+        x = rows.Length * Vector<int>.Count;
+#endif
+        for (; x < row.Length; x++)
+        {
+            row[x] += (above[x] + below[x]) >> 1;
         }
     }
 }

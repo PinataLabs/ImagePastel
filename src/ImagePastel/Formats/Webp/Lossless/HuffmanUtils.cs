@@ -13,11 +13,7 @@ internal static class HuffmanUtils
 {
     public const int HuffmanTableBits = 8;
 
-    public const int HuffmanPackedBits = 6;
-
     public const int HuffmanTableMask = (1 << HuffmanTableBits) - 1;
-
-    public const uint HuffmanPackedTableSize = 1u << HuffmanPackedBits;
 
     // Pre-reversed 4-bit values.
     private static readonly byte[] ReversedBits =
@@ -306,19 +302,17 @@ internal static class HuffmanUtils
         return tokenPos;
     }
 
-    public static int BuildHuffmanTable(Span<HuffmanCode> table, int rootBits, int[] codeLengths, int codeLengthsSize)
+    public static int BuildHuffmanTable(Span<HuffmanCode> table, int rootBits, int[] codeLengths, int codeLengthsSize, Span<int> sorted)
     {
         DebugGuard.MustBeGreaterThan(rootBits, 0, nameof(rootBits));
         DebugGuard.NotNull(codeLengths, nameof(codeLengths));
         DebugGuard.MustBeGreaterThan(codeLengthsSize, 0, nameof(codeLengthsSize));
 
-        // sorted[codeLengthsSize] is a pre-allocated array for sorting symbols by code length.
-        int[] sorted = new int[codeLengthsSize];
         int totalSize = 1 << rootBits; // total size root table + 2nd level table.
         int len; // current code length.
         int symbol; // symbol index in original or sorted table.
-        int[] counts = new int[WebpConstants.MaxAllowedCodeLength + 1]; // number of codes of each length.
-        int[] offsets = new int[WebpConstants.MaxAllowedCodeLength + 1]; // offsets in sorted table for each length.
+        Span<int> counts = stackalloc int[WebpConstants.MaxAllowedCodeLength + 1]; // number of codes of each length.
+        Span<int> offsets = stackalloc int[WebpConstants.MaxAllowedCodeLength + 1]; // offsets in sorted table for each length.
 
         // Build histogram of code lengths.
         for (symbol = 0; symbol < codeLengthsSize; ++symbol)
@@ -604,7 +598,7 @@ internal static class HuffmanUtils
     /// Returns the table width of the next 2nd level table. count is the histogram of bit lengths for the remaining symbols,
     /// len is the code length of the next processed symbol.
     /// </summary>
-    private static int NextTableBitSize(int[] count, int len, int rootBits)
+    private static int NextTableBitSize(Span<int> count, int len, int rootBits)
     {
         int left = 1 << (len - rootBits);
         while (len < WebpConstants.MaxAllowedCodeLength)

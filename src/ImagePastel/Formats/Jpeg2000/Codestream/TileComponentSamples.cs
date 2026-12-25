@@ -7,7 +7,8 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 
 /// <summary>
 /// The coefficients of one tile-component, which the inverse transforms turn into its samples in place. A
-/// reversible tile-component holds integers and an irreversible one holds reals.
+/// reversible tile-component holds integers and an irreversible one holds reals. A tile-component with no coded
+/// block holds neither: its coefficients are all zero, and so are its samples.
 /// </summary>
 internal sealed class TileComponentSamples
 {
@@ -22,6 +23,9 @@ internal sealed class TileComponentSamples
 
     /// <summary>Gets the coefficients of an irreversible tile-component, or <see langword="null"/>.</summary>
     public float[] Reals { get; }
+
+    /// <summary>Gets a value indicating whether every sample is zero and no array holds them.</summary>
+    public bool IsZero => this.Integers is null && this.Reals is null;
 
     /// <summary>
     /// Undoes the region of interest shift (T.800 H.1) and the quantization (T.800 E.1) of a decoded code-block,
@@ -80,6 +84,12 @@ internal sealed class TileComponentSamples
         {
             int source = y * bounds.Width;
             Span<int> row = destination.AsSpan(((bounds.Y0 - target.Y0 + y) * target.Width) + bounds.X0 - target.X0, bounds.Width);
+            if (this.IsZero)
+            {
+                row.Fill(Math.Clamp(shift, min, max));
+                continue;
+            }
+
             for (int x = 0; x < row.Length; x++)
             {
                 if (this.Integers is not null)

@@ -35,11 +35,24 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
         using var bitReader = new ModifiedHuffmanBitReader(stream, this.FillOrder, byteCount, this.Allocator);
+        try
+        {
+            this.DecodeRows(bitReader, buffer);
+        }
+        finally
+        {
+            // The error of a strip that is cut by the end of the file is ignored.
+            this.ExcessByteCount = bitReader.CountExcessBytes(stripHeight, buffer.Length);
+        }
+    }
 
+    private void DecodeRows(ModifiedHuffmanBitReader bitReader, Span<byte> buffer)
+    {
         uint bitsWritten = 0;
         uint pixelsWritten = 0;
         while (bitReader.HasMoreData)
         {
+            long start = bitReader.BitPosition;
             bitReader.ReadNextRun();
 
             if (bitReader.RunLength > 0)
@@ -50,6 +63,10 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
                 bitsWritten += bitReader.RunLength;
                 pixelsWritten += bitReader.RunLength;
             }
+            else
+            {
+                bitReader.EmptyBits += bitReader.BitPosition - start;
+            }
 
             if (pixelsWritten == this.Width)
             {
@@ -58,6 +75,12 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
 
                 // Each row starts on a byte boundary.
                 bitsWritten = (bitsWritten + 7) & ~7u;
+
+                // The byte count of a strip can be larger than its data.
+                if (bitsWritten == buffer.Length * 8L)
+                {
+                    return;
+                }
             }
         }
 

@@ -41,14 +41,15 @@ public static partial class ParallelRowIterator
         [MethodImpl(InliningOptions.ShortMethod)]
         public void Invoke(int i)
         {
-            int yMin = this.minY + (i * this.stepY);
+            long start = this.minY + ((long)i * this.stepY);
 
-            if (yMin >= this.maxY)
+            if (start >= this.maxY)
             {
                 return;
             }
 
-            int yMax = Math.Min(yMin + this.stepY, this.maxY);
+            int yMin = (int)start;
+            int yMax = (int)Math.Min(start + this.stepY, this.maxY);
 
             for (int y = yMin; y < yMax; y++)
             {
@@ -89,14 +90,15 @@ public static partial class ParallelRowIterator
         [MethodImpl(InliningOptions.ShortMethod)]
         public void Invoke(int i)
         {
-            int yMin = this.minY + (i * this.stepY);
+            long start = this.minY + ((long)i * this.stepY);
 
-            if (yMin >= this.maxY)
+            if (start >= this.maxY)
             {
                 return;
             }
 
-            int yMax = Math.Min(yMin + this.stepY, this.maxY);
+            int yMin = (int)start;
+            int yMax = (int)Math.Min(start + this.stepY, this.maxY);
 
             using IMemoryOwner<TBuffer> buffer = this.allocator.Allocate<TBuffer>(this.width);
 
@@ -133,14 +135,15 @@ public static partial class ParallelRowIterator
         [MethodImpl(InliningOptions.ShortMethod)]
         public void Invoke(int i)
         {
-            int yMin = this.minY + (i * this.stepY);
+            long start = this.minY + ((long)i * this.stepY);
 
-            if (yMin >= this.maxY)
+            if (start >= this.maxY)
             {
                 return;
             }
 
-            int yMax = Math.Min(yMin + this.stepY, this.maxY);
+            int yMin = (int)start;
+            int yMax = (int)Math.Min(start + this.stepY, this.maxY);
             var rows = new RowInterval(yMin, yMax);
 
             // Skip the safety copy when invoking a potentially impure method on a readonly field
@@ -179,14 +182,15 @@ public static partial class ParallelRowIterator
         [MethodImpl(InliningOptions.ShortMethod)]
         public void Invoke(int i)
         {
-            int yMin = this.minY + (i * this.stepY);
+            long start = this.minY + ((long)i * this.stepY);
 
-            if (yMin >= this.maxY)
+            if (start >= this.maxY)
             {
                 return;
             }
 
-            int yMax = Math.Min(yMin + this.stepY, this.maxY);
+            int yMin = (int)start;
+            int yMax = (int)Math.Min(start + this.stepY, this.maxY);
             var rows = new RowInterval(yMin, yMax);
 
             using IMemoryOwner<TBuffer> buffer = this.allocator.Allocate<TBuffer>(this.width);

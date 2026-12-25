@@ -645,9 +645,25 @@ internal static partial class JxlDct
         Span<float> tmp = scratch.Slice(2 * n, 2 * n);
         for (int i = 0; i < m; i++)
         {
+            bool isConstant = true;
             for (int k = 0; k < n; k++)
             {
-                column[k] = from[(k * fromStride) + i];
+                float value = from[(k * fromStride) + i];
+                column[k] = value;
+                isConstant &= k == 0 || value == 0;
+            }
+
+            // A negative zero is left out, as the additions make some of its outputs positive.
+            if (isConstant && BitConverter.SingleToInt32Bits(column[0]) != int.MinValue)
+            {
+                // The transform would only add zeros to the first coefficient. Most columns of a smooth area are like this.
+                float value = column[0];
+                for (int k = 0; k < n; k++)
+                {
+                    to[(k * toStride) + i] = value;
+                }
+
+                continue;
             }
 
             Idct1DImpl(n, column, output, tmp);
@@ -659,7 +675,7 @@ internal static partial class JxlDct
     }
 
     // IDCT1DImpl<N>. from and to may be the same: from is read before to is written.
-    private static void Idct1DImpl(int n, ReadOnlySpan<float> from, Span<float> to, Span<float> scratch)
+    internal static void Idct1DImpl(int n, ReadOnlySpan<float> from, Span<float> to, Span<float> scratch)
     {
         if (n == 1)
         {

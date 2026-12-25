@@ -66,6 +66,18 @@ internal sealed class JxlModularChannel : IDisposable
     /// <returns>The samples of the row.</returns>
     public Span<int> Row(int y) => this.plane.DangerousGetRowSpan(y).Slice(0, this.W);
 
+    /// <summary>Gets the samples of several rows, if they follow each other in memory.</summary>
+    /// <param name="y">The first row.</param>
+    /// <param name="count">The number of rows.</param>
+    /// <param name="rows">The samples.</param>
+    /// <returns><see langword="true"/> if they do.</returns>
+    public bool TryGetRows(int y, int count, out Span<int> rows)
+    {
+        bool isContiguous = this.plane.Width == this.W && this.plane.FastMemoryGroup.Count == 1;
+        rows = isContiguous ? this.plane.DangerousGetSingleSpan().Slice(y * this.W, count * this.W) : default;
+        return isContiguous;
+    }
+
     /// <summary>Reallocates the plane if its size no longer matches <see cref="W"/> and <see cref="H"/>.</summary>
     public void Shrink()
     {

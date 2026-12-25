@@ -22,6 +22,4 @@ internal class Vp8LMetadata
     public int NumHTreeGroups { get; set; }
 
     public HTreeGroup[] HTreeGroups { get; set; }
-
-    public HuffmanCode[] HuffmanTables { get; set; }
 }

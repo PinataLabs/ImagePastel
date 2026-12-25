@@ -36,9 +36,8 @@ internal sealed partial class JxlModularFrameDecoder : IDisposable
     private bool haveSomething;
     private bool useFullImage = true;
     private bool allSameShift;
-    private List<JxlPropertyDecisionNode> tree = new();
+    private JxlContextTree tree;
     private JxlAnsCode code = new();
-    private byte[] contextMap = Array.Empty<byte>();
 
     /// <summary>Initializes a new instance of the <see cref="JxlModularFrameDecoder"/> class.</summary>
     /// <param name="allocator">The allocator.</param>
@@ -66,7 +65,7 @@ internal sealed partial class JxlModularFrameDecoder : IDisposable
     public IReadOnlyList<JxlTransform> GlobalTransforms => this.globalHeader.Transforms;
 
     /// <summary>Gets the global MA tree, as <see cref="DecodeGlobalInfo"/> read it; empty when the frame has none.</summary>
-    public IReadOnlyList<JxlPropertyDecisionNode> GlobalTree => this.tree;
+    public IReadOnlyList<JxlPropertyDecisionNode> GlobalTree => this.tree?.Nodes ?? new List<JxlPropertyDecisionNode>();
 
     /// <summary>Reads the global Modular stream from the DC global section.</summary>
     /// <param name="reader">The reader.</param>
@@ -88,9 +87,9 @@ internal sealed partial class JxlModularFrameDecoder : IDisposable
         if (hasTree)
         {
             long treeSizeLimit = Math.Min(1L << 22, 1024 + (this.frameDim.XSize * this.frameDim.YSize * (nbChans + nbExtra) / 16));
-            this.tree = JxlMaTree.DecodeTree(reader, treeSizeLimit);
+            List<JxlPropertyDecisionNode> nodes = JxlMaTree.DecodeTree(reader, treeSizeLimit);
             this.code = new JxlAnsCode();
-            this.contextMap = JxlEntropyDecoder.DecodeHistograms(reader, (this.tree.Count + 1) / 2, this.code);
+            this.tree = new JxlContextTree(nodes, JxlEntropyDecoder.DecodeHistograms(reader, (nodes.Count + 1) / 2, this.code));
         }
 
         if (!this.doColor)
@@ -151,7 +150,7 @@ internal sealed partial class JxlModularFrameDecoder : IDisposable
                 MaxChanSize = this.frameDim.GroupDimension,
                 GroupDim = this.frameDim.GroupDimension,
             };
-            JxlModularDecoder.ModularGenericDecompress(reader, gi, this.globalHeader, JxlModularStreamId.Global, options, undoTransforms: false, this.tree, this.code, this.contextMap, this.cancellationToken);
+            JxlModularDecoder.ModularGenericDecompress(reader, gi, this.globalHeader, JxlModularStreamId.Global, options, undoTransforms: false, this.tree, this.code, this.cancellationToken);
 
             this.haveSomething = false;
             for (int c = 0; c < gi.Channel.Count; c++)
@@ -251,7 +250,7 @@ internal sealed partial class JxlModularFrameDecoder : IDisposable
         }
 
         JxlModularOptions options = new();
-        JxlModularDecoder.ModularGenericDecompress(reader, gi, null, (int)streamId, options, undoTransforms: true, this.tree, this.code, this.contextMap, this.cancellationToken);
+        JxlModularDecoder.ModularGenericDecompress(reader, gi, null, (int)streamId, options, undoTransforms: true, this.tree, this.code, this.cancellationToken);
 
         if (!this.useFullImage)
         {

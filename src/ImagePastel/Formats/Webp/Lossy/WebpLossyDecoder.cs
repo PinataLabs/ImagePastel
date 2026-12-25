@@ -60,6 +60,11 @@ internal sealed class WebpLossyDecoder
     public void Decode<TPixel>(Buffer2D<TPixel> pixels, int width, int height, WebpImageInfo info)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        if (info.Features is { Alpha: true, AlphaData: null })
+        {
+            WebpThrowHelper.ThrowInvalidImageContentException("The alpha chunk is missing");
+        }
+
         // Paragraph 9.2: color space and clamp type follow.
         sbyte colorSpace = (sbyte)this.bitReader.ReadValue(1);
         sbyte clampType = (sbyte)this.bitReader.ReadValue(1);
@@ -140,20 +145,21 @@ internal sealed class WebpLossyDecoder
     private void DecodePixelValues<TPixel>(int width, int height, Span<byte> pixelData, Buffer2D<TPixel> decodedPixels, IMemoryOwner<byte> alpha)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        TPixel color = default;
+        using IMemoryOwner<Bgra32> rowBuffer = this.memoryAllocator.Allocate<Bgra32>(width);
+        Span<Bgra32> row = rowBuffer.GetSpan();
         Span<byte> alphaSpan = alpha.Memory.Span;
         Span<Bgr24> pixelsBgr = MemoryMarshal.Cast<byte, Bgr24>(pixelData);
         for (int y = 0; y < height; y++)
         {
-            int yMulWidth = y * width;
-            Span<TPixel> decodedPixelRow = decodedPixels.DangerousGetRowSpan(y);
-            for (int x = 0; x < width; x++)
+            Span<Bgr24> bgrRow = pixelsBgr.Slice(y * width, width);
+            Span<byte> alphaRow = alphaSpan.Slice(y * width, width);
+            for (int x = 0; x < row.Length; x++)
             {
-                int offset = yMulWidth + x;
-                Bgr24 bgr = pixelsBgr[offset];
-                color.FromBgra32(new Bgra32(bgr.R, bgr.G, bgr.B, alphaSpan[offset]));
-                decodedPixelRow[x] = color;
+                Bgr24 bgr = bgrRow[x];
+                row[x] = new Bgra32(bgr.R, bgr.G, bgr.B, alphaRow[x]);
             }
+
+            PixelOperations<TPixel>.Instance.FromBgra32(this.configuration, row, decodedPixels.DangerousGetRowSpan(y));
         }
     }
 
@@ -162,8 +168,9 @@ internal sealed class WebpLossyDecoder
         for (dec.MbY = 0; dec.MbY < dec.BottomRightMbY; ++dec.MbY)
         {
             // Parse bitstream for this row.
-            long bitreaderIdx = dec.MbY & dec.NumPartsMinusOne;
+            int bitreaderIdx = dec.MbY & dec.NumPartsMinusOne;
             Vp8BitReader bitreader = dec.Vp8BitReaders[bitreaderIdx];
+            bool isDataMissing = this.IsDataMissing(dec);
 
             // Parse intra mode mode row.
             for (int mbX = 0; mbX < dec.MbWidth; ++mbX)
@@ -182,6 +189,124 @@ internal sealed class WebpLossyDecoder
 
             // Reconstruct, filter and emit the row.
             this.ProcessRow(dec, io);
+
+            if (isDataMissing)
+            {
+                // The row only had zero bits, and so do the rows after it.
+                ++dec.MbY;
+                this.ReconstructMissingRows(dec, io);
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether all partitions are read past their end, so that only zero bits are left.
+    /// </summary>
+    private bool IsDataMissing(Vp8Decoder dec)
+    {
+        if (!this.bitReader.IsPastEnd)
+        {
+            return false;
+        }
+
+        for (int i = 0; i <= dec.NumPartsMinusOne; i++)
+        {
+            if (!dec.Vp8BitReaders[i].IsPastEnd)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Reconstructs the rows from the current one on. They have the same modes as the row before, and no coefficients.
+    /// </summary>
+    private void ReconstructMissingRows(Vp8Decoder dec, Vp8Io io)
+    {
+        int lastRow = dec.BottomRightMbY - 1;
+        int stateSize = GetRowStateSize(dec);
+        using IMemoryOwner<byte> stateBuffer = this.memoryAllocator.Allocate<byte>(stateSize * 2);
+        Span<byte> previousState = stateBuffer.GetSpan().Slice(0, stateSize);
+        Span<byte> state = stateBuffer.GetSpan().Slice(stateSize, stateSize);
+        SaveRowState(dec, previousState);
+        for (; dec.MbY <= lastRow; ++dec.MbY)
+        {
+            this.ProcessRow(dec, io);
+            if (dec.MbY >= lastRow - 1)
+            {
+                continue;
+            }
+
+            SaveRowState(dec, state);
+            if (state.SequenceEqual(previousState))
+            {
+                // The next rows start from the same state, so they are the same up to the last row, which also has the bottom edge.
+                RepeatRow(dec, io, lastRow - 1);
+                dec.MbY = lastRow - 1;
+            }
+
+            Span<byte> tmp = previousState;
+            previousState = state;
+            state = tmp;
+        }
+    }
+
+    /// <summary>
+    /// Copies the output of the current macroblock row to the rows after it.
+    /// </summary>
+    private static void RepeatRow(Vp8Decoder dec, Vp8Io io, int lastRow)
+    {
+        // The output is behind the macroblock row by the rows that the filter of the next row can change, and one row of the upsampler.
+        const int bytesPerPixel = 3;
+        int rowSize = 16 * io.Width * bytesPerPixel;
+        int delay = (WebpConstants.FilterExtraRows[(int)dec.Filter] + 1) * io.Width * bytesPerPixel;
+        Span<byte> pixels = dec.Pixels.GetSpan();
+        Span<byte> source = pixels.Slice((dec.MbY * rowSize) - delay, rowSize);
+        for (int mbY = dec.MbY + 1; mbY <= lastRow; mbY++)
+        {
+            source.CopyTo(pixels.Slice((mbY * rowSize) - delay));
+        }
+    }
+
+    private static int GetRowStateSize(Vp8Decoder dec)
+    {
+        int extraRows = WebpConstants.FilterExtraRows[(int)dec.Filter];
+        return (dec.MbWidth * (16 + 8 + 8))
+            + (extraRows * dec.CacheYStride)
+            + (extraRows / 2 * dec.CacheUvStride * 2)
+            + dec.TmpYBuffer.Length()
+            + dec.TmpUBuffer.Length()
+            + dec.TmpVBuffer.Length();
+    }
+
+    /// <summary>
+    /// Saves everything that a macroblock row without data takes from the row before it.
+    /// </summary>
+    private static void SaveRowState(Vp8Decoder dec, Span<byte> state)
+    {
+        foreach (Vp8TopSamples top in dec.YuvTopSamples)
+        {
+            Append(top.Y, ref state);
+            Append(top.U, ref state);
+            Append(top.V, ref state);
+        }
+
+        int extraRows = WebpConstants.FilterExtraRows[(int)dec.Filter];
+        int extraUv = extraRows / 2 * dec.CacheUvStride;
+        Append(dec.CacheY.GetSpan().Slice(0, extraRows * dec.CacheYStride), ref state);
+        Append(dec.CacheU.GetSpan().Slice(0, extraUv), ref state);
+        Append(dec.CacheV.GetSpan().Slice(0, extraUv), ref state);
+        Append(dec.TmpYBuffer.GetSpan(), ref state);
+        Append(dec.TmpUBuffer.GetSpan(), ref state);
+        Append(dec.TmpVBuffer.GetSpan(), ref state);
+
+        static void Append(ReadOnlySpan<byte> source, ref Span<byte> destination)
+        {
+            source.CopyTo(destination);
+            destination = destination.Slice(source.Length);
         }
     }
 
@@ -804,8 +929,9 @@ internal sealed class WebpLossyDecoder
         if (dec.Filter != LoopFilter.None)
         {
             Vp8FilterInfo precomputedFilterInfo = dec.FilterStrength[blockData.Segment, blockData.IsI4x4 ? 1 : 0];
-            dec.FilterInfo[dec.MbX] = (Vp8FilterInfo)precomputedFilterInfo.DeepClone();
-            dec.FilterInfo[dec.MbX].UseInnerFiltering |= !skip;
+            Vp8FilterInfo filterInfo = dec.FilterInfo[dec.MbX];
+            filterInfo.CopyFrom(precomputedFilterInfo);
+            filterInfo.UseInnerFiltering |= !skip;
         }
     }
 
@@ -821,11 +947,7 @@ internal sealed class WebpLossyDecoder
         Vp8BandProbas[] acProba;
         Vp8MacroBlock leftMb = dec.LeftMacroBlock;
         short[] dst = block.Coeffs;
-        for (int i = 0; i < dst.Length; i++)
-        {
-            dst[i] = 0;
-        }
-
+        dst.AsSpan().Clear();
         if (block.IsI4x4)
         {
             first = 0;

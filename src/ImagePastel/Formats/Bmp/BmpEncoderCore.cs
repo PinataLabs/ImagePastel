@@ -307,7 +307,13 @@ internal sealed class BmpEncoderCore : IImageEncoderInternals
     }
 
     private IMemoryOwner<byte> AllocateRow(int width, int bytesPerPixel)
-        => this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, bytesPerPixel, this.padding);
+    {
+        IMemoryOwner<byte> row = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, bytesPerPixel, this.padding);
+
+        // The pixels of each row overwrite the rest of the buffer.
+        row.GetSpan().Slice(width * bytesPerPixel).Clear();
+        return row;
+    }
 
     /// <summary>
     /// Creates quantizer options limited to the given color count, keeping the dither settings of the configured quantizer.

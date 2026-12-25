@@ -88,7 +88,7 @@ internal sealed class Tile
             Subband[] bands = r == 0
                 ? [BuildBand(SubbandOrientation.LL, resolutionBounds, r, size, parameters, 0, 0)]
                 : BuildDetailBands(bounds, levels - r + 1, r, size, parameters, resolutions[r - 1].Bounds);
-            Precinct[] precincts = BuildPrecincts(resolutionBounds, bands, r, size, coding, tileBounds, budget);
+            PrecinctPartition precincts = BuildPrecincts(resolutionBounds, bands, r, size, coding, tileBounds, budget);
             resolutions[r] = new Resolution(resolutionBounds, bands, precincts);
         }
 
@@ -145,7 +145,7 @@ internal sealed class Tile
         return new Subband(orientation, bounds, bitPlanes, stepSize, bufferX, bufferY);
     }
 
-    private static Precinct[] BuildPrecincts(
+    private static PrecinctPartition BuildPrecincts(
         GridRectangle resolutionBounds,
         Subband[] bands,
         int resolution,
@@ -156,95 +156,13 @@ internal sealed class Tile
     {
         if (resolutionBounds.IsEmpty)
         {
-            return [];
+            return PrecinctPartition.Empty;
         }
 
-        int widthExponent = coding.PrecinctWidthExponent(resolution);
-        int heightExponent = coding.PrecinctHeightExponent(resolution);
-        int firstColumn = resolutionBounds.X0 >> widthExponent;
-        int firstRow = resolutionBounds.Y0 >> heightExponent;
-        long precinctsWide = GridMath.CeilingShift(resolutionBounds.X1, widthExponent) - firstColumn;
-        long precinctsHigh = GridMath.CeilingShift(resolutionBounds.Y1, heightExponent) - firstRow;
-
-        // T.800 B.7: above resolution 0 a precinct covers half its size in each sub-band, and a code-block is no larger than that.
-        int bandShift = resolution == 0 ? 0 : 1;
-        int blockWidthExponent = Math.Min(coding.CodeBlockWidthExponent, widthExponent - bandShift);
-        int blockHeightExponent = Math.Min(coding.CodeBlockHeightExponent, heightExponent - bandShift);
-
-        long blocks = 0;
-        foreach (Subband band in bands)
-        {
-            blocks += CountCells(band.Bounds, blockWidthExponent, blockHeightExponent);
-        }
-
-        budget.ChargeArray(precinctsWide * precinctsHigh, PrecinctBytes);
-        budget.Charge(blocks * CodeBlockBytes);
-
-        // T.800 B.12.1.3: a precinct column starts where the reference grid column is a multiple of this step.
-        int levelsBelowFull = coding.DecompositionLevels - resolution;
-        long stepX = ((long)size.HorizontalSeparation << widthExponent) << levelsBelowFull;
-        long stepY = ((long)size.VerticalSeparation << heightExponent) << levelsBelowFull;
-
-        Precinct[] precincts = new Precinct[precinctsWide * precinctsHigh];
-        for (int row = 0; row < precinctsHigh; row++)
-        {
-            for (int column = 0; column < precinctsWide; column++)
-            {
-                PrecinctBand[] precinctBands = new PrecinctBand[bands.Length];
-                for (int b = 0; b < bands.Length; b++)
-                {
-                    GridRectangle cell = Cell(firstColumn + column, firstRow + row, widthExponent - bandShift, heightExponent - bandShift);
-                    precinctBands[b] = BuildPrecinctBand(bands[b], Intersect(cell, bands[b].Bounds), blockWidthExponent, blockHeightExponent);
-                }
-
-                precincts[(row * precinctsWide) + column] = new Precinct(
-                    precinctBands,
-                    Math.Max(tileBounds.X0, (firstColumn + column) * stepX),
-                    Math.Max(tileBounds.Y0, (firstRow + row) * stepY));
-            }
-        }
-
+        PrecinctPartition precincts = new(resolutionBounds, bands, resolution, size, coding, tileBounds);
+        budget.ChargeArray(precincts.LongCount, PrecinctBytes);
+        budget.Charge(precincts.CountBlocks() * CodeBlockBytes);
+        precincts.Allocate();
         return precincts;
     }
-
-    private static PrecinctBand BuildPrecinctBand(Subband band, GridRectangle area, int blockWidthExponent, int blockHeightExponent)
-    {
-        if (area.IsEmpty)
-        {
-            return new PrecinctBand(band, [], 0);
-        }
-
-        int firstColumn = area.X0 >> blockWidthExponent;
-        int firstRow = area.Y0 >> blockHeightExponent;
-        int blocksWide = (int)GridMath.CeilingShift(area.X1, blockWidthExponent) - firstColumn;
-        int blocksHigh = (int)GridMath.CeilingShift(area.Y1, blockHeightExponent) - firstRow;
-        CodeBlock[] blocks = new CodeBlock[blocksWide * blocksHigh];
-        for (int row = 0; row < blocksHigh; row++)
-        {
-            for (int column = 0; column < blocksWide; column++)
-            {
-                GridRectangle cell = Cell(firstColumn + column, firstRow + row, blockWidthExponent, blockHeightExponent);
-                blocks[(row * blocksWide) + column] = new CodeBlock(Intersect(cell, area));
-            }
-        }
-
-        return new PrecinctBand(band, blocks, blocksWide);
-    }
-
-    private static long CountCells(GridRectangle area, int widthExponent, int heightExponent)
-        => area.IsEmpty
-            ? 0
-            : (GridMath.CeilingShift(area.X1, widthExponent) - (area.X0 >> widthExponent))
-                * (GridMath.CeilingShift(area.Y1, heightExponent) - (area.Y0 >> heightExponent));
-
-    /// <summary>Gets one cell of a partition whose cells are 2^<paramref name="widthExponent"/> by 2^<paramref name="heightExponent"/> and anchored at 0.</summary>
-    private static GridRectangle Cell(int column, int row, int widthExponent, int heightExponent)
-        => new(
-            column << widthExponent,
-            row << heightExponent,
-            (int)Math.Min(int.MaxValue, ((long)column + 1) << widthExponent),
-            (int)Math.Min(int.MaxValue, ((long)row + 1) << heightExponent));
-
-    private static GridRectangle Intersect(GridRectangle a, GridRectangle b)
-        => new(Math.Max(a.X0, b.X0), Math.Max(a.Y0, b.Y0), Math.Min(a.X1, b.X1), Math.Min(a.Y1, b.Y1));
 }
