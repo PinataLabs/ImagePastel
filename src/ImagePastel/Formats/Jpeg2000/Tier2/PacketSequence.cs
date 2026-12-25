@@ -139,7 +139,7 @@ internal sealed class PacketSequence
 
     private void AddRun(List<ResolutionRun> runs, int component, int resolution, int layerEnd)
     {
-        int precincts = this.tile.Components[component].Resolutions[resolution].Precincts.Length;
+        int precincts = this.tile.Components[component].Resolutions[resolution].Precincts.Count;
         int firstLayer = this.layersSent[component][resolution];
         if (precincts > 0 && firstLayer < layerEnd)
         {
@@ -184,25 +184,45 @@ internal sealed class PacketSequence
         }
 
         this.budget.ChargeArray(count, PositionBytes);
-        List<PrecinctPosition> positions = new((int)count);
+
+        // The precincts of each run are in order already, so the runs only have to be merged.
+        SortedSet<PrecinctPosition> next = [];
         for (int i = start; i < end; i++)
         {
-            ResolutionRun run = runs[i];
-            Precinct[] precincts = this.tile.Components[run.Component].Resolutions[run.Resolution].Precincts;
-            for (int p = 0; p < precincts.Length; p++)
-            {
-                positions.Add(new PrecinctPosition(precincts[p].ReferenceY, precincts[p].ReferenceX, run, p));
-            }
+            next.Add(this.Position(runs[i], 0));
         }
 
-        positions.Sort();
-        foreach (PrecinctPosition position in positions)
+        while (next.Count > 0)
         {
-            for (int layer = position.Run.FirstLayer; layer < layerEnd; layer++)
+            PrecinctPosition position = next.Min;
+            next.Remove(position);
+            int precinct = position.Precinct;
+            while (true)
             {
-                yield return new PacketAddress(position.Run.Component, position.Run.Resolution, position.Precinct, layer);
+                for (int layer = position.Run.FirstLayer; layer < layerEnd; layer++)
+                {
+                    yield return new PacketAddress(position.Run.Component, position.Run.Resolution, precinct, layer);
+                }
+
+                if (++precinct == position.Run.PrecinctCount)
+                {
+                    break;
+                }
+
+                PrecinctPosition following = this.Position(position.Run, precinct);
+                if (next.Count > 0 && following.CompareTo(next.Min) > 0)
+                {
+                    next.Add(following);
+                    break;
+                }
             }
         }
+    }
+
+    private PrecinctPosition Position(ResolutionRun run, int precinct)
+    {
+        PrecinctPartition precincts = this.tile.Components[run.Component].Resolutions[run.Resolution].Precincts;
+        return new PrecinctPosition(precincts.ReferenceY(precinct), precincts.ReferenceX(precinct), run, precinct);
     }
 
     /// <summary>One resolution level of one component, with the layers a volume sends for each of its precincts.</summary>

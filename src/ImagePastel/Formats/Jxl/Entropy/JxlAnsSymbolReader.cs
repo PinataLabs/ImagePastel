@@ -44,6 +44,9 @@ internal sealed class JxlAnsSymbolReader
     private uint numToCopy;
     private uint copyPos;
 
+    // The value of numDecoded after the last value that came from a copy.
+    private uint lastCopyEnd;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="JxlAnsSymbolReader"/> class. For ANS, this reads
     /// the initial 32-bit state.
@@ -91,6 +94,9 @@ internal sealed class JxlAnsSymbolReader
     /// </summary>
     public bool CheckAnsFinalState => this.state == JxlAnsParams.AnsSignature << 16;
 
+    /// <summary>Gets a value indicating whether the stream uses LZ77.</summary>
+    public bool HasLz77 => this.lz77Window != null;
+
     // Table of special distance codes from WebP lossless, as pairs: the offset within a row and the
     // number of rows.
     private static ReadOnlySpan<sbyte> SpecialDistances => new sbyte[]
@@ -125,7 +131,6 @@ internal sealed class JxlAnsSymbolReader
         uint splitToken = config.SplitToken;
         int msbInToken = (int)config.MsbInToken;
         int lsbInToken = (int)config.LsbInToken;
-        uint splitExponent = config.SplitExponent;
 
         // Fast-track version of hybrid integer decoding.
         if (token < splitToken)
@@ -133,10 +138,7 @@ internal sealed class JxlAnsSymbolReader
             return token;
         }
 
-        uint nbits = splitExponent - (uint)(msbInToken + lsbInToken) + ((token - splitToken) >> (msbInToken + lsbInToken));
-
-        // A count above 31 is invalid; libjxl clamps it rather than rejecting it.
-        nbits &= 31u;
+        uint nbits = config.RawBits(token);
         ulong low = token & ((1u << lsbInToken) - 1);
         ulong t = token >> lsbInToken;
         ulong bits = br.PeekBits((int)nbits);
@@ -163,6 +165,94 @@ internal sealed class JxlAnsSymbolReader
         return ReadHybridUintConfig(in this.configs[ctx], token, br);
     }
 
+    /// <summary>
+    /// Returns whether reading histogram <paramref name="ctx"/> now takes no bits and changes nothing, so that every
+    /// read of it gives the same value until another histogram is read.
+    /// </summary>
+    /// <param name="ctx">The histogram index.</param>
+    /// <param name="br">The reader.</param>
+    /// <returns><see langword="true"/> if the histogram has one value that costs no bits.</returns>
+    public bool IsFree(int ctx, JxlBitReader br)
+    {
+        br.Refill();
+        uint token;
+        if (this.usePrefixCode)
+        {
+            if (!this.huffmanData[ctx].TryPeekFreeSymbol(br, out int value))
+            {
+                return false;
+            }
+
+            token = (uint)value;
+        }
+        else
+        {
+            // A histogram of one symbol keeps the state. So does no other that reads no bits, but a state below
+            // 2^16, which only a corrupt stream starts with, is refilled from the reader.
+            JxlAliasSymbol symbol = this.LookupAns(ctx);
+            if (symbol.Freq != JxlAnsParams.AnsTabSize || this.state < (1u << 16))
+            {
+                return false;
+            }
+
+            token = (uint)symbol.Value;
+        }
+
+        return token < this.lz77Threshold && this.configs[ctx].RawBits(token) == 0;
+    }
+
+    /// <summary>
+    /// Skips <paramref name="count"/> values if they must equal the last <paramref name="count"/> values. The caller
+    /// knows that they would use the same histograms as those did.
+    /// </summary>
+    /// <param name="count">The number of values, no more than were read.</param>
+    /// <param name="histogramsAreFree">Whether every histogram that the values use is free (<see cref="IsFree"/>).</param>
+    /// <returns><see langword="true"/> if the values were skipped.</returns>
+    public bool TryRepeat(int count, bool histogramsAreFree)
+    {
+        uint[] window = this.lz77Window;
+        if (window == null)
+        {
+            return histogramsAreFree;
+        }
+
+        if (count > WindowSize / 2)
+        {
+            return false;
+        }
+
+        uint last = unchecked(this.numDecoded - (uint)count);
+        if (this.numToCopy > 0)
+        {
+            // A copy from a short distance reads what it writes, so its values repeat with that distance.
+            uint distance = unchecked(this.numDecoded - this.copyPos);
+            int first = (int)Math.Min(distance, (uint)count);
+            if (this.numToCopy < count
+                || !WindowEquals(window, this.copyPos, last, first)
+                || !WindowEquals(window, unchecked(last + (uint)first), last, count - first))
+            {
+                return false;
+            }
+
+            this.numToCopy -= (uint)count;
+            this.copyPos = unchecked(this.copyPos + (uint)count);
+            this.lastCopyEnd = unchecked(this.numDecoded + (uint)count);
+        }
+        else if (!histogramsAreFree || unchecked(this.numDecoded - this.lastCopyEnd) < (uint)count)
+        {
+            // The next values come from the histograms. They equal the last ones only if those did too: a copy, which
+            // may have started in an earlier channel, can have given other values than the histograms do.
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            window[unchecked(this.numDecoded++) & WindowMask] = window[unchecked(last++) & WindowMask];
+        }
+
+        return true;
+    }
+
     /// <summary>Reads one value for context <paramref name="ctx"/>, mapped to a histogram by <paramref name="contextMap"/>.</summary>
     /// <param name="ctx">The context.</param>
     /// <param name="br">The reader.</param>
@@ -175,6 +265,19 @@ internal sealed class JxlAnsSymbolReader
     {
         int dist = SpecialDistances[2 * index] + (multiplier * SpecialDistances[(2 * index) + 1]);
         return dist > 1 ? dist : 1;
+    }
+
+    private static bool WindowEquals(uint[] window, uint a, uint b, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (window[unchecked(a + (uint)i) & WindowMask] != window[unchecked(b + (uint)i) & WindowMask])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private uint ReadHybridUintClusteredLz77(int ctx, JxlBitReader br)
@@ -248,6 +351,7 @@ internal sealed class JxlAnsSymbolReader
         uint ret = window[unchecked(this.copyPos++) & WindowMask];
         this.numToCopy--;
         window[unchecked(this.numDecoded++) & WindowMask] = ret;
+        this.lastCopyEnd = this.numDecoded;
         return ret;
     }
 
@@ -263,11 +367,16 @@ internal sealed class JxlAnsSymbolReader
     }
 
     [MethodImpl(InliningOptions.ShortMethod)]
-    private uint ReadSymbolAnsWithoutRefill(int histoIdx, JxlBitReader br)
+    private JxlAliasSymbol LookupAns(int histoIdx)
     {
         uint res = this.state & (JxlAnsParams.AnsTabSize - 1u);
+        return JxlAliasTable.Lookup(this.aliasTables, histoIdx << this.logAlphaSize, res, this.logEntrySize, this.entrySizeMinus1);
+    }
 
-        JxlAliasSymbol symbol = JxlAliasTable.Lookup(this.aliasTables, histoIdx << this.logAlphaSize, res, this.logEntrySize, this.entrySizeMinus1);
+    [MethodImpl(InliningOptions.ShortMethod)]
+    private uint ReadSymbolAnsWithoutRefill(int histoIdx, JxlBitReader br)
+    {
+        JxlAliasSymbol symbol = this.LookupAns(histoIdx);
         this.state = unchecked((symbol.Freq * (this.state >> JxlAnsParams.AnsLogTabSize)) + symbol.Offset);
 
         // Renormalize: shift in 16 bits when the state drops below 2^16.

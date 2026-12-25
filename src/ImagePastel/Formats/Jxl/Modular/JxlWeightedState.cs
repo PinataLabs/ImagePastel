@@ -6,6 +6,7 @@
 
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Fields;
 
@@ -23,6 +24,9 @@ internal sealed class JxlWeightedState
     /// <summary>The number of properties the predictor contributes to the MA tree.</summary>
     public const int NumProperties = 1;
 
+    /// <summary>The number of errors <see cref="UpdateErrors"/> records per sample: one per sub-predictor, and the prediction's.</summary>
+    public const int StoredErrorsPerSample = NumPredictors + 1;
+
     private const int PredExtraBits = 3;
 
     private const long PredictionRound = ((1 << PredExtraBits) >> 1) - 1;
@@ -39,25 +43,46 @@ internal sealed class JxlWeightedState
         294337, 289262, 284359, 279620, 275036, 270600, 266305, 262144,
     };
 
-    private readonly long[] prediction = new long[NumPredictors];
-
-    private readonly uint[][] predErrors = new uint[NumPredictors][];
+    // Two rows of xsize + 2 samples: the error of each sub-prediction, and of the prediction. Odd rows use the first.
+    private readonly uint[] predErrors;
 
     private readonly int[] error;
 
-    private readonly JxlWeightedHeader header;
+    // The fields of the header, which has no others.
+    private readonly uint maxWeight0;
+    private readonly uint maxWeight1;
+    private readonly uint maxWeight2;
+    private readonly uint maxWeight3;
+    private readonly long p1C;
+    private readonly long p2C;
+    private readonly long p3Ca;
+    private readonly long p3Cb;
+    private readonly long p3Cc;
+    private readonly long p3Cd;
+    private readonly long p3Ce;
+
+    private long prediction0;
+    private long prediction1;
+    private long prediction2;
+    private long prediction3;
 
     // The prediction *before* removing the added bits.
     private long pred;
 
     public JxlWeightedState(JxlWeightedHeader header, int xsize)
     {
-        this.header = header;
-        for (int i = 0; i < NumPredictors; i++)
-        {
-            this.predErrors[i] = new uint[(xsize + 2) * 2];
-        }
-
+        this.maxWeight0 = header.W[0];
+        this.maxWeight1 = header.W[1];
+        this.maxWeight2 = header.W[2];
+        this.maxWeight3 = header.W[3];
+        this.p1C = header.P1C;
+        this.p2C = header.P2C;
+        this.p3Ca = header.P3Ca;
+        this.p3Cb = header.P3Cb;
+        this.p3Cc = header.P3Cc;
+        this.p3Cd = header.P3Cd;
+        this.p3Ce = header.P3Ce;
+        this.predErrors = new uint[(xsize + 2) * 2 * NumPredictors];
         this.error = new int[(xsize + 2) * 2];
     }
 
@@ -84,13 +109,13 @@ internal sealed class JxlWeightedState
         int posN = prevRow + x;
         int posNE = x < xsize - 1 ? posN + 1 : posN;
         int posNW = x > 0 ? posN - 1 : posN;
-        Span<uint> weights = stackalloc uint[NumPredictors];
-        for (int i = 0; i < NumPredictors; i++)
-        {
-            uint[] e = this.predErrors[i];
-            weights[i] = unchecked(e[posN] + e[posNE] + e[posNW]);
-            weights[i] = ErrorWeight(weights[i], this.header.W[i]);
-        }
+        ReadOnlySpan<uint> errorsN = this.predErrors.AsSpan(posN * NumPredictors, NumPredictors);
+        ReadOnlySpan<uint> errorsNE = this.predErrors.AsSpan(posNE * NumPredictors, NumPredictors);
+        ReadOnlySpan<uint> errorsNW = this.predErrors.AsSpan(posNW * NumPredictors, NumPredictors);
+        uint weight0 = ErrorWeight(unchecked(errorsN[0] + errorsNE[0] + errorsNW[0]), this.maxWeight0);
+        uint weight1 = ErrorWeight(unchecked(errorsN[1] + errorsNE[1] + errorsNW[1]), this.maxWeight1);
+        uint weight2 = ErrorWeight(unchecked(errorsN[2] + errorsNE[2] + errorsNW[2]), this.maxWeight2);
+        uint weight3 = ErrorWeight(unchecked(errorsN[3] + errorsNE[3] + errorsNW[3]), this.maxWeight3);
 
         n = AddBits(n);
         w = AddBits(w);
@@ -125,27 +150,49 @@ internal sealed class JxlWeightedState
             properties[offset] = unchecked((int)p);
         }
 
+        long prediction0;
+        long prediction1;
+        long prediction2;
+        long prediction3;
         unchecked
         {
-            this.prediction[0] = w + ne - n;
-            this.prediction[1] = n - (((sumWN + teNE) * this.header.P1C) >> 5);
-            this.prediction[2] = w - (((sumWN + teNW) * this.header.P2C) >> 5);
-            this.prediction[3] = n - (((teNW * this.header.P3Ca) + (teN * this.header.P3Cb) + (teNE * this.header.P3Cc) + ((nn - n) * this.header.P3Cd) + ((nw - w) * this.header.P3Ce)) >> 5);
+            prediction0 = w + ne - n;
+            prediction1 = n - (((sumWN + teNE) * this.p1C) >> 5);
+            prediction2 = w - (((sumWN + teNW) * this.p2C) >> 5);
+            prediction3 = n - (((teNW * this.p3Ca) + (teN * this.p3Cb) + (teNE * this.p3Cc) + ((nn - n) * this.p3Cd) + ((nw - w) * this.p3Ce)) >> 5);
         }
 
-        this.pred = this.WeightedAverage(weights);
+        this.prediction0 = prediction0;
+        this.prediction1 = prediction1;
+        this.prediction2 = prediction2;
+        this.prediction3 = prediction3;
+
+        // The average of the sub-predictions. The sum of the weights is at least 4 * 4.
+        int logWeight = JxlBits.FloorLog2Nonzero(weight0 + weight1 + weight2 + weight3);
+        weight0 >>= logWeight - 4;
+        weight1 >>= logWeight - 4;
+        weight2 >>= logWeight - 4;
+        weight3 >>= logWeight - 4;
+        uint weightSum = weight0 + weight1 + weight2 + weight3;
+
+        // For rounding.
+        long sum = (weightSum >> 1) - 1;
+        sum = unchecked(sum + (prediction0 * weight0) + (prediction1 * weight1) + (prediction2 * weight2) + (prediction3 * weight3));
+        long pred = unchecked(sum * DivLookup[weightSum - 1]) >> 24;
 
         // If all three have the same sign, skip clamping.
         if (((teN ^ teW) | (teN ^ teNW)) > 0)
         {
-            return (this.pred + PredictionRound) >> PredExtraBits;
+            this.pred = pred;
+            return (pred + PredictionRound) >> PredExtraBits;
         }
 
         // Otherwise, clamp to min/max of neighbouring pixels (just W, NE, N).
         long mx = Math.Max(w, Math.Max(ne, n));
         long mn = Math.Min(w, Math.Min(ne, n));
-        this.pred = Math.Max(mn, Math.Min(mx, this.pred));
-        return (this.pred + PredictionRound) >> PredExtraBits;
+        pred = Math.Max(mn, Math.Min(mx, pred));
+        this.pred = pred;
+        return (pred + PredictionRound) >> PredExtraBits;
     }
 
     /// <summary>Records the decoded sample <paramref name="val"/> so later predictions see its errors.</summary>
@@ -159,13 +206,55 @@ internal sealed class JxlWeightedState
         int prevRow = (y & 1) != 0 ? (xsize + 2) : 0;
         val = AddBits(val);
         this.error[curRow + x] = unchecked((int)(this.pred - val));
-        for (int i = 0; i < NumPredictors; i++)
+        uint err0 = PredictionError(this.prediction0, val);
+        uint err1 = PredictionError(this.prediction1, val);
+        uint err2 = PredictionError(this.prediction2, val);
+        uint err3 = PredictionError(this.prediction3, val);
+
+        Span<uint> errors = this.predErrors.AsSpan((curRow + x) * NumPredictors, NumPredictors);
+        errors[3] = err3;
+        errors[2] = err2;
+        errors[1] = err1;
+        errors[0] = err0;
+
+        Span<uint> errorsNE = this.predErrors.AsSpan((prevRow + x + 1) * NumPredictors, NumPredictors);
+        unchecked
         {
-            long err = (Math.Abs(this.prediction[i] - val) + PredictionRound) >> PredExtraBits;
-            this.predErrors[i][curRow + x] = unchecked((uint)err);
-            this.predErrors[i][prevRow + x + 1] = unchecked(this.predErrors[i][prevRow + x + 1] + (uint)err);
+            errorsNE[3] += err3;
+            errorsNE[2] += err2;
+            errorsNE[1] += err1;
+            errorsNE[0] += err0;
         }
     }
+
+    /// <summary>Copies the errors that row <paramref name="y"/> recorded, and compares them with those it replaces.</summary>
+    /// <param name="y">The row, which must be the last one decoded.</param>
+    /// <param name="errors">The copy: <see cref="StoredErrorsPerSample"/> values per sample of the row.</param>
+    /// <returns><see langword="true"/> if <paramref name="errors"/> held the same values already.</returns>
+    public bool StoreErrors(int y, Span<uint> errors)
+    {
+        int width = errors.Length / StoredErrorsPerSample;
+        Span<uint> subPredictions = errors.Slice(0, width * NumPredictors);
+        Span<uint> predictions = errors.Slice(width * NumPredictors);
+        ReadOnlySpan<uint> subPredictionRow = this.SubPredictionErrorRow(y, width);
+        ReadOnlySpan<uint> predictionRow = this.PredictionErrorRow(y, width);
+        bool equal = subPredictionRow.SequenceEqual(subPredictions) && predictionRow.SequenceEqual(predictions);
+        subPredictionRow.CopyTo(subPredictions);
+        predictionRow.CopyTo(predictions);
+        return equal;
+    }
+
+    /// <summary>Makes <paramref name="errors"/>, from <see cref="StoreErrors"/>, the errors that row <paramref name="y"/> recorded.</summary>
+    /// <param name="y">The row above the next one to decode.</param>
+    /// <param name="errors">The errors.</param>
+    public void RestoreErrors(int y, ReadOnlySpan<uint> errors)
+    {
+        int width = errors.Length / StoredErrorsPerSample;
+        errors.Slice(0, width * NumPredictors).CopyTo(this.SubPredictionErrorRow(y, width));
+        errors.Slice(width * NumPredictors).CopyTo(this.PredictionErrorRow(y, width));
+    }
+
+    private static int RowStart(int y, int width) => (y & 1) != 0 ? 0 : width + 2;
 
     [MethodImpl(InliningOptions.ShortMethod)]
     private static long AddBits(long x) => unchecked((long)((ulong)x << PredExtraBits));
@@ -182,30 +271,13 @@ internal sealed class JxlWeightedState
         return 4 + ((maxWeight * DivLookup[x >> shift]) >> shift);
     }
 
-    private long WeightedAverage(Span<uint> w)
-    {
-        uint weightSum = 0;
-        for (int i = 0; i < NumPredictors; i++)
-        {
-            weightSum += w[i];
-        }
+    [MethodImpl(InliningOptions.ShortMethod)]
+    private static uint PredictionError(long prediction, long val)
+        => unchecked((uint)((Math.Abs(prediction - val) + PredictionRound) >> PredExtraBits));
 
-        // At least 4.
-        int logWeight = JxlBits.FloorLog2Nonzero(weightSum);
-        weightSum = 0;
-        for (int i = 0; i < NumPredictors; i++)
-        {
-            w[i] >>= logWeight - 4;
-            weightSum += w[i];
-        }
+    private Span<uint> SubPredictionErrorRow(int y, int width)
+        => this.predErrors.AsSpan(RowStart(y, width) * NumPredictors, width * NumPredictors);
 
-        // For rounding.
-        long sum = (weightSum >> 1) - 1;
-        for (int i = 0; i < NumPredictors; i++)
-        {
-            sum = unchecked(sum + (this.prediction[i] * w[i]));
-        }
-
-        return unchecked(sum * DivLookup[weightSum - 1]) >> 24;
-    }
+    private Span<uint> PredictionErrorRow(int y, int width)
+        => MemoryMarshal.Cast<int, uint>(this.error.AsSpan(RowStart(y, width), width));
 }

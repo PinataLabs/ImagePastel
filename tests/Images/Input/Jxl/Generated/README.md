@@ -789,3 +789,26 @@ djxl preview_noise.jxl ../../../External/ReferenceOutput/JxlDecoderTests/preview
 - The hidden frame's noise is seeded with a visible frame index of 0 and a non-visible frame index of 2. A decoder that does not count the preview (index 1) misses the reference by an RMSE of 0.68; one that counts it as a shown frame (indexes 1 and 1) misses it by 0.71.
 - Measured on x64 against `djxl` with AVX2, the worst channel RMSE is 6.8e-8 and the peak error 2.4e-7.
 - The preview frame's section is the `ColourA` section of `JxlTestLayers`. Neither `djxl` nor this decoder decodes it.
+
+#### How the clamped-gradient files were made
+
+The files in `clamped_gradient/` have samples so large that the property W + N - NW does not fit in 32 bits ([#508](https://github.com/PinataLabs/ImagePastel/issues/508)). For a channel whose MA tree tests nothing else and has only plain gradient leaves, `djxl` clamps it to -8192 to 8191. For any other tree it wraps. `JxlClampedGradientFileTests` checks them.
+
+| File | Why it is here | Reference |
+|---|---|---|
+| `float_wrong_pixels.jxl` | 9 x 9 grey 32-bit float samples of 0 and 2.0, 257 bytes. A decoder that wraps gives 33 wrong samples and no error. | `float_wrong_pixels.pfm`, the source |
+| `float_refused.jxl` | 16 x 8 samples of the same kind, 269 bytes. A decoder that wraps runs out of data. | `float_refused.pfm`, the source |
+| `float_disc.jxl` | A black 400 x 300 RGB 32-bit float image, 2,655 bytes, at effort 1. The samples of the disc are 8.0 in all channels: where (x - 200)^2 + (y - 150)^2 < 2500, so its centre is (200, 150) and its radius is 50. | In the test |
+| `gradient_only`, `split_8190`, `split_minus_8193`, `other_group_differs` | Hand-built trees for which it is clamped: a plain one, the largest and the smallest split value of the range, and one with another kind of tree for other groups. | The `.ppm` of the same name |
+| `split_8191`, `split_minus_8194`, `leaf_west`, `leaf_offset`, `split_row` | Trees for which it wraps: a split value just outside the range, or one other leaf or split. | The `.ppm` of the same name |
+| `channels_differ`, `channels_differ_shared` | It is clamped in channels 0 and 2 and wraps in channel 1. The second has so many nodes that this library uses one tree for all three channels. | The `.ppm` of the same name |
+
+```sh
+cjxl float_wrong_pixels.pfm float_wrong_pixels.jxl -d 0 -e 7 --container=0   # v0.12.0
+cjxl float_refused.pfm float_refused.jxl -d 0 -e 7 --container=0
+python -c "import struct; open('disc.pfm', 'wb').write(b'PF\n400 300\n-1.0\n' + b''.join(struct.pack('<3f', *[8.0 * ((x - 200) ** 2 + (y - 150) ** 2 < 2500)] * 3) for y in range(299, -1, -1) for x in range(400)))"
+cjxl disc.pfm float_disc.jxl -d 0 -e 1
+python ../make_clamped_gradient.py                                            # in clamped_gradient/
+```
+
+- `djxl` 0.12.0 gives exactly the samples of each reference.

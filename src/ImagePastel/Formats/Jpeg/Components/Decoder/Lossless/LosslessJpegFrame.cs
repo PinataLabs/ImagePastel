@@ -81,6 +81,11 @@ internal sealed class LosslessJpegFrame : IDisposable
     }
 
     /// <summary>
+    /// Gets or sets what was read of the stream that holds the frame.
+    /// </summary>
+    public JpegReadCounts ReadCounts { get; set; }
+
+    /// <summary>
     /// Gets the number of samples per line of the frame.
     /// </summary>
     public int Width { get; }

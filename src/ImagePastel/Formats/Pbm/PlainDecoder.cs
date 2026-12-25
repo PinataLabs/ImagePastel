@@ -64,7 +64,7 @@ internal class PlainDecoder
         int width = pixels.Width;
         int height = pixels.Height;
         MemoryAllocator allocator = configuration.MemoryAllocator;
-        using IMemoryOwner<L8> row = allocator.Allocate<L8>(width);
+        using IMemoryOwner<L8> row = allocator.Allocate<L8>(width, AllocationOptions.Clean);
         Span<L8> rowSpan = row.GetSpan();
 
         bool eofReached = false;
@@ -100,7 +100,7 @@ internal class PlainDecoder
         int width = pixels.Width;
         int height = pixels.Height;
         MemoryAllocator allocator = configuration.MemoryAllocator;
-        using IMemoryOwner<L16> row = allocator.Allocate<L16>(width);
+        using IMemoryOwner<L16> row = allocator.Allocate<L16>(width, AllocationOptions.Clean);
         Span<L16> rowSpan = row.GetSpan();
 
         bool eofReached = false;
@@ -136,7 +136,7 @@ internal class PlainDecoder
         int width = pixels.Width;
         int height = pixels.Height;
         MemoryAllocator allocator = configuration.MemoryAllocator;
-        using IMemoryOwner<Rgb24> row = allocator.Allocate<Rgb24>(width);
+        using IMemoryOwner<Rgb24> row = allocator.Allocate<Rgb24>(width, AllocationOptions.Clean);
         Span<Rgb24> rowSpan = row.GetSpan();
 
         bool eofReached = false;
@@ -186,7 +186,7 @@ internal class PlainDecoder
         int width = pixels.Width;
         int height = pixels.Height;
         MemoryAllocator allocator = configuration.MemoryAllocator;
-        using IMemoryOwner<Rgb48> row = allocator.Allocate<Rgb48>(width);
+        using IMemoryOwner<Rgb48> row = allocator.Allocate<Rgb48>(width, AllocationOptions.Clean);
         Span<Rgb48> rowSpan = row.GetSpan();
 
         bool eofReached = false;
@@ -236,7 +236,7 @@ internal class PlainDecoder
         int width = pixels.Width;
         int height = pixels.Height;
         MemoryAllocator allocator = configuration.MemoryAllocator;
-        using IMemoryOwner<L8> row = allocator.Allocate<L8>(width);
+        using IMemoryOwner<L8> row = allocator.Allocate<L8>(width, AllocationOptions.Clean);
         Span<L8> rowSpan = row.GetSpan();
 
         bool eofReached = false;

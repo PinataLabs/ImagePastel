@@ -18,8 +18,8 @@ internal static class ResizeHelper
         int sizeLimitHintInBytes)
     {
         int sizeLimitHint = sizeLimitHintInBytes / sizeof(Vector4);
-        int sizeOfOneWindow = windowBandHeight * width;
-        return Math.Max(2, sizeLimitHint / sizeOfOneWindow);
+        long sizeOfOneWindow = (long)windowBandHeight * width;
+        return (int)Math.Max(2, sizeLimitHint / sizeOfOneWindow);
     }
 
     /// <summary>
@@ -47,12 +47,12 @@ internal static class ResizeHelper
         const int Min = 1;
         if (width == 0 && height > 0)
         {
-            width = (int)MathF.Max(Min, MathF.Round(sourceSize.Width * height / (float)sourceSize.Height));
+            width = (int)MathF.Max(Min, MathF.Round((long)sourceSize.Width * height / (float)sourceSize.Height));
         }
 
         if (height == 0 && width > 0)
         {
-            height = (int)MathF.Max(Min, MathF.Round(sourceSize.Height * width / (float)sourceSize.Width));
+            height = (int)MathF.Max(Min, MathF.Round((long)sourceSize.Height * width / (float)sourceSize.Width));
         }
 
         switch (options.Mode)

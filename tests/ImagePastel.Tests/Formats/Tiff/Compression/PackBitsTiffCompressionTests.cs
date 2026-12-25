@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression.Compressors;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 using PinataLabs.ImagePastel.IO;
@@ -34,6 +35,31 @@ public class PackBitsTiffCompressionTests
         decompressor.Decompress(stream, 0, (uint)inputData.Length, 1, buffer);
 
         Assert.Equal(expectedResult, buffer);
+    }
+
+    // The strip is read a part at a time, and the length of the padding puts each code at every place in a part. The
+    // decoder once read the whole strip, and could not fail here.
+    [Fact]
+    public void Decompress_NoOperationBytesBetweenCodes_ReadsAllData()
+    {
+        byte[] literal = Enumerable.Range(1, 128).Select(i => (byte)i).ToArray();
+        using var decompressor = new PackBitsTiffCompression(MemoryAllocator.Create(), default, default);
+        for (int padding = 3800; padding < 4300; padding++)
+        {
+            byte[] inputData = new byte[] { 0xFF, 0x2A }
+                .Concat(Enumerable.Repeat((byte)0x80, padding))
+                .Append((byte)127).Concat(literal)
+                .Concat(Enumerable.Repeat((byte)0x80, padding))
+                .Append((byte)127).Concat(literal)
+                .ToArray();
+            using var memoryStream = new MemoryStream(inputData);
+            using var stream = new BufferedReadStream(Configuration.Default, memoryStream);
+            byte[] buffer = new byte[2 + 256];
+
+            decompressor.Decompress(stream, 0, (uint)inputData.Length, 1, buffer);
+
+            Assert.Equal(new byte[] { 0x2A, 0x2A }.Concat(literal).Concat(literal), buffer);
+        }
     }
 
     [Theory]

@@ -11,6 +11,11 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
 /// </summary>
 internal struct HuffmanScanBuffer
 {
+    // How many bits that stand in for input the buffer takes before it reports the end of the data. All of them are
+    // added after the last real bit, and at most 63 bits wait in the buffer, so a reader is more than 96 bits past
+    // the data by then. A scan that lacks only its last few bits is therefore decoded in full.
+    private const int MaxBitsAddedPastData = 160;
+
     private readonly BufferedReadStream stream;
 
     // The entropy encoded code buffer.
@@ -62,6 +67,19 @@ internal struct HuffmanScanBuffer
     /// </summary>
     public readonly bool HasReadPastData => this.bitsAddedPastData > this.remainingBits;
 
+    /// <summary>
+    /// Gets a value indicating whether the entropy-coded data has ended, at a marker or at the end of the stream, and
+    /// the decoder has gone on so far that nothing it reads now is data. <see cref="Reset"/> clears it.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="NoData"/> is set only at the end of the stream, so it misses a scan that ends at a marker with more bytes after it.
+    /// </remarks>
+    public readonly bool IsExhausted
+    {
+        [MethodImpl(InliningOptions.ShortMethod)]
+        get => this.bitsAddedPastData > MaxBitsAddedPastData || this.NoData;
+    }
+
     [MethodImpl(InliningOptions.ShortMethod)]
     public void CheckBits()
     {
@@ -82,6 +100,11 @@ internal struct HuffmanScanBuffer
         this.NoData = false;
         this.bitsAddedPastData = 0;
     }
+
+    /// <summary>
+    /// Marks the data as ended, so <see cref="IsExhausted"/> holds until the next <see cref="Reset"/>.
+    /// </summary>
+    public void EndData() => this.NoData = true;
 
     /// <summary>
     /// Whether a RST marker has been detected, I.E. One that is between RST0 and RST7

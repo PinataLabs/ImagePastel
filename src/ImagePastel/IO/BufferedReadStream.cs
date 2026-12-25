@@ -62,7 +62,7 @@ internal sealed class BufferedReadStream : Stream
         }
 
         // This triggers a full read on first attempt.
-        this.readBufferIndex = this.BufferSize;
+        this.readBufferIndex = this.BufferSize + 1;
     }
 
     /// <summary>
@@ -105,7 +105,7 @@ internal sealed class BufferedReadStream : Stream
                 // Base stream seek will throw for us if invalid.
                 this.BaseStream.Seek(value, SeekOrigin.Begin);
                 this.readerPosition = value;
-                this.readBufferIndex = this.BufferSize;
+                this.readBufferIndex = this.BufferSize + 1;
             }
         }
     }
@@ -214,7 +214,7 @@ internal sealed class BufferedReadStream : Stream
         }
 
         // Reset to trigger full read on next attempt.
-        this.readBufferIndex = this.BufferSize;
+        this.readBufferIndex = this.BufferSize + 1;
     }
 
     /// <inheritdoc/>
@@ -271,7 +271,9 @@ internal sealed class BufferedReadStream : Stream
     private bool IsInReadBuffer(long newPosition, out long index)
     {
         index = newPosition - this.readerPosition + this.readBufferIndex;
-        return index > -1 && index < this.BufferSize;
+
+        // One past the end marks a buffer that does not hold the bytes before the position.
+        return this.readBufferIndex <= this.BufferSize && index > -1 && index < this.BufferSize;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -293,6 +295,8 @@ internal sealed class BufferedReadStream : Stream
             n += i;
         }
         while (n < this.BufferSize && i > 0);
+
+        this.ClearMissingBytes(this.readBuffer.AsSpan(0, this.BufferSize), n);
 
         this.readBufferIndex = 0;
     }
@@ -363,6 +367,7 @@ internal sealed class BufferedReadStream : Stream
         }
         while (n < count && i > 0);
 
+        this.ClearMissingBytes(buffer, n);
         this.Position += n;
 
         this.CheckEof(n);
@@ -390,9 +395,25 @@ internal sealed class BufferedReadStream : Stream
         }
         while (n < count && i > 0);
 
+        this.ClearMissingBytes(buffer.AsSpan(offset, count), n);
         this.Position += n;
 
         return n;
+    }
+
+    /// <summary>
+    /// Clears what a read from the reader position left as it was because the base stream ended before its length.
+    /// Callers rely on the length, and the buffer can hold old data.
+    /// </summary>
+    /// <param name="buffer">The buffer that was read into.</param>
+    /// <param name="read">The number of bytes that were read.</param>
+    private void ClearMissingBytes(Span<byte> buffer, int read)
+    {
+        int promised = this.GetCopyCount(buffer.Length);
+        if (read < promised)
+        {
+            buffer.Slice(read, promised - read).Clear();
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

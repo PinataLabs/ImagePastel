@@ -46,14 +46,27 @@ internal sealed class TileDecoder
         ReadOnlySpan<byte> packedHeaders = this.Join(parts.PackedHeaders);
         this.ReadPackets(tile, body, packedHeaders, parts.PackedHeaders is not null);
 
+        bool transformComponents = tile.Style.UsesComponentTransform && tile.Components.Length >= 3;
+        if (transformComponents)
+        {
+            CheckComponentTransform(tile);
+        }
+
+        // The component transform maps zeros to zeros, so it needs the arrays only if one of its components has data.
+        bool transformHasData = transformComponents
+            && (HasCodedBlocks(tile.Components[0]) || HasCodedBlocks(tile.Components[1]) || HasCodedBlocks(tile.Components[2]));
+
         TileComponentSamples[] decoded = new TileComponentSamples[tile.Components.Length];
         for (int c = 0; c < decoded.Length; c++)
         {
             this.cancellationToken.ThrowIfCancellationRequested();
-            decoded[c] = this.DecodeComponent(tile.Components[c], body);
+            TileComponent component = tile.Components[c];
+            decoded[c] = (transformHasData && c < 3) || HasCodedBlocks(component)
+                ? this.DecodeComponent(component, body)
+                : new TileComponentSamples(null, null);
         }
 
-        if (tile.Style.UsesComponentTransform && decoded.Length >= 3)
+        if (transformHasData)
         {
             InverseComponentTransform(tile, decoded);
         }
@@ -67,7 +80,29 @@ internal sealed class TileDecoder
         this.budget.ReleaseTo(mark);
     }
 
-    private static void InverseComponentTransform(Tile tile, TileComponentSamples[] decoded)
+    private static bool HasCodedBlocks(TileComponent component)
+    {
+        for (int r = 0; r < component.DecodedResolutions; r++)
+        {
+            foreach (Precinct precinct in component.Resolutions[r].Precincts.Reached())
+            {
+                foreach (PrecinctBand band in precinct.Bands)
+                {
+                    foreach (CodeBlock block in band.Blocks)
+                    {
+                        if (block.Pieces.Length > 0)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static void CheckComponentTransform(Tile tile)
     {
         TileComponent first = tile.Components[0];
         for (int c = 1; c < 3; c++)
@@ -78,8 +113,11 @@ internal sealed class TileDecoder
                 throw new InvalidImageContentException("The JPEG 2000 component transform needs three components of one size and one wavelet filter.");
             }
         }
+    }
 
-        if (first.IsReversible)
+    private static void InverseComponentTransform(Tile tile, TileComponentSamples[] decoded)
+    {
+        if (tile.Components[0].IsReversible)
         {
             ComponentTransform.InverseReversible(decoded[0].Integers, decoded[1].Integers, decoded[2].Integers);
         }
@@ -176,7 +214,7 @@ internal sealed class TileDecoder
 
         for (int r = 0; r < component.DecodedResolutions; r++)
         {
-            foreach (Precinct precinct in component.Resolutions[r].Precincts)
+            foreach (Precinct precinct in component.Resolutions[r].Precincts.Reached())
             {
                 foreach (PrecinctBand band in precinct.Bands)
                 {
@@ -194,16 +232,36 @@ internal sealed class TileDecoder
         }
 
         this.cancellationToken.ThrowIfCancellationRequested();
+        long mark = this.budget.Mark();
         if (component.IsReversible)
         {
-            ReversibleWavelet.Inverse(samples.Integers, bounds.Width, component, new int[lineLength]);
+            InverseWavelet<int, ReversibleWavelet>.Run(samples.Integers, bounds.Width, component, this.AllocateScratch<int>(lineLength, bounds));
         }
         else
         {
-            IrreversibleWavelet.Inverse(samples.Reals, bounds.Width, component, new float[lineLength]);
+            InverseWavelet<float, IrreversibleWavelet>.Run(samples.Reals, bounds.Width, component, this.AllocateScratch<float>(lineLength, bounds));
         }
 
+        // The next component may need what the strip took.
+        this.budget.ReleaseTo(mark);
         return samples;
+    }
+
+    /// <summary>
+    /// Allocates the scratch buffer of the wavelet transform. One line, which the budget has been charged for, is
+    /// enough; a strip of columns is faster, so the buffer grows to one if the budget allows.
+    /// </summary>
+    private T[] AllocateScratch<T>(int lineLength, GridRectangle bounds)
+        where T : unmanaged
+    {
+        long extra = ((long)bounds.Height * Math.Min(bounds.Width, WaveletLayout.StripWidth)) - lineLength;
+        if (extra <= 0 || extra * sizeof(int) > this.budget.Mark())
+        {
+            return new T[lineLength];
+        }
+
+        this.budget.Charge(extra * sizeof(int));
+        return new T[lineLength + extra];
     }
 
     /// <summary>Gathers a code-block's bytes from the packets that carried them, and runs tier-1 on them.</summary>

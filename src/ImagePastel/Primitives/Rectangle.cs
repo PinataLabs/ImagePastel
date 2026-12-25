@@ -401,8 +401,8 @@ public struct Rectangle : IEquatable<Rectangle>
     /// <returns>The <see cref="bool"/>.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Contains(Rectangle rectangle) =>
-        (this.X <= rectangle.X) && (rectangle.Right <= this.Right) &&
-        (this.Y <= rectangle.Y) && (rectangle.Bottom <= this.Bottom);
+        (this.X <= rectangle.X) && ((long)rectangle.X + rectangle.Width <= (long)this.X + this.Width) &&
+        (this.Y <= rectangle.Y) && ((long)rectangle.Y + rectangle.Height <= (long)this.Y + this.Height);
 
     /// <summary>
     /// Determines if the specfied <see cref="Rectangle"/> intersects the rectangular region defined by

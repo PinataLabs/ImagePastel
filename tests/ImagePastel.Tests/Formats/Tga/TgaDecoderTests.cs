@@ -1,9 +1,14 @@
 // Copyright (c) Six Labors.
 // Licensed under the Apache License, Version 2.0.
 
+using System;
+using System.IO;
+using System.Linq;
+
 using PinataLabs.ImagePastel.Formats.Tga;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Memory;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 
@@ -743,6 +748,161 @@ public class TgaDecoderTests
         provider.LimitAllocatorBufferCapacity().InPixelsSqrt(10);
         InvalidImageContentException ex = Assert.Throws<InvalidImageContentException>(() => provider.GetImage(TgaDecoder));
         Assert.IsType<InvalidMemoryOperationException>(ex.InnerException);
+    }
+
+    // The image descriptor holds the alpha bits and the origin. 0x20 is top left, 0x30 is top right.
+    [Theory]
+    [InlineData(TgaImageType.BlackAndWhite, 8, 0x30)]
+    [InlineData(TgaImageType.BlackAndWhite, 16, 0x30)]
+    [InlineData(TgaImageType.TrueColor, 16, 0x30)]
+    [InlineData(TgaImageType.TrueColor, 24, 0x30)]
+    [InlineData(TgaImageType.TrueColor, 32, 0x20)]
+    [InlineData(TgaImageType.TrueColor, 32, 0x30)]
+    [InlineData(TgaImageType.TrueColor, 32, 0x38)]
+    [InlineData(TgaImageType.RleBlackAndWhite, 8, 0x20)]
+    [InlineData(TgaImageType.RleTrueColor, 32, 0x30)]
+    public void TgaDecoder_StopsReading_WhenPixelDataEnds(TgaImageType imageType, byte pixelDepth, byte imageDescriptor)
+    {
+        const int Width = 64;
+        const int Height = 64;
+        int bytesPerPixel = pixelDepth / 8;
+
+        // One pixel, repeated for a whole packet if the data is run length encoded.
+        byte[] pixel = Enumerable.Range(1, bytesPerPixel).Select(x => (byte)(x * 40)).ToArray();
+        bool isRle = imageType is TgaImageType.RleBlackAndWhite or TgaImageType.RleTrueColor;
+        byte[] data = CreateTga(Width, Height, imageType, pixelDepth, imageDescriptor, isRle ? [0xFF, .. pixel] : pixel);
+
+        // A buffer of one byte sends the reads of a pixel straight to the stream.
+        using ReadCountingStream stream = new(data);
+        Configuration configuration = new(new TgaConfigurationModule()) { StreamProcessingBufferSize = 1 };
+        using Image<Rgba32> image = Image.Load<Rgba32>(configuration, stream, TgaDecoder);
+
+        // The first row may run past the end of the data, the rows after it may not each do so per pixel.
+        Assert.InRange(stream.ReadCount, 1, (2 * Width) + (3 * Height));
+        int lastX = imageDescriptor is 0x30 or 0x38 ? 0 : Width - 1;
+        Assert.Equal(image[lastX, 0], image[0, Height - 1]);
+        Assert.Equal(image[lastX, 0], image[Width - 1, Height - 1]);
+        Assert.Equal(image[lastX, 0], image[Width / 2, 1]);
+    }
+
+    [Theory]
+    [InlineData(TgaImageType.BlackAndWhite, 8, 0)]
+    [InlineData(TgaImageType.BlackAndWhite, 16, 0)]
+    [InlineData(TgaImageType.BlackAndWhite, 16, 8)]
+    [InlineData(TgaImageType.TrueColor, 15, 0)]
+    [InlineData(TgaImageType.TrueColor, 16, 0)]
+    [InlineData(TgaImageType.TrueColor, 16, 1)]
+    [InlineData(TgaImageType.TrueColor, 24, 0)]
+    [InlineData(TgaImageType.TrueColor, 32, 0)]
+    [InlineData(TgaImageType.TrueColor, 32, 1)]
+    [InlineData(TgaImageType.TrueColor, 32, 8)]
+    public void TgaDecoder_ConvertsOnlyOneRow_AfterPixelDataEnds(TgaImageType imageType, byte pixelDepth, byte alphaBits)
+    {
+        // The origins are bottom left, bottom right, top left and top right.
+        for (int origin = 0; origin < 4; origin++)
+        {
+            AssertConvertsOnlyOneMissingRow(imageType, pixelDepth, alphaBits, origin);
+        }
+    }
+
+    private static void AssertConvertsOnlyOneMissingRow(TgaImageType imageType, byte pixelDepth, byte alphaBits, int origin)
+    {
+        const int Width = 16;
+        const int Height = 64;
+        byte[] data = CreateTga(Width, Height, imageType, pixelDepth, (byte)((origin << 4) | alphaBits), [200, 150, 100, 50]);
+        Configuration configuration = new(new TgaConfigurationModule());
+
+        CountingPixel.ConversionCount = 0;
+        using Image<CountingPixel> image = Image.Load<CountingPixel>(configuration, data, TgaDecoder);
+
+        // The first row holds the data and the second one has none.
+        Assert.InRange(CountingPixel.ConversionCount, 1, 2 * Width);
+        for (int y = 2; y < Height; y++)
+        {
+            for (int x = 0; x < Width; x++)
+            {
+                int row = origin < 2 ? Height - 1 - y : y;
+                int firstMissingRow = origin < 2 ? Height - 2 : 1;
+                Assert.Equal(image[x, firstMissingRow].Value, image[x, row].Value);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(TgaImageType.BlackAndWhite, 8, 0x20, 255)]
+    [InlineData(TgaImageType.TrueColor, 16, 0x20, 255)]
+    [InlineData(TgaImageType.TrueColor, 24, 0x20, 255)]
+    [InlineData(TgaImageType.TrueColor, 32, 0x28, 0)]
+    public void TgaDecoder_ReadsMissingPixelsOfFirstRowAsZero(TgaImageType imageType, byte pixelDepth, byte imageDescriptor, byte expectedAlpha)
+    {
+        byte[] pixel = Enumerable.Repeat(byte.MaxValue, pixelDepth / 8).ToArray();
+        byte[] data = CreateTga(4, 1, imageType, pixelDepth, imageDescriptor, pixel);
+
+        // The buffers of this allocator hold old data.
+        Configuration configuration = new(new TgaConfigurationModule()) { MemoryAllocator = new TestMemoryAllocator(dirtyValue: 42) };
+        using Image<Rgba32> image = Image.Load<Rgba32>(configuration, data, TgaDecoder);
+
+        Assert.Equal(new Rgba32(255, 255, 255, 255), image[0, 0]);
+        for (int x = 1; x < image.Width; x++)
+        {
+            Assert.Equal(new Rgba32(0, 0, 0, expectedAlpha), image[x, 0]);
+        }
+    }
+
+    [Theory]
+    [InlineData(TgaImageType.RleBlackAndWhite, 8)]
+    [InlineData(TgaImageType.RleBlackAndWhite, 16)]
+    [InlineData(TgaImageType.RleTrueColor, 16)]
+    [InlineData(TgaImageType.RleTrueColor, 24)]
+    [InlineData(TgaImageType.RleTrueColor, 32)]
+    [InlineData(TgaImageType.RleColorMapped, 8)]
+    public void TgaDecoder_ThrowsInvalidImageContentException_WhenRunLengthDataDoesNotFitImage(TgaImageType imageType, byte pixelDepth)
+    {
+        byte[] pixel = new byte[pixelDepth / 8];
+
+        // 10 of 100 pixels, and 10 packets of 11 pixels.
+        byte[] tooShort = CreateTga(10, 10, imageType, pixelDepth, 0x20, [0x89, .. pixel]);
+        byte[] tooLong = CreateTga(10, 10, imageType, pixelDepth, 0x20, Enumerable.Repeat<byte[]>([0x8A, .. pixel], 10).SelectMany(x => x).ToArray());
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(tooShort, TgaDecoder));
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(tooLong, TgaDecoder));
+    }
+
+    private static byte[] CreateTga(short width, short height, TgaImageType imageType, byte pixelDepth, byte imageDescriptor, byte[] pixelData)
+    {
+        bool hasPalette = imageType is TgaImageType.ColorMapped or TgaImageType.RleColorMapped;
+        byte[] header = new byte[TgaFileHeader.Size];
+        new TgaFileHeader(
+            idLength: 0,
+            colorMapType: (byte)(hasPalette ? 1 : 0),
+            imageType,
+            cMapStart: 0,
+            cMapLength: (short)(hasPalette ? 1 : 0),
+            cMapDepth: (byte)(hasPalette ? 24 : 0),
+            xOffset: 0,
+            yOffset: 0,
+            width,
+            height,
+            pixelDepth,
+            imageDescriptor).WriteTo(header);
+        return [.. header, .. new byte[hasPalette ? 3 : 0], .. pixelData];
+    }
+
+    private sealed class ReadCountingStream(byte[] data) : MemoryStream(data, writable: false)
+    {
+        public int ReadCount { get; private set; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            this.ReadCount++;
+            return base.Read(buffer, offset, count);
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            this.ReadCount++;
+            return base.Read(buffer);
+        }
     }
 
     [Theory]

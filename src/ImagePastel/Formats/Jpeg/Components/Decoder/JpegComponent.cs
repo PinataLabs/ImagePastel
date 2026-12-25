@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using PinataLabs.ImagePastel.Memory;
 
 namespace PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
@@ -12,6 +13,8 @@ namespace PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
 internal sealed class JpegComponent : IDisposable, IJpegComponent
 {
     private readonly MemoryAllocator memoryAllocator;
+
+    private IMemoryOwner<ulong> coefficientMap;
 
     public JpegComponent(MemoryAllocator memoryAllocator, JpegFrame frame, byte id, int horizontalFactor, int verticalFactor, byte quantizationTableIndex, int index)
     {
@@ -98,6 +101,8 @@ internal sealed class JpegComponent : IDisposable, IJpegComponent
     {
         this.SpectralBlocks?.Dispose();
         this.SpectralBlocks = null;
+        this.coefficientMap?.Dispose();
+        this.coefficientMap = null;
     }
 
     /// <summary>
@@ -144,5 +149,20 @@ internal sealed class JpegComponent : IDisposable, IJpegComponent
         int spectralAllocHeight = fullScan ? this.SizeInBlocks.Height : this.VerticalSamplingFactor;
 
         this.SpectralBlocks = this.memoryAllocator.Allocate2D<Block8x8>(spectralAllocWidth, spectralAllocHeight, AllocationOptions.Clean);
+        if (fullScan)
+        {
+            this.coefficientMap = this.memoryAllocator.Allocate<ulong>(
+                CoefficientMap.GetMemoryLength(this.WidthInBlocks * this.HeightInBlocks),
+                AllocationOptions.Clean);
+        }
     }
+
+    /// <summary>
+    /// Gets the masks of the blocks in <see cref="SpectralBlocks"/> when that holds the whole image. They run in
+    /// raster order over <see cref="WidthInBlocks"/> x <see cref="HeightInBlocks"/> blocks, without the padding of the
+    /// last MCUs, which no pixel comes from.
+    /// </summary>
+    /// <returns>The masks.</returns>
+    public CoefficientMap GetCoefficientMap()
+        => new(this.coefficientMap.GetSpan(), this.WidthInBlocks * this.HeightInBlocks);
 }

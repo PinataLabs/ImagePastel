@@ -766,7 +766,7 @@ public partial class TiffDecoderMalformedInputTests
         {
             foreach ((ExifTagValue _, ExifDataType type, uint[] entryValues) in page.GetEntries(0))
             {
-                int size = entryValues.Length * (type == ExifDataType.Short ? 2 : 4);
+                int size = entryValues.Length * ValueSize(type);
                 dataOffset += 12 + (uint)(size > 4 ? size : 0);
             }
 
@@ -796,7 +796,7 @@ public partial class TiffDecoderMalformedInputTests
                 AddUInt16(bytes, (ushort)type);
                 AddUInt32(bytes, (uint)entryValues.Length);
 
-                List<byte> target = entryValues.Length * (type == ExifDataType.Short ? 2 : 4) <= 4 ? bytes : values;
+                List<byte> target = entryValues.Length * ValueSize(type) <= 4 ? bytes : values;
                 if (target == values)
                 {
                     AddUInt32(bytes, (uint)(valuesOffset + values.Count));
@@ -808,6 +808,10 @@ public partial class TiffDecoderMalformedInputTests
                     if (type == ExifDataType.Short)
                     {
                         AddUInt16(target, (ushort)value);
+                    }
+                    else if (type == ExifDataType.Undefined)
+                    {
+                        target.Add((byte)value);
                     }
                     else
                     {
@@ -841,6 +845,13 @@ public partial class TiffDecoderMalformedInputTests
 
         return tiff;
     }
+
+    private static int ValueSize(ExifDataType type) => type switch
+    {
+        ExifDataType.Undefined => 1,
+        ExifDataType.Short => 2,
+        _ => 4,
+    };
 
     /// <summary>
     /// Writes a little-endian BigTIFF with one uncompressed strip of 3 x 16-bit RGB samples at the given offset.
@@ -947,9 +958,9 @@ public partial class TiffDecoderMalformedInputTests
 
         public uint? RowsPerStrip { get; private set; }
 
-        public byte[] Data { get; private set; }
+        public byte[] Data { get; set; }
 
-        public uint[] StripOffsets { get; private set; }
+        public uint[] StripOffsets { get; set; }
 
         public uint[] StripByteCounts { get; set; }
 
@@ -982,6 +993,15 @@ public partial class TiffDecoderMalformedInputTests
                 StripOffsets = offsets,
                 StripByteCounts = counts,
             };
+        }
+
+        /// <summary>
+        /// Points every strip entry at the first strip.
+        /// </summary>
+        public void RepeatStrip(int count)
+        {
+            this.StripOffsets = Enumerable.Repeat(this.StripOffsets[0], count).ToArray();
+            this.StripByteCounts = Enumerable.Repeat(this.StripByteCounts[0], count).ToArray();
         }
 
         public List<(ExifTagValue Tag, ExifDataType Type, uint[] Values)> GetEntries(uint dataOffset)

@@ -50,7 +50,7 @@ internal sealed class TiffLzwDecoder
     /// <summary>
     /// The stream to decode.
     /// </summary>
-    private readonly Stream stream;
+    private Stream stream;
 
     /// <summary>
     /// As soon as we use entry 4094 of the table (maxTableSize - 2), the lzw compressor write out a (12-bit) ClearCode.
@@ -81,6 +81,7 @@ internal sealed class TiffLzwDecoder
     private readonly LzwString[] table;
 
     private int tableLength;
+    private int usedTableLength;
     private int bitsPerCode;
     private int oldCode = ClearCode;
     private int maxCode;
@@ -91,18 +92,10 @@ internal sealed class TiffLzwDecoder
     private int nextBits;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="TiffLzwDecoder" /> class
-    /// and sets the stream, where the compressed data should be read from.
+    /// Initializes a new instance of the <see cref="TiffLzwDecoder" /> class.
     /// </summary>
-    /// <param name="stream">The stream to read from.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="stream" /> is null.</exception>
-    public TiffLzwDecoder(Stream stream)
+    public TiffLzwDecoder()
     {
-        Guard.NotNull(stream, nameof(stream));
-
-        this.stream = stream;
-
-        // TODO: Investigate a manner by which we can avoid this allocation.
         this.table = new LzwString[TableSize];
         for (int i = 0; i < 256; i++)
         {
@@ -112,8 +105,24 @@ internal sealed class TiffLzwDecoder
         this.Init();
     }
 
+    /// <summary>
+    /// Forgets the data that was decoded before.
+    /// </summary>
+    private void Reset()
+    {
+        this.Init();
+        Array.Clear(this.table, this.tableLength, this.usedTableLength - this.tableLength);
+        this.usedTableLength = this.tableLength;
+        this.oldCode = ClearCode;
+        this.eofReached = false;
+        this.nextData = 0;
+        this.nextBits = 0;
+    }
+
     private void Init()
     {
+        this.usedTableLength = Math.Max(this.usedTableLength, this.tableLength);
+
         // Table length is 256 + 2, because of special clear code and end of information code.
         this.tableLength = 258;
         this.bitsPerCode = MinBits;
@@ -125,9 +134,13 @@ internal sealed class TiffLzwDecoder
     /// <summary>
     /// Decodes and decompresses all pixel indices from the stream.
     /// </summary>
+    /// <param name="input">The stream to read from.</param>
     /// <param name="pixels">The pixel array to decode to.</param>
-    public void DecodePixels(Span<byte> pixels)
+    public void DecodePixels(Stream input, Span<byte> pixels)
     {
+        this.stream = input;
+        this.Reset();
+
         // Adapted from the pseudo-code example found in the TIFF 6.0 Specification, 1992.
         // See Section 13: "LZW Compression"/"LZW Decoding", page 61+
         int code;

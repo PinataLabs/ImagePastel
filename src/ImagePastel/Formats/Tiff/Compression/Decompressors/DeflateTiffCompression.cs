@@ -19,11 +19,29 @@ namespace PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 /// </remarks>
 internal sealed class DeflateTiffCompression : TiffBaseDecompressor
 {
+    /// <summary>
+    /// The number of bytes that the rows and their codes can take, for each byte of the rows. A literal takes up to 15 bits.
+    /// </summary>
+    private const int MaxBytesPerRowByte = 2;
+
+    /// <summary>
+    /// The number of bytes that a strip can use for the ends of blocks, however short its rows are.
+    /// </summary>
+    private const int FreeBytes = 64;
+
+    /// <summary>
+    /// The part of the size of the rows that the code tables can take. A byte of them takes about 90 ns to read, so this
+    /// part takes as long as the slowest codes for the rows.
+    /// </summary>
+    private const int RowBytesPerTableByte = 8;
+
     private readonly bool isBigEndian;
 
     private readonly int bitsPerSample;
 
     private readonly int samplesPerStrip;
+
+    private DeflateBlockReader blockReader;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DeflateTiffCompression" /> class.
@@ -48,7 +66,7 @@ internal sealed class DeflateTiffCompression : TiffBaseDecompressor
     {
         try
         {
-            Inflate(stream, byteCount, buffer);
+            this.Inflate(stream, byteCount, buffer);
         }
         catch (InvalidDataException ex)
         {
@@ -67,7 +85,7 @@ internal sealed class DeflateTiffCompression : TiffBaseDecompressor
         }
     }
 
-    private static void Inflate(BufferedReadStream stream, int byteCount, Span<byte> buffer)
+    private void Inflate(BufferedReadStream stream, int byteCount, Span<byte> buffer)
     {
         long pos = stream.Position;
         using var deframeStream = new ZlibInflateStream(
@@ -80,21 +98,59 @@ internal sealed class DeflateTiffCompression : TiffBaseDecompressor
 
         deframeStream.AllocateNewBytes(byteCount, true);
         DeflateStream dataStream = deframeStream.CompressedStream;
+        long start = stream.Position;
 
-        int totalRead = 0;
-        while (totalRead < buffer.Length)
+        try
         {
-            int bytesRead = dataStream.Read(buffer, totalRead, buffer.Length - totalRead);
-            if (bytesRead <= 0)
+            int totalRead = 0;
+            while (totalRead < buffer.Length)
             {
-                break;
+                int bytesRead = dataStream.Read(buffer, totalRead, buffer.Length - totalRead);
+                if (bytesRead <= 0)
+                {
+                    break;
+                }
+
+                totalRead += bytesRead;
             }
 
-            totalRead += bytesRead;
+            // At the end of the data, DeflateStream can leave a few bytes in the buffer after the ones that it reports.
+            buffer.Slice(totalRead).Clear();
+        }
+        finally
+        {
+            // The error of a strip that is cut by the end of the file is ignored.
+            // The inflater reads up to 8 KB past the data of the rows, and follows the codes there that give no output.
+            this.ExcessByteCount = stream.Position - start;
+            if (this.MeasureExactly)
+            {
+                this.ExcessByteCount = this.CountExcessBytes(stream, start, buffer.Length);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Counts the bytes that do not explain the time to inflate a strip: code tables beyond a part of the rows, and codes
+    /// that give no output.
+    /// </summary>
+    /// <param name="stream">The stream, at the end of what the inflater read.</param>
+    /// <param name="start">The position of the deflate data.</param>
+    /// <param name="rowBytes">The number of bytes in the rows.</param>
+    private long CountExcessBytes(BufferedReadStream stream, long start, int rowBytes)
+    {
+        int length = (int)(stream.Position - start);
+        if (length <= rowBytes / RowBytesPerTableByte)
+        {
+            return 0;
         }
 
-        // At the end of the data, DeflateStream can leave a few bytes in the buffer after the ones that it reports.
-        buffer.Slice(totalRead).Clear();
+        stream.Position = start;
+        this.blockReader ??= new DeflateBlockReader();
+        this.blockReader.Read(stream, length, rowBytes);
+        long tableBytes = this.blockReader.TableBits / 8;
+        long otherBytes = ((this.blockReader.BitsRead + 7) / 8) - tableBytes;
+        return Math.Max(0, tableBytes - (rowBytes / RowBytesPerTableByte))
+            + Math.Max(0, otherBytes - ((long)MaxBytesPerRowByte * rowBytes) - FreeBytes);
     }
 
     /// <inheritdoc/>

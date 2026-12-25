@@ -79,7 +79,7 @@ internal sealed class ResizeWorker<TPixel> : IDisposable
             targetWorkingRect.Width,
             workingBufferLimitHintInBytes);
 
-        this.workerHeight = Math.Min(this.sourceRectangle.Height, numberOfWindowBands * this.windowBandHeight);
+        this.workerHeight = (int)Math.Min(this.sourceRectangle.Height, (long)numberOfWindowBands * this.windowBandHeight);
 
         this.transposedFirstPassBuffer = configuration.MemoryAllocator.Allocate2D<Vector4>(
             this.workerHeight,
@@ -150,7 +150,7 @@ internal sealed class ResizeWorker<TPixel> : IDisposable
     private void Slide()
     {
         int minY = this.currentWindow.Max - this.windowBandHeight;
-        int maxY = Math.Min(minY + this.workerHeight, this.sourceRectangle.Height);
+        int maxY = (int)Math.Min((long)minY + this.workerHeight, this.sourceRectangle.Height);
 
         // Copy previous bottom band to the new top:
         // (rows <--> columns, because the buffer is transposed)

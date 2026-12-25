@@ -5,8 +5,10 @@ using System;
 using System.Buffers;
 using System.IO;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using PinataLabs.ImagePastel.ColorManagement;
+using PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 using PinataLabs.ImagePastel.Formats.Jpeg2000.Color;
 using PinataLabs.ImagePastel.Formats.Jpeg2000.Jp2;
 using PinataLabs.ImagePastel.IO;
@@ -94,7 +96,7 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         Guard.NotNull(configuration, nameof(configuration));
         Guard.NotNull(stream, nameof(stream));
 
-        (Jpeg2000ColorConverter converter, ImageMetadata metadata) = this.Prepare(configuration, stream, cancellationToken);
+        (Jpeg2000ColorConverter converter, ImageMetadata metadata) = this.Prepare(configuration, stream, Unsafe.SizeOf<TPixel>(), cancellationToken);
         return DecoderColorProfileConversion.Apply(CreateImage<TPixel>(configuration, converter, metadata, cancellationToken), this, cancellationToken);
     }
 
@@ -110,7 +112,7 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         Guard.NotNull(configuration, nameof(configuration));
         Guard.NotNull(stream, nameof(stream));
 
-        (Jpeg2000ColorConverter converter, ImageMetadata metadata) = this.Prepare(configuration, stream, cancellationToken);
+        (Jpeg2000ColorConverter converter, ImageMetadata metadata) = this.Prepare(configuration, stream, pixelBytes: null, cancellationToken);
         Image image = (converter.IsGray, converter.HasAlpha, converter.Bits > 8) switch
         {
             (true, false, false) => CreateImage<L8>(configuration, converter, metadata, cancellationToken),
@@ -167,7 +169,12 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         return new ImageInfo(new PixelTypeInfo(bitsPerPixel), info.Width, info.Height, metadata);
     }
 
-    private (Jpeg2000ColorConverter Converter, ImageMetadata Metadata) Prepare(Configuration configuration, Stream stream, CancellationToken cancellationToken)
+    /// <summary>Decodes the components and works out how to convert them.</summary>
+    /// <param name="configuration">The configuration.</param>
+    /// <param name="stream">The stream.</param>
+    /// <param name="pixelBytes">The bytes of a pixel of the image, or <see langword="null"/> if its type follows the file.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    private (Jpeg2000ColorConverter Converter, ImageMetadata Metadata) Prepare(Configuration configuration, Stream stream, int? pixelBytes, CancellationToken cancellationToken)
     {
         byte[] data = ReadAll(configuration, stream);
         Jpeg2000RawDecoderOptions options = new()
@@ -183,6 +190,8 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
             CheckIsCodestream(data);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        this.CheckAllocatorLimit(configuration.MemoryAllocator, data, isJp2, pixelBytes);
         Jpeg2000RawImage image = isJp2
             ? Jpeg2000RawDecoder.DecodeJp2(data, options, cancellationToken)
             : Jpeg2000RawDecoder.DecodeCodestream(data, options, cancellationToken);
@@ -192,6 +201,61 @@ public sealed class Jpeg2000Decoder : IImageDecoder, IImageInfoDetector, IColorP
         Jpeg2000ColorConverter converter = new(image, layout, cmykTransform);
         this.CheckPixelLimits(converter);
         return (converter, metadata);
+    }
+
+    /// <summary>
+    /// Refuses, before anything is decoded, an image that the allocator would refuse once the components are decoded.
+    /// </summary>
+    private void CheckAllocatorLimit(MemoryAllocator allocator, byte[] data, bool isJp2, int? pixelBytes)
+    {
+        if (this.DiscardLevels is < 0 or > Jpeg2000CodestreamDecoder.MaxDecompositionLevels)
+        {
+            // The decode rejects the value with the exception that is documented for it.
+            return;
+        }
+
+        ReadOnlySpan<byte> codestream = data;
+        Jpeg2000ColorMetadata colorMetadata = Jpeg2000ColorMetadata.Empty;
+        if (isJp2)
+        {
+            Jp2File file = Jp2FileReader.Read(data);
+            colorMetadata = file.ColorMetadata;
+            codestream = codestream.Slice(file.CodestreamOffset, file.CodestreamLength);
+        }
+
+        ImageSize size = Jpeg2000CodestreamDecoder.ReadImageSize(codestream);
+        long pixels = size.ReducedArea(this.DiscardLevels).Area;
+        long limit = allocator.MemoryGroupAllocationLimitBytes;
+
+        // No pixel type that the file can pick is larger than Rgba64.
+        if (pixels <= limit / (pixelBytes ?? sizeof(ulong)))
+        {
+            return;
+        }
+
+        int bytesPerPixel = pixelBytes ?? GetPixelBytes(size, colorMetadata);
+        if (pixels > limit / bytesPerPixel)
+        {
+            throw new InvalidMemoryOperationException($"Attempted to allocate a buffer for {pixels} pixels of {bytesPerPixel} bytes that exceeded the limit {limit}.");
+        }
+    }
+
+    /// <summary>Gets the bytes of a pixel of the type that <see cref="Decode(Configuration, Stream, CancellationToken)"/> picks.</summary>
+    private static int GetPixelBytes(ImageSize size, Jpeg2000ColorMetadata colorMetadata)
+    {
+        Jpeg2000ColorLayout layout = Jpeg2000ColorLayout.Create(colorMetadata, size.Components.Length);
+        int deepest = 1;
+        for (int i = 0; i < layout.UsedChannelCount; i++)
+        {
+            Jpeg2000ColorLayout.Source source = layout.Channels[i < layout.ColorChannels.Length ? layout.ColorChannels[i] : layout.OpacityChannel];
+            int depth = source.PaletteColumn >= 0 && colorMetadata.Palette is { } palette && source.PaletteColumn < palette.ColumnCount
+                ? palette.BitDepths[source.PaletteColumn]
+                : size.Components[source.Component].BitDepth;
+            deepest = Math.Max(deepest, depth);
+        }
+
+        int channels = (layout.IsGray ? 1 : 3) + (layout.HasAlpha ? 1 : 0);
+        return channels * (deepest > 8 ? sizeof(ushort) : sizeof(byte));
     }
 
     private void CheckPixelLimits(Jpeg2000ColorConverter converter)

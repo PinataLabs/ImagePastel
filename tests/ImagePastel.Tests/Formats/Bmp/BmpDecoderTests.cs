@@ -866,6 +866,83 @@ public class BmpDecoderTests
     }
 
     [Theory]
+    [InlineData((int)BmpCompression.RLE8, 8)]
+    [InlineData((int)BmpCompression.RLE4, 4)]
+    [InlineData((int)BmpCompression.RLE24, 24)]
+    public void BmpDecoder_ConvertsColorOfSkippedPixelsOnce(int compression, short bitsPerPixel)
+    {
+        byte[] data = CreateRleBmp(width: 100, height: 200, bitsPerPixel, (BmpCompression)compression, 0x00, 0x01);
+        Configuration configuration = new(new BmpConfigurationModule());
+
+        CountingPixel.ConversionCount = 0;
+        using Image<CountingPixel> image = Image.Load<CountingPixel>(configuration, data);
+
+        Assert.Equal(1, CountingPixel.ConversionCount);
+        Assert.Equal(new Rgba32(0, 0, 0), image[0, 0].Value);
+        Assert.Equal(new Rgba32(0, 0, 0), image[99, 199].Value);
+    }
+
+    [Theory]
+    [InlineData(RleSkippedPixelHandling.Black)]
+    [InlineData(RleSkippedPixelHandling.Transparent)]
+    [InlineData(RleSkippedPixelHandling.FirstColorOfPalette)]
+    public void BmpDecoder_DecodesRowsWithSkippedAndEncodedPixels(RleSkippedPixelHandling handling)
+    {
+        // Row 0: skip 1, 2 pixels of index 1, skip 2, 1 pixel of index 1. Row 1: 1 pixel of index 1, end of line.
+        byte[] data = CreateRleBmp(6, 2, 8, BmpCompression.RLE8, 0, 2, 1, 0, 2, 1, 0, 2, 2, 0, 1, 1, 1, 1, 0, 0);
+
+        // The palette is the 8 bytes after the headers. Index 0 is red and index 1 is green.
+        data[BmpFileHeader.Size + BmpInfoHeader.SizeV3 + 2] = 0xFF;
+        data[BmpFileHeader.Size + BmpInfoHeader.SizeV3 + 5] = 0xFF;
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(data, new BmpDecoder { RleSkippedPixelHandling = handling });
+
+        Rgba32 encoded = new(0, 255, 0);
+        Rgba32 skipped = handling switch
+        {
+            RleSkippedPixelHandling.Transparent => default,
+            RleSkippedPixelHandling.FirstColorOfPalette => new Rgba32(255, 0, 0),
+            _ => new Rgba32(0, 0, 0)
+        };
+        Rgba32[] pixels = new Rgba32[12];
+        image.CopyPixelDataTo(pixels);
+        Assert.Equal(
+            new[]
+            {
+                encoded, skipped, skipped, skipped, skipped, skipped,
+                skipped, encoded, encoded, skipped, skipped, encoded
+            },
+            pixels);
+    }
+
+    [Theory]
+    [InlineData((int)BmpCompression.RLE8, 8, new byte[] { 0, 5, 1, 1, 1, 1, 1, 0 })] // 5 pixels in absolute mode.
+    [InlineData((int)BmpCompression.RLE24, 24, new byte[] { 0, 5, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0 })]
+    [InlineData((int)BmpCompression.RLE8, 8, new byte[] { 0, 2, 1, 1 })] // Skips 5 pixels.
+    [InlineData((int)BmpCompression.RLE24, 24, new byte[] { 0, 2, 1, 1 })]
+    [InlineData((int)BmpCompression.RLE4, 4, new byte[] { 0, 2, 1, 1 })]
+    public void BmpDecoder_ThrowsInvalidImageContentException_WhenRleCommandRunsPastLastPixel(int compression, short bitsPerPixel, byte[] rleData)
+    {
+        byte[] data = CreateRleBmp(width: 4, height: 1, bitsPerPixel, (BmpCompression)compression, rleData);
+
+        Assert.Throws<InvalidImageContentException>(() =>
+        {
+            using Image<Rgba32> image = Image.Load<Rgba32>(data);
+        });
+    }
+
+    [Fact]
+    public void BmpDecoder_DecodesRleBitmap_WhenLastDeltaIsCutOffAtLastPixel()
+    {
+        // 10 of 12 pixels, then a delta without its last byte. It is read as -1 row and 3 pixels.
+        byte[] data = CreateRleBmp(1, 12, 4, BmpCompression.RLE4, 0x00, 0x03, 0x98, 0x70, 0x05, 0x17, 0x02, 0x14, 0x00, 0x02, 0x03);
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(data);
+
+        Assert.Equal(new Size(1, 12), image.Size());
+    }
+
+    [Theory]
     [InlineData(10, 280, true)] // 2 bytes of RLE data may cover 255 * (10 + 1) = 2805 pixels.
     [InlineData(10, 281, false)]
     [InlineData(1, 510, true)] // 255 * (1 + 1) = 510 pixels.

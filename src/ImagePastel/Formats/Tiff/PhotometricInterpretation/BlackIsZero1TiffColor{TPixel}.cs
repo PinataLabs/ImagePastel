@@ -17,26 +17,25 @@ internal class BlackIsZero1TiffColor<TPixel> : TiffBaseColorDecoder<TPixel>
     /// <inheritdoc/>
     public override void Decode(ReadOnlySpan<byte> data, Buffer2D<TPixel> pixels, int left, int top, int width, int height)
     {
-        var color = default(TPixel);
+        var zero = default(TPixel);
+        zero.FromRgba32(Color.Black);
+        var one = default(TPixel);
+        one.FromRgba32(Color.White);
 
         int offset = 0;
-
-        Color black = Color.Black;
-        Color white = Color.White;
         for (int y = top; y < top + height; y++)
         {
-            for (int x = left; x < left + width; x += 8)
+            Span<TPixel> pixelRow = pixels.DangerousGetRowSpan(y).Slice(left, width);
+            for (int x = 0; x < pixelRow.Length; x += 8)
             {
                 byte b = data[offset++];
-                int maxShift = Math.Min(left + width - x, 8);
+                int maxShift = Math.Min(pixelRow.Length - x, 8);
 
                 for (int shift = 0; shift < maxShift; shift++)
                 {
                     int bit = (b >> (7 - shift)) & 1;
 
-                    color.FromRgba32(bit == 0 ? black : white);
-
-                    pixels[x + shift, y] = color;
+                    pixelRow[x + shift] = bit == 0 ? zero : one;
                 }
             }
         }

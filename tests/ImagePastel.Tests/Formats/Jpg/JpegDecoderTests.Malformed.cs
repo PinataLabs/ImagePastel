@@ -11,6 +11,7 @@ using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
 using PinataLabs.ImagePastel.Metadata.Profiles.Iptc;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Memory;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using Xunit;
 
@@ -359,6 +360,43 @@ public partial class JpegDecoderTests
         for (int x = 0; x < image.Width; x++)
         {
             Assert.Equal(default, image[x, 16]);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Decode_NarrowScanEndingEarly_DoesNotShowOldBufferContent(int width)
+    {
+        // 4:4:4 converts 8 rows a stride. The three pixels of padding after the last converted row reach past the row
+        // below it in an image this narrow.
+        using var source = new Image<Rgb24>(width, 64, new Rgb24(200, 100, 50));
+        using var ms = new MemoryStream();
+        source.SaveAsJpeg(ms, new JpegEncoder { ColorType = JpegColorType.YCbCrRatio444 });
+        byte[] encoded = ms.ToArray();
+        int scanStart = SegmentEnd(encoded, FindSegment(encoded, JpegConstants.Markers.SOS));
+        byte[] truncated = Insert(encoded.AsSpan(0, scanStart + 2).ToArray(), scanStart + 2, JpegConstants.Markers.XFF, JpegConstants.Markers.EOI);
+
+        AssertSamePixels<Rgb24>(truncated);
+        AssertSamePixels<Rgba32>(truncated);
+
+        static void AssertSamePixels<TPixel>(byte[] data)
+            where TPixel : unmanaged, IPixel<TPixel>
+        {
+            using Image<TPixel> expected = Decode<TPixel>(data, 0);
+            using Image<TPixel> actual = Decode<TPixel>(data, 0xA7);
+
+            // The scan ends before the last rows, so the decoder never converts them.
+            Assert.Equal(default, expected[0, expected.Height - 1]);
+            ImageComparer.Exact.VerifySimilarity(expected, actual);
+        }
+
+        static Image<TPixel> Decode<TPixel>(byte[] data, byte dirtyValue)
+            where TPixel : unmanaged, IPixel<TPixel>
+        {
+            Configuration configuration = Configuration.CreateDefaultInstance();
+            configuration.MemoryAllocator = new TestMemoryAllocator(dirtyValue);
+            return Image.Load<TPixel>(configuration, data);
         }
     }
 

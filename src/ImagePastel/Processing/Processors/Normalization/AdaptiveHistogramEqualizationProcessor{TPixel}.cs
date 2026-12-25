@@ -498,9 +498,9 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             // Calculate the start positions and rent buffers.
             this.tileYStartPositions = new List<(int Y, int CdfY)>();
             int cdfY = 0;
-            for (int y = 0; y < sourceHeight; y += tileHeight)
+            for (long y = 0; y < sourceHeight; y += tileHeight)
             {
-                this.tileYStartPositions.Add((y, cdfY));
+                this.tileYStartPositions.Add(((int)y, cdfY));
                 cdfY++;
             }
         }

@@ -287,7 +287,7 @@ internal sealed class WebpDecoderCore : IImageDecoderInternals
         this.SkipChunkData(PaddedSize(vp8XChunkSize) - WebpConstants.Vp8XChunkSize);
 
         // Read all the chunks in the order they occur.
-        var info = new WebpImageInfo();
+        var info = new WebpImageInfo { Features = features };
         try
         {
             // A chunk header that does not fit before the RIFF end is not part of the file.
@@ -319,6 +319,8 @@ internal sealed class WebpDecoderCore : IImageDecoderInternals
             if (features.Animation)
             {
                 // TODO: Animations are not yet supported.
+                info.Vp8BitReader?.Dispose();
+                info.Vp8LBitReader?.Dispose();
                 return new WebpImageInfo() { Width = width, Height = height, Features = features };
             }
 
@@ -332,8 +334,8 @@ internal sealed class WebpDecoderCore : IImageDecoderInternals
         catch
         {
             // A chunk that can not be read leaves the buffers of the chunks before it unowned.
+            // The image info owns the features, and so the alpha data.
             info.Dispose();
-            features.Dispose();
             throw;
         }
     }
@@ -549,7 +551,7 @@ internal sealed class WebpDecoderCore : IImageDecoderInternals
         uint version = bitReader.ReadValue(WebpConstants.Vp8LVersionBits);
         if (version != 0)
         {
-            WebpThrowHelper.ThrowNotSupportedException($"Unexpected version number {version} found in VP8L header");
+            WebpThrowHelper.ThrowInvalidImageContentException($"Unexpected version number {version} found in VP8L header");
         }
 
         return new WebpImageInfo()

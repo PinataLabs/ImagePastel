@@ -140,6 +140,12 @@ internal unsafe struct HuffmanTable
     }
 
     /// <summary>
+    /// Gets a value indicating whether a DHT segment has defined the table. Decoding a symbol with a table that none
+    /// has defined takes no bits and gives 0.
+    /// </summary>
+    public readonly bool IsDefined => this.LookaheadSize[0] != 0;
+
+    /// <summary>
     /// Gets a value indicating whether the table has any code of the given length.
     /// </summary>
     /// <param name="length">The code length, from 1 to 16.</param>

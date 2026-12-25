@@ -3,7 +3,6 @@
 
 using System;
 using System.Buffers;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PinataLabs.ImagePastel.Formats.Webp.BitReader;
@@ -21,14 +20,12 @@ namespace PinataLabs.ImagePastel.Formats.Webp;
 /// </summary>
 internal class AlphaDecoder : IDisposable
 {
-    private readonly MemoryAllocator memoryAllocator;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="AlphaDecoder"/> class.
     /// </summary>
     /// <param name="width">The width of the image.</param>
     /// <param name="height">The height of the image.</param>
-    /// <param name="data">The (maybe compressed) alpha data.</param>
+    /// <param name="data">The (maybe compressed) alpha data. The caller disposes it.</param>
     /// <param name="alphaChunkHeader">The first byte of the alpha image stream contains information on how to decode the stream.</param>
     /// <param name="memoryAllocator">Used for allocating memory during decoding.</param>
     /// <param name="configuration">The configuration.</param>
@@ -37,7 +34,6 @@ internal class AlphaDecoder : IDisposable
         this.Width = width;
         this.Height = height;
         this.Data = data;
-        this.memoryAllocator = memoryAllocator;
         this.LastRow = 0;
         int totalPixels = width * height;
 
@@ -56,16 +52,35 @@ internal class AlphaDecoder : IDisposable
             WebpThrowHelper.ThrowImageFormatException($"unexpected alpha filter method {filter} found");
         }
 
-        this.Alpha = memoryAllocator.Allocate<byte>(totalPixels);
         this.AlphaFilterType = (WebpAlphaFilterType)filter;
-        this.Vp8LDec = new Vp8LDecoder(width, height, memoryAllocator);
-
-        if (this.Compressed)
+        if (!this.Compressed && data.Memory.Length < totalPixels)
         {
-            var bitReader = new Vp8LBitReader(data);
-            this.LosslessDecoder = new WebpLosslessDecoder(bitReader, memoryAllocator, configuration);
-            this.LosslessDecoder.DecodeImageStream(this.Vp8LDec, width, height, true);
-            this.Use8BDecode = this.Vp8LDec.Transforms.Count > 0 && Is8BOptimizable(this.Vp8LDec.Metadata);
+            WebpThrowHelper.ThrowImageFormatException("not enough data in the ALPH chunk");
+        }
+
+        try
+        {
+            if (this.Compressed)
+            {
+                this.Vp8LDec = new Vp8LDecoder(width, height);
+                var bitReader = new Vp8LBitReader(data);
+                this.LosslessDecoder = new WebpLosslessDecoder(bitReader, memoryAllocator, configuration);
+                this.LosslessDecoder.DecodeImageStream(this.Vp8LDec, width, height, true);
+                this.Use8BDecode = Is8BOptimizable(this.Vp8LDec);
+
+                // The 8 bit decoding stores one byte for each pixel.
+                int pixelsLength = this.Use8BDecode ? (int)Numerics.DivideCeil((uint)totalPixels, sizeof(uint)) : totalPixels;
+                this.Vp8LDec.AllocatePixels(memoryAllocator, pixelsLength);
+            }
+
+            // The compressed data can end before the last pixel, so the buffer must not hold old memory.
+            this.Alpha = memoryAllocator.Allocate<byte>(totalPixels, AllocationOptions.Clean);
+        }
+        catch
+        {
+            // Nobody can dispose a decoder that was not constructed.
+            this.Vp8LDec?.Dispose();
+            throw;
         }
     }
 
@@ -135,11 +150,6 @@ internal class AlphaDecoder : IDisposable
         {
             Span<byte> dataSpan = this.Data.Memory.Span;
             int pixelCount = this.Width * this.Height;
-            if (dataSpan.Length < pixelCount)
-            {
-                WebpThrowHelper.ThrowImageFormatException("not enough data in the ALPH chunk");
-            }
-
             Span<byte> alphaSpan = this.Alpha.Memory.Span;
             if (this.AlphaFilterType == WebpAlphaFilterType.None)
             {
@@ -237,11 +247,6 @@ internal class AlphaDecoder : IDisposable
             Span<byte> dst = output.Slice(this.Width * firstRow);
             Span<byte> input = pixelDataAsBytes.Slice(this.Vp8LDec.Width * firstRow);
 
-            if (this.Vp8LDec.Transforms.Count == 0 || this.Vp8LDec.Transforms[0].TransformType != Vp8LTransformType.ColorIndexingTransform)
-            {
-                WebpThrowHelper.ThrowImageFormatException("error while decoding alpha channel, expected color index transform data is missing");
-            }
-
             Vp8LTransform transform = this.Vp8LDec.Transforms[0];
             ColorIndexInverseTransformAlpha(transform, firstRow, lastRow, input, dst);
             this.AlphaApplyFilter(firstRow, lastRow, dst, this.Width);
@@ -257,14 +262,16 @@ internal class AlphaDecoder : IDisposable
     private void ExtractAlphaRows(Vp8LDecoder dec)
     {
         int numRowsToProcess = dec.Height;
-        int width = dec.Width;
+
+        // The width of the decoder is smaller when it packs several color indices into a pixel.
+        int width = this.Width;
         Span<uint> pixels = dec.Pixels.Memory.Span;
         Span<uint> input = pixels;
         Span<byte> output = this.Alpha.Memory.Span;
 
         // Extract alpha (which is stored in the green plane).
         int pixelCount = width * numRowsToProcess;
-        WebpLosslessDecoder.ApplyInverseTransforms(dec, input, this.memoryAllocator);
+        WebpLosslessDecoder.ApplyInverseTransforms(dec, input);
         ExtractGreen(input, output, pixelCount);
         this.AlphaApplyFilter(0, numRowsToProcess, output, width);
     }
@@ -421,10 +428,16 @@ internal class AlphaDecoder : IDisposable
     /// Row-processing for the special case when alpha data contains only one
     /// transform (color indexing), and trivial non-green literals.
     /// </summary>
-    /// <param name="hdr">The VP8L meta data.</param>
+    /// <param name="decoder">The VP8L decoder, after its headers are read.</param>
     /// <returns>True, if alpha channel needs one byte per pixel, otherwise 4.</returns>
-    private static bool Is8BOptimizable(Vp8LMetadata hdr)
+    private static bool Is8BOptimizable(Vp8LDecoder decoder)
     {
+        if (decoder.Transforms.Count != 1 || decoder.Transforms[0].TransformType != Vp8LTransformType.ColorIndexingTransform)
+        {
+            return false;
+        }
+
+        Vp8LMetadata hdr = decoder.Metadata;
         if (hdr.ColorCacheSize > 0)
         {
             return false;
@@ -432,7 +445,7 @@ internal class AlphaDecoder : IDisposable
 
         for (int i = 0; i < hdr.NumHTreeGroups; i++)
         {
-            List<HuffmanCode[]> htrees = hdr.HTreeGroups[i].HTrees;
+            HuffmanCode[][] htrees = hdr.HTreeGroups[i].HTrees;
             if (htrees[HuffIndex.Red][0].BitsUsed > 0)
             {
                 return false;
@@ -488,7 +501,6 @@ internal class AlphaDecoder : IDisposable
     public void Dispose()
     {
         this.Vp8LDec?.Dispose();
-        this.Data.Dispose();
         this.Alpha?.Dispose();
     }
 }

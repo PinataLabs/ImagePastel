@@ -200,7 +200,7 @@ public partial class JpegDecoderTests
     /// quantization tables: "q15" sets every value of table 1 to 5. A progressive file then lists its AC scans too, as
     /// "0a" for component 0. Without it, one table is in front of the frame header.
     /// </remarks>
-    private static byte[] BuildMultiScanJpeg(MultiScanFrame frame, string scans, int restartInterval = 0, bool progressive = false, string tableIds = null)
+    internal static byte[] BuildMultiScanJpeg(MultiScanFrame frame, string scans, int restartInterval = 0, bool progressive = false, string tableIds = null)
     {
         int count = frame >= MultiScanFrame.Cmyk ? 4 : 3;
         int maxH = frame is MultiScanFrame.YCbCr422 or MultiScanFrame.YCbCr420 ? 2 : 1;

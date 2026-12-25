@@ -1,8 +1,6 @@
 // Copyright (c) Six Labors.
 // Licensed under the Apache License, Version 2.0.
 
-using System.Collections.Generic;
-
 namespace PinataLabs.ImagePastel.Formats.Webp.Lossless;
 
 /// <summary>
@@ -10,25 +8,16 @@ namespace PinataLabs.ImagePastel.Formats.Webp.Lossless;
 /// Includes special handling for the following cases:
 ///  - IsTrivialLiteral: one common literal base for RED/BLUE/ALPHA (not GREEN)
 ///  - IsTrivialCode: only 1 code (no bit is read from the bitstream)
-///  - UsePackedTable: few enough literal symbols, so all the bit codes can fit into a small look-up table PackedTable[]
 /// The common literal base, if applicable, is stored in 'LiteralArb'.
 /// </summary>
-internal struct HTreeGroup
+internal sealed class HTreeGroup
 {
-    public HTreeGroup(uint packedTableSize)
-    {
-        this.HTrees = new List<HuffmanCode[]>(WebpConstants.HuffmanCodesPerMetaCode);
-        this.PackedTable = new HuffmanCode[packedTableSize];
-        this.IsTrivialCode = false;
-        this.IsTrivialLiteral = false;
-        this.LiteralArb = 0;
-        this.UsePackedTable = false;
-    }
+    public HTreeGroup(HuffmanCode[][] hTrees) => this.HTrees = hTrees;
 
     /// <summary>
     /// Gets the Huffman trees. This has a maximum of <see cref="WebpConstants.HuffmanCodesPerMetaCode" /> (5) entry's.
     /// </summary>
-    public List<HuffmanCode[]> HTrees { get; }
+    public HuffmanCode[][] HTrees { get; }
 
     /// <summary>
     /// Gets or sets a value indicating whether huffman trees for Red, Blue and Alpha Symbols are trivial (have a single code).
@@ -47,12 +36,7 @@ internal struct HTreeGroup
     public bool IsTrivialCode { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether to use packed table below for short literal code.
+    /// Gets or sets a value indicating whether a symbol can use no bits. Such a symbol repeats until the group changes.
     /// </summary>
-    public bool UsePackedTable { get; set; }
-
-    /// <summary>
-    /// Gets or sets table mapping input bits to packed values, or escape case to literal code.
-    /// </summary>
-    public HuffmanCode[] PackedTable { get; set; }
+    public bool CanUseNoBits { get; set; }
 }

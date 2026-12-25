@@ -295,38 +295,31 @@ internal static unsafe class LosslessUtils
         int width = transform.XSize;
         int height = transform.YSize;
         Span<uint> colorMap = transform.Data.GetSpan();
-        int decodedPixels = 0;
         if (bitsPerPixel < 8)
         {
             int pixelsPerByte = 1 << transform.Bits;
-            int countMask = pixelsPerByte - 1;
             int bitMask = (1 << bitsPerPixel) - 1;
+            int packedWidth = SubSampleSize(width, transform.Bits);
 
-            uint[] decodedPixelData = new uint[width * height];
-            int pixelDataPos = 0;
-            for (int y = 0; y < height; y++)
+            // The packed pixels are at the start of the buffer. Going backwards, a pixel is never written over packed pixels that are still needed.
+            for (int y = height - 1; y >= 0; y--)
             {
-                uint packedPixels = 0;
-                for (int x = 0; x < width; x++)
+                Span<uint> row = pixelData.Slice(y * width, width);
+                for (int packedX = packedWidth - 1; packedX >= 0; packedX--)
                 {
-                    // We need to load fresh 'packed_pixels' once every
-                    // 'pixelsPerByte' increments of x. Fortunately, pixelsPerByte
-                    // is a power of 2, so we can just use a mask for that, instead of
-                    // decrementing a counter.
-                    if ((x & countMask) == 0)
+                    uint packedPixels = GetArgbIndex(pixelData[(y * packedWidth) + packedX]);
+                    int start = packedX << transform.Bits;
+                    int end = Math.Min(start + pixelsPerByte, width);
+                    for (int x = end - 1; x >= start; x--)
                     {
-                        packedPixels = GetArgbIndex(pixelData[pixelDataPos++]);
+                        row[x] = colorMap[(int)(packedPixels >> ((x - start) * bitsPerPixel)) & bitMask];
                     }
-
-                    decodedPixelData[decodedPixels++] = colorMap[(int)(packedPixels & bitMask)];
-                    packedPixels >>= bitsPerPixel;
                 }
             }
-
-            decodedPixelData.AsSpan().CopyTo(pixelData);
         }
         else
         {
+            int decodedPixels = 0;
             for (int y = 0; y < height; y++)
             {
                 for (int x = 0; x < width; x++)
@@ -577,119 +570,111 @@ internal static unsafe class LosslessUtils
     /// </summary>
     /// <param name="transform">The transform data.</param>
     /// <param name="pixelData">The pixel data to apply the inverse transform.</param>
-    /// <param name="outputSpan">The resulting pixel data with the reversed transformation data.</param>
-    public static void PredictorInverseTransform(
-        Vp8LTransform transform,
-        Span<uint> pixelData,
-        Span<uint> outputSpan)
+    public static void PredictorInverseTransform(Vp8LTransform transform, Span<uint> pixelData)
     {
-        fixed (uint* inputFixed = pixelData)
+        fixed (uint* pixels = pixelData)
         {
-            fixed (uint* outputFixed = outputSpan)
+            // Each residual is read before its pixel is written, so the input and output can be the same.
+            uint* input = pixels;
+            uint* output = pixels;
+
+            int width = transform.XSize;
+            Span<uint> transformData = transform.Data.GetSpan();
+
+            // First Row follows the L (mode=1) mode.
+            PredictorAdd0(input, 1, output);
+            PredictorAdd1(input + 1, width - 1, output + 1);
+            input += width;
+            output += width;
+
+            int y = 1;
+            int yEnd = transform.YSize;
+            int tileWidth = 1 << transform.Bits;
+            int mask = tileWidth - 1;
+            int tilesPerRow = SubSampleSize(width, transform.Bits);
+            int predictorModeIdxBase = (y >> transform.Bits) * tilesPerRow;
+            while (y < yEnd)
             {
-                uint* input = inputFixed;
-                uint* output = outputFixed;
+                int predictorModeIdx = predictorModeIdxBase;
+                int x = 1;
 
-                int width = transform.XSize;
-                Span<uint> transformData = transform.Data.GetSpan();
+                // First pixel follows the T (mode=2) mode.
+                PredictorAdd2(input, output - width, 1, output);
 
-                // First Row follows the L (mode=1) mode.
-                PredictorAdd0(input, 1, output);
-                PredictorAdd1(input + 1, width - 1, output + 1);
+                // .. the rest:
+                while (x < width)
+                {
+                    uint predictorMode = (transformData[predictorModeIdx++] >> 8) & 0xf;
+                    int xEnd = (x & ~mask) + tileWidth;
+                    if (xEnd > width)
+                    {
+                        xEnd = width;
+                    }
+
+                    // There are 14 different prediction modes.
+                    // In each prediction mode, the current pixel value is predicted from one
+                    // or more neighboring pixels whose values are already known.
+                    switch (predictorMode)
+                    {
+                        case 1:
+                            PredictorAdd1(input + x, xEnd - x, output + x);
+                            break;
+                        case 2:
+                            PredictorAdd2(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 3:
+                            PredictorAdd3(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 4:
+                            PredictorAdd4(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 5:
+                            PredictorAdd5(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 6:
+                            PredictorAdd6(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 7:
+                            PredictorAdd7(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 8:
+                            PredictorAdd8(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 9:
+                            PredictorAdd9(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 10:
+                            PredictorAdd10(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 11:
+                            PredictorAdd11(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 12:
+                            PredictorAdd12(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        case 13:
+                            PredictorAdd13(input + x, output + x - width, xEnd - x, output + x);
+                            break;
+                        default:
+                            // Mode 0. The format does not use the modes 14 and 15, and libwebp reads them as mode 0 too.
+                            PredictorAdd0(input + x, xEnd - x, output + x);
+                            break;
+                    }
+
+                    x = xEnd;
+                }
+
                 input += width;
                 output += width;
+                y++;
 
-                int y = 1;
-                int yEnd = transform.YSize;
-                int tileWidth = 1 << transform.Bits;
-                int mask = tileWidth - 1;
-                int tilesPerRow = SubSampleSize(width, transform.Bits);
-                int predictorModeIdxBase = (y >> transform.Bits) * tilesPerRow;
-                Span<short> scratch = stackalloc short[8];
-                while (y < yEnd)
+                if ((y & mask) == 0)
                 {
-                    int predictorModeIdx = predictorModeIdxBase;
-                    int x = 1;
-
-                    // First pixel follows the T (mode=2) mode.
-                    PredictorAdd2(input, output - width, 1, output);
-
-                    // .. the rest:
-                    while (x < width)
-                    {
-                        uint predictorMode = (transformData[predictorModeIdx++] >> 8) & 0xf;
-                        int xEnd = (x & ~mask) + tileWidth;
-                        if (xEnd > width)
-                        {
-                            xEnd = width;
-                        }
-
-                        // There are 14 different prediction modes.
-                        // In each prediction mode, the current pixel value is predicted from one
-                        // or more neighboring pixels whose values are already known.
-                        switch (predictorMode)
-                        {
-                            case 0:
-                                PredictorAdd0(input + x, xEnd - x, output + x);
-                                break;
-                            case 1:
-                                PredictorAdd1(input + x, xEnd - x, output + x);
-                                break;
-                            case 2:
-                                PredictorAdd2(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 3:
-                                PredictorAdd3(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 4:
-                                PredictorAdd4(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 5:
-                                PredictorAdd5(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 6:
-                                PredictorAdd6(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 7:
-                                PredictorAdd7(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 8:
-                                PredictorAdd8(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 9:
-                                PredictorAdd9(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 10:
-                                PredictorAdd10(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 11:
-                                PredictorAdd11(input + x, output + x - width, xEnd - x, output + x, scratch);
-                                break;
-                            case 12:
-                                PredictorAdd12(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                            case 13:
-                                PredictorAdd13(input + x, output + x - width, xEnd - x, output + x);
-                                break;
-                        }
-
-                        x = xEnd;
-                    }
-
-                    input += width;
-                    output += width;
-                    y++;
-
-                    if ((y & mask) == 0)
-                    {
-                        // Use the same mask, since tiles are squares.
-                        predictorModeIdxBase += tilesPerRow;
-                    }
+                    // Use the same mask, since tiles are squares.
+                    predictorModeIdxBase += tilesPerRow;
                 }
             }
         }
-
-        outputSpan.CopyTo(pixelData);
     }
 
     public static void ExpandColorMap(int numColors, Span<uint> transformData, Span<uint> newColorMap)
@@ -1130,30 +1115,33 @@ internal static unsafe class LosslessUtils
     [MethodImpl(InliningOptions.ShortMethod)]
     private static void PredictorAdd5(uint* input, uint* upper, int numberOfPixels, uint* output)
     {
+        uint left = output[-1];
         for (int x = 0; x < numberOfPixels; x++)
         {
-            uint pred = Predictor5(output[x - 1], upper + x);
-            output[x] = AddPixels(input[x], pred);
+            uint pred = Predictor5(left, upper + x);
+            output[x] = left = AddPixels(input[x], pred);
         }
     }
 
     [MethodImpl(InliningOptions.ShortMethod)]
     private static void PredictorAdd6(uint* input, uint* upper, int numberOfPixels, uint* output)
     {
+        uint left = output[-1];
         for (int x = 0; x < numberOfPixels; x++)
         {
-            uint pred = Predictor6(output[x - 1], upper + x);
-            output[x] = AddPixels(input[x], pred);
+            uint pred = Predictor6(left, upper + x);
+            output[x] = left = AddPixels(input[x], pred);
         }
     }
 
     [MethodImpl(InliningOptions.ShortMethod)]
     private static void PredictorAdd7(uint* input, uint* upper, int numberOfPixels, uint* output)
     {
+        uint left = output[-1];
         for (int x = 0; x < numberOfPixels; x++)
         {
-            uint pred = Predictor7(output[x - 1], upper + x);
-            output[x] = AddPixels(input[x], pred);
+            uint pred = Predictor7(left, upper + x);
+            output[x] = left = AddPixels(input[x], pred);
         }
     }
 
@@ -1180,40 +1168,44 @@ internal static unsafe class LosslessUtils
     [MethodImpl(InliningOptions.ShortMethod)]
     private static void PredictorAdd10(uint* input, uint* upper, int numberOfPixels, uint* output)
     {
+        uint left = output[-1];
         for (int x = 0; x < numberOfPixels; x++)
         {
-            uint pred = Predictor10(output[x - 1], upper + x);
-            output[x] = AddPixels(input[x], pred);
+            uint pred = Predictor10(left, upper + x);
+            output[x] = left = AddPixels(input[x], pred);
         }
     }
 
     [MethodImpl(InliningOptions.ShortMethod)]
-    private static void PredictorAdd11(uint* input, uint* upper, int numberOfPixels, uint* output, Span<short> scratch)
+    private static void PredictorAdd11(uint* input, uint* upper, int numberOfPixels, uint* output)
     {
+        uint left = output[-1];
         for (int x = 0; x < numberOfPixels; x++)
         {
-            uint pred = Predictor11(output[x - 1], upper + x, scratch);
-            output[x] = AddPixels(input[x], pred);
+            uint pred = Select(upper[x], left, upper[x - 1]);
+            output[x] = left = AddPixels(input[x], pred);
         }
     }
 
     [MethodImpl(InliningOptions.ShortMethod)]
     private static void PredictorAdd12(uint* input, uint* upper, int numberOfPixels, uint* output)
     {
+        uint left = output[-1];
         for (int x = 0; x < numberOfPixels; x++)
         {
-            uint pred = Predictor12(output[x - 1], upper + x);
-            output[x] = AddPixels(input[x], pred);
+            uint pred = Predictor12(left, upper + x);
+            output[x] = left = AddPixels(input[x], pred);
         }
     }
 
     [MethodImpl(InliningOptions.ShortMethod)]
     private static void PredictorAdd13(uint* input, uint* upper, int numberOfPixels, uint* output)
     {
+        uint left = output[-1];
         for (int x = 0; x < numberOfPixels; x++)
         {
-            uint pred = Predictor13(output[x - 1], upper + x);
-            output[x] = AddPixels(input[x], pred);
+            uint pred = Predictor13(left, upper + x);
+            output[x] = left = AddPixels(input[x], pred);
         }
     }
 
@@ -1245,7 +1237,7 @@ internal static unsafe class LosslessUtils
     public static uint Predictor10(uint left, uint* top) => Average4(left, top[-1], top[0], top[1]);
 
     [MethodImpl(InliningOptions.ShortMethod)]
-    public static uint Predictor11(uint left, uint* top, Span<short> scratch) => Select(top[0], left, top[-1], scratch);
+    public static uint Predictor11(uint left, uint* top, Span<short> scratch) => Select(top[0], left, top[-1]);
 
     [MethodImpl(InliningOptions.ShortMethod)]
     public static uint Predictor12(uint left, uint* top) => ClampedAddSubtractFull(left, top[0], top[-1]);
@@ -1492,30 +1484,15 @@ internal static unsafe class LosslessUtils
     private static Vector256<int> MkCst32(int hi, int lo) => Vector256.Create((hi << 16) | (lo & 0xffff));
 #endif
 
-    private static uint Select(uint a, uint b, uint c, Span<short> scratch)
+    private static uint Select(uint a, uint b, uint c)
     {
 #if NETCOREAPP3_0_OR_GREATER
         if (Sse2.IsSupported)
         {
-            Span<short> output = scratch;
-            fixed (short* p = output)
-            {
-                Vector128<byte> a0 = Sse2.ConvertScalarToVector128UInt32(a).AsByte();
-                Vector128<byte> b0 = Sse2.ConvertScalarToVector128UInt32(b).AsByte();
-                Vector128<byte> c0 = Sse2.ConvertScalarToVector128UInt32(c).AsByte();
-                Vector128<byte> ac0 = Sse2.SubtractSaturate(a0, c0);
-                Vector128<byte> ca0 = Sse2.SubtractSaturate(c0, a0);
-                Vector128<byte> bc0 = Sse2.SubtractSaturate(b0, c0);
-                Vector128<byte> cb0 = Sse2.SubtractSaturate(c0, b0);
-                Vector128<byte> ac = Sse2.Or(ac0, ca0);
-                Vector128<byte> bc = Sse2.Or(bc0, cb0);
-                Vector128<byte> pa = Sse2.UnpackLow(ac, Vector128<byte>.Zero); // |a - c|
-                Vector128<byte> pb = Sse2.UnpackLow(bc, Vector128<byte>.Zero); // |b - c|
-                Vector128<ushort> diff = Sse2.Subtract(pb.AsUInt16(), pa.AsUInt16());
-                Sse2.Store((ushort*)p, diff);
-                int paMinusPb = output[3] + output[2] + output[1] + output[0];
-                return (paMinusPb <= 0) ? a : b;
-            }
+            Vector128<byte> c0 = Sse2.ConvertScalarToVector128UInt32(c).AsByte();
+            Vector128<ushort> pa = Sse2.SumAbsoluteDifferences(Sse2.ConvertScalarToVector128UInt32(a).AsByte(), c0);
+            Vector128<ushort> pb = Sse2.SumAbsoluteDifferences(Sse2.ConvertScalarToVector128UInt32(b).AsByte(), c0);
+            return Sse2.ConvertToInt32(pb.AsInt32()) <= Sse2.ConvertToInt32(pa.AsInt32()) ? a : b;
         }
         else
 #endif

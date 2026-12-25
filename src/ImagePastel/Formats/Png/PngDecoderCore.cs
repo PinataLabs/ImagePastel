@@ -478,7 +478,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
             return false;
         }
 
-        buffer = this.memoryAllocator.Allocate<byte>(source.Length * 8 / bits, AllocationOptions.Clean);
+        buffer = this.memoryAllocator.AllocateLong<byte>((long)source.Length * 8 / bits, AllocationOptions.Clean);
         ref byte resultRef = ref buffer.GetReference();
         int mask = 0xFF >> (8 - bits);
         int resultOffset = 0;
@@ -680,15 +680,23 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     private int CalculateScanlineLength(int width)
     {
         int mod = this.header.BitDepth == 16 ? 16 : 8;
-        int scanlineLength = width * this.header.BitDepth * this.bytesPerPixel;
+        long scanlineLength = (long)width * this.header.BitDepth * this.bytesPerPixel;
 
-        int amount = scanlineLength % mod;
+        long amount = scanlineLength % mod;
         if (amount != 0)
         {
             scanlineLength += mod - amount;
         }
 
-        return scanlineLength / mod;
+        scanlineLength /= mod;
+
+        // The callers add the filter byte.
+        if (scanlineLength >= int.MaxValue)
+        {
+            throw new InvalidMemoryOperationException($"A PNG row of {width} pixels has {scanlineLength} bytes, more than a buffer can hold.");
+        }
+
+        return (int)scanlineLength;
     }
 
     /// <summary>

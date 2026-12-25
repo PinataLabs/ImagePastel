@@ -112,7 +112,7 @@ public class JxlCancellationTests
     private static void Decompress(byte[] stream, CancellationToken cancellationToken)
     {
         using JxlModularImage image = CreateImage();
-        JxlModularDecoder.ModularGenericDecompress(new JxlBitReader(stream), image, null, 0, new JxlModularOptions(), true, null, null, null, cancellationToken);
+        JxlModularDecoder.ModularGenericDecompress(new JxlBitReader(stream), image, null, 0, new JxlModularOptions(), true, null, null, cancellationToken);
     }
 
     private static JxlModularImage CreateImage() => JxlModularImage.Create(Configuration.Default.MemoryAllocator, 256, 256, 8, 3);

@@ -11,6 +11,7 @@ using PinataLabs.ImagePastel.Formats.Tiff.Compression;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.Formats.Tiff.PhotometricInterpretation;
+using PinataLabs.ImagePastel.Formats.Tiff.Utils;
 using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata;
@@ -42,6 +43,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
     private readonly MemoryAllocator memoryAllocator;
 
     /// <summary>
+    /// The memory for the pixels of all frames.
+    /// </summary>
+    private readonly PixelMemoryBudget pixelMemoryBudget;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the metadata should be ignored when the image is being decoded.
     /// </summary>
     private readonly bool ignoreMetadata;
@@ -67,6 +73,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
     private BufferedReadStream inputStream;
 
     /// <summary>
+    /// The limit of the bytes that do not explain the time to decode the strips, over all pages.
+    /// </summary>
+    private StripReadLimit stripReadLimit;
+
+    /// <summary>
     /// Indicates the byte order of the stream.
     /// </summary>
     private ByteOrder byteOrder;
@@ -90,6 +101,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         this.decodingMode = options.DecodingMode;
         this.colorProfileOptions = options;
         this.memoryAllocator = this.Configuration.MemoryAllocator;
+        this.pixelMemoryBudget = new PixelMemoryBudget(this.memoryAllocator);
     }
 
     /// <summary>
@@ -192,6 +204,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         try
         {
             this.inputStream = stream;
+            this.stripReadLimit = new StripReadLimit(stream.Length);
             DirectoryReader reader = this.CreateDirectoryReader(stream);
 
             IEnumerable<ExifProfile> directories = reader.Read();
@@ -308,21 +321,22 @@ internal class TiffDecoderCore : IImageDecoderInternals
             TiffThrowHelper.ThrowInvalidImageContentException("The TIFF image has fewer StripByteCounts than StripOffsets.");
         }
 
-        using IMemoryOwner<ulong> stripOffsetsMemory = this.ConvertNumbers(stripOffsetsArray, out Span<ulong> stripOffsets);
-        using IMemoryOwner<ulong> stripByteCountsMemory = this.ConvertNumbers(stripByteCountsArray, out Span<ulong> stripByteCounts);
+        using IMemoryOwner<ulong> stripOffsetsMemory = this.ConvertNumbers(stripOffsetsArray, out Memory<ulong> stripOffsets);
+        using IMemoryOwner<ulong> stripByteCountsMemory = this.ConvertNumbers(stripByteCountsArray, out Memory<ulong> stripByteCounts);
 
         // The JPEG decoder converts the YCbCr samples of a DCT strip to RGB when there are no JPEGTables, but not those of a
         // lossless strip.
         if (this.CompressionType == TiffDecoderCompressionType.Jpeg
             && this.ColorType == TiffColorType.YCbCr
             && this.JpegTables is null
-            && !JpegTiffCompression.IsLosslessStrip(this.Configuration, this.inputStream, stripOffsets[0]))
+            && !JpegTiffCompression.IsLosslessStrip(this.Configuration, this.inputStream, stripOffsets.Span[0]))
         {
             this.ColorType = TiffColorType.Rgb;
         }
 
         // Set the dimensions first, so that a failure to allocate the frame reports its real size.
         this.Dimensions = new Size(width, height);
+        this.pixelMemoryBudget.Add<TPixel>(width, height);
         var frame = new ImageFrame<TPixel>(this.Configuration, width, height, imageFrameMetaData);
 
         try
@@ -389,12 +403,13 @@ internal class TiffDecoderCore : IImageDecoderInternals
             () => DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, new IccProfile(profileBytes), out IccColorTransform transform) ? transform : null);
     }
 
-    private IMemoryOwner<ulong> ConvertNumbers(Array array, out Span<ulong> span)
+    private IMemoryOwner<ulong> ConvertNumbers(Array array, out Memory<ulong> converted)
     {
         if (array is Number[] numbers)
         {
             IMemoryOwner<ulong> memory = this.memoryAllocator.Allocate<ulong>(numbers.Length);
-            span = memory.GetSpan();
+            converted = memory.Memory;
+            Span<ulong> span = converted.Span;
             for (int i = 0; i < numbers.Length; i++)
             {
                 span[i] = (uint)numbers[i];
@@ -404,7 +419,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         DebugGuard.IsTrue(array is ulong[], $"Expected {nameof(UInt64)} array.");
-        span = (ulong[])array;
+        converted = (ulong[])array;
         return null;
     }
 
@@ -503,6 +518,42 @@ internal class TiffDecoderCore : IImageDecoderInternals
     }
 
     /// <summary>
+    /// Gets a value indicating whether the data is subsampled YCbCr, which is stored in blocks of several rows.
+    /// </summary>
+    private bool IsSubsampled()
+        => this.ColorType is TiffColorType.YCbCr or TiffColorType.YCbCrPlanar && this.YcbcrSubSampling is not null;
+
+    /// <summary>
+    /// Gets the number of rows that are stored together.
+    /// </summary>
+    private int GetRowsPerBlock() => this.IsSubsampled() ? this.YcbcrSubSampling[1] : 1;
+
+    /// <summary>
+    /// Gets the size (in bytes) of <see cref="GetRowsPerBlock"/> rows of a strip, or of one plane of it.
+    /// </summary>
+    /// <param name="bytesPerRow">The size (in bytes) of one row that is not subsampled.</param>
+    /// <param name="width">The width of the image.</param>
+    /// <param name="plane">The index of the plane for planar image configuration (or -1 for chunky).</param>
+    /// <returns>The size (in bytes).</returns>
+    private int GetBytesPerBlock(long bytesPerRow, int width, int plane = -1)
+    {
+        if (!this.IsSubsampled())
+        {
+            return (int)bytesPerRow;
+        }
+
+        int samplesPerBlock = this.YcbcrSubSampling[0] * this.YcbcrSubSampling[1];
+        int bytes = plane switch
+        {
+            -1 => samplesPerBlock + 2,
+            0 => samplesPerBlock,
+            _ => 1,
+        };
+
+        return (int)Numerics.DivideCeil((uint)width, this.YcbcrSubSampling[0]) * bytes;
+    }
+
+    /// <summary>
     /// Gets a value indicating whether a strip can be read a band of rows at a time.
     /// This needs uncompressed data where every row has the same size, so YCbCr data is read whole.
     /// </summary>
@@ -543,7 +594,18 @@ internal class TiffDecoderCore : IImageDecoderInternals
             }
         }
 
+        // The last strip can have fewer rows than the buffer, and a byte count larger than its data. In these codecs, nothing
+        // in the data marks its end, so the decompressor would look for the other rows in the bytes after it. Subsampled
+        // rows share data.
+        if (this.CompressionType is TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.HuffmanRle or TiffDecoderCompressionType.T4
+            && this.PhotometricInterpretation != TiffPhotometricInterpretation.YCbCr)
+        {
+            buffer = buffer.Slice(0, (int)(bandHeight * bytesPerRow));
+        }
+
+        decompressor.MeasureExactly = this.stripReadLimit.CountsMoreThanTheFile;
         decompressor.Decompress(this.inputStream, stripOffset, stripByteCount, bandHeight, buffer);
+        this.stripReadLimit.Add(decompressor.ExcessByteCount);
     }
 
     /// <summary>
@@ -552,12 +614,14 @@ internal class TiffDecoderCore : IImageDecoderInternals
     /// <typeparam name="TPixel">The pixel format.</typeparam>
     /// <param name="frame">The image frame to decode data into.</param>
     /// <param name="rowsPerStrip">The number of rows per strip of data.</param>
-    /// <param name="stripOffsets">An array of byte offsets to each strip in the image.</param>
-    /// <param name="stripByteCounts">An array of the size of each strip (in bytes).</param>
+    /// <param name="stripOffsetsMemory">An array of byte offsets to each strip in the image.</param>
+    /// <param name="stripByteCountsMemory">An array of the size of each strip (in bytes).</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
-    private void DecodeStripsPlanar<TPixel>(ImageFrame<TPixel> frame, int rowsPerStrip, Span<ulong> stripOffsets, Span<ulong> stripByteCounts, CancellationToken cancellationToken)
+    private void DecodeStripsPlanar<TPixel>(ImageFrame<TPixel> frame, int rowsPerStrip, ReadOnlyMemory<ulong> stripOffsetsMemory, ReadOnlyMemory<ulong> stripByteCountsMemory, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        ReadOnlySpan<ulong> stripOffsets = stripOffsetsMemory.Span;
+        ReadOnlySpan<ulong> stripByteCounts = stripByteCountsMemory.Span;
         int stripsPerPixel = this.BitsPerSample.Channels;
         int stripsPerPlane = stripOffsets.Length / stripsPerPixel;
         if (stripsPerPlane == 0)
@@ -572,10 +636,12 @@ internal class TiffDecoderCore : IImageDecoderInternals
         var stripBuffers = new IMemoryOwner<byte>[stripsPerPixel];
         Span<long> bytesPerRow = stackalloc long[stripsPerPixel];
         long maxBytesPerRow = 0;
+        long totalBytesPerRow = 0;
         for (int planeIndex = 0; planeIndex < stripsPerPixel; planeIndex++)
         {
             bytesPerRow[planeIndex] = this.CalculateBytesPerRow(frame.Width, planeIndex);
             maxBytesPerRow = Math.Max(maxBytesPerRow, bytesPerRow[planeIndex]);
+            totalBytesPerRow += bytesPerRow[planeIndex];
         }
 
         int rowsPerBand = this.CalculateRowsPerBand(frame.Width, rowsPerStrip, maxBytesPerRow);
@@ -617,6 +683,14 @@ internal class TiffDecoderCore : IImageDecoderInternals
                 this.byteOrder,
                 this.CmykTransform);
 
+            BlankRows<TPixel> blankRows = new(pixels, this.GetRowsPerBlock());
+            Span<int> bytesPerBlock = stackalloc int[stripsPerPixel];
+            for (int planeIndex = 0; planeIndex < stripsPerPixel; planeIndex++)
+            {
+                bytesPerBlock[planeIndex] = this.GetBytesPerBlock(bytesPerRow[planeIndex], frame.Width, planeIndex);
+            }
+
+            DecodedStrips decodedStrips = new(stripOffsetsMemory, stripByteCountsMemory, stripsPerPlane, stripsPerPixel, totalBytesPerRow * rowsPerStrip);
             for (int i = 0; i < stripsPerPlane; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -630,6 +704,12 @@ internal class TiffDecoderCore : IImageDecoderInternals
 
                 int stripTop = (int)top;
                 int stripHeight = Math.Min(rowsPerStrip, frame.Height - stripTop);
+                if (decodedStrips.TryFindOrAdd(i, out int decoded))
+                {
+                    CopyRows(pixels, decoded * rowsPerStrip, stripTop, stripHeight);
+                    continue;
+                }
+
                 for (int bandTop = 0; bandTop < stripHeight; bandTop += rowsPerBand)
                 {
                     int bandHeight = Math.Min(rowsPerBand, stripHeight - bandTop);
@@ -648,7 +728,19 @@ internal class TiffDecoderCore : IImageDecoderInternals
                         stripIndex += stripsPerPlane;
                     }
 
-                    colorDecoder.Decode(stripBuffers, pixels, 0, stripTop + bandTop, frame.Width, bandHeight);
+                    int rowsWithData = 0;
+                    for (int planeIndex = 0; planeIndex < stripsPerPixel; planeIndex++)
+                    {
+                        rowsWithData = Math.Max(rowsWithData, blankRows.CountRowsWithData(stripBuffers[planeIndex].GetSpan(), bytesPerBlock[planeIndex], bandHeight));
+                    }
+
+                    int rowsToConvert = blankRows.GetRowsToConvert(rowsWithData, bandHeight);
+                    if (rowsToConvert > 0)
+                    {
+                        colorDecoder.Decode(stripBuffers, pixels, 0, stripTop + bandTop, frame.Width, rowsToConvert);
+                    }
+
+                    blankRows.Fill(stripTop + bandTop, rowsWithData, bandHeight);
                 }
             }
         }
@@ -667,12 +759,14 @@ internal class TiffDecoderCore : IImageDecoderInternals
     /// <typeparam name="TPixel">The pixel format.</typeparam>
     /// <param name="frame">The image frame to decode data into.</param>
     /// <param name="rowsPerStrip">The rows per strip.</param>
-    /// <param name="stripOffsets">The strip offsets.</param>
-    /// <param name="stripByteCounts">The strip byte counts.</param>
+    /// <param name="stripOffsetsMemory">The strip offsets.</param>
+    /// <param name="stripByteCountsMemory">The strip byte counts.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
-    private void DecodeStripsChunky<TPixel>(ImageFrame<TPixel> frame, int rowsPerStrip, Span<ulong> stripOffsets, Span<ulong> stripByteCounts, CancellationToken cancellationToken)
+    private void DecodeStripsChunky<TPixel>(ImageFrame<TPixel> frame, int rowsPerStrip, ReadOnlyMemory<ulong> stripOffsetsMemory, ReadOnlyMemory<ulong> stripByteCountsMemory, CancellationToken cancellationToken)
        where TPixel : unmanaged, IPixel<TPixel>
     {
+        ReadOnlySpan<ulong> stripOffsets = stripOffsetsMemory.Span;
+        ReadOnlySpan<ulong> stripByteCounts = stripByteCountsMemory.Span;
         long bytesPerRow = this.CalculateBytesPerRow(frame.Width);
         int rowsPerBand = this.CalculateRowsPerBand(frame.Width, rowsPerStrip, bytesPerRow);
         int bitsPerPixel = this.BitsPerPixel;
@@ -711,6 +805,9 @@ internal class TiffDecoderCore : IImageDecoderInternals
             this.byteOrder,
             this.CmykTransform);
 
+        BlankRows<TPixel> blankRows = new(pixels, this.GetRowsPerBlock());
+        int bytesPerBlock = this.GetBytesPerBlock(bytesPerRow, frame.Width);
+        DecodedStrips decodedStrips = new(stripOffsetsMemory, stripByteCountsMemory, stripOffsets.Length, 1, bytesPerRow * rowsPerStrip);
         for (int stripIndex = 0; stripIndex < stripOffsets.Length; stripIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -724,6 +821,12 @@ internal class TiffDecoderCore : IImageDecoderInternals
 
             int stripTop = (int)top;
             int stripHeight = Math.Min(rowsPerStrip, frame.Height - stripTop);
+            if (decodedStrips.TryFindOrAdd(stripIndex, out int decoded))
+            {
+                CopyRows(pixels, decoded * rowsPerStrip, stripTop, stripHeight);
+                continue;
+            }
+
             for (int bandTop = 0; bandTop < stripHeight; bandTop += rowsPerBand)
             {
                 int bandHeight = Math.Min(rowsPerBand, stripHeight - bandTop);
@@ -736,8 +839,27 @@ internal class TiffDecoderCore : IImageDecoderInternals
                     bytesPerRow,
                     stripBufferSpan);
 
-                colorDecoder.Decode(stripBufferSpan, pixels, 0, stripTop + bandTop, frame.Width, bandHeight);
+                int rowsWithData = blankRows.CountRowsWithData(stripBufferSpan, bytesPerBlock, bandHeight);
+                int rowsToConvert = blankRows.GetRowsToConvert(rowsWithData, bandHeight);
+                if (rowsToConvert > 0)
+                {
+                    colorDecoder.Decode(stripBufferSpan, pixels, 0, stripTop + bandTop, frame.Width, rowsToConvert);
+                }
+
+                blankRows.Fill(stripTop + bandTop, rowsWithData, bandHeight);
             }
+        }
+    }
+
+    /// <summary>
+    /// Copies decoded rows down the image.
+    /// </summary>
+    private static void CopyRows<TPixel>(Buffer2D<TPixel> pixels, int sourceTop, int top, int height)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        for (int y = 0; y < height; y++)
+        {
+            pixels.DangerousGetRowSpan(sourceTop + y).CopyTo(pixels.DangerousGetRowSpan(top + y));
         }
     }
 

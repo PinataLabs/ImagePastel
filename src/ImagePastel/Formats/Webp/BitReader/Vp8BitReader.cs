@@ -40,11 +40,6 @@ internal class Vp8BitReader : BitReaderBase
     private uint bufferEnd;
 
     /// <summary>
-    /// The end of the data in the buffer. The buffer can end before the image data, whose missing end is read as zeros.
-    /// </summary>
-    private long dataEnd;
-
-    /// <summary>
     /// True if input is exhausted.
     /// </summary>
     private bool eof;
@@ -87,6 +82,11 @@ internal class Vp8BitReader : BitReaderBase
     }
 
     public int Pos => (int)this.pos;
+
+    /// <summary>
+    /// Gets a value indicating whether a read went past the end of the data. All bits after that are zero.
+    /// </summary>
+    public bool IsPastEnd { get; private set; }
 
     public uint ImageDataSize { get; }
 
@@ -137,7 +137,7 @@ internal class Vp8BitReader : BitReaderBase
         int pos = this.bits;
         uint split = this.range >> 1;
         ulong value = this.value >> pos;
-        ulong mask = (split - value) >> 31;  // -1 or 0
+        ulong mask = (ulong)((long)(split - value) >> 63);  // -1 or 0, also for corrupt data with a value far above the range.
         this.bits -= 1;
         this.range = (this.range + (uint)mask) | 1;
         this.value -= ((split + 1) & mask) << pos;
@@ -181,11 +181,10 @@ internal class Vp8BitReader : BitReaderBase
         this.bits = -8; // to load the very first 8 bits.
         this.eof = false;
         this.pos = pos;
-        this.bufferEnd = (uint)posPlusSize;
 
-        // Whole words are only read from the data in the buffer. The bytes after it are read one at a time.
-        this.dataEnd = this.Data.Memory.Length;
-        long readEnd = Math.Min(posPlusSize, this.dataEnd);
+        // The buffer can end before the partition. Whole words are only read from the data in the buffer.
+        long readEnd = Math.Min(posPlusSize, this.Data.Memory.Length);
+        this.bufferEnd = (uint)Math.Max(pos, readEnd);
         this.bufferMax = (uint)(readEnd - pos > 8 ? readEnd - 8 + 1 : pos);
 
         this.LoadNewBytes();
@@ -215,7 +214,7 @@ internal class Vp8BitReader : BitReaderBase
         if (this.pos < this.bufferEnd)
         {
             this.bits += 8;
-            ulong nextByte = this.pos < this.dataEnd ? this.Data.Memory.Span[(int)this.pos] : 0UL;
+            ulong nextByte = this.Data.Memory.Span[(int)this.pos];
             this.pos++;
             this.value = nextByte | (this.value << 8);
         }
@@ -227,7 +226,10 @@ internal class Vp8BitReader : BitReaderBase
         }
         else
         {
-            this.bits = 0;  // This is to avoid undefined behaviour with shifts.
+            // Without the value that is left, all bits from here on are zero, and the range stays valid.
+            this.IsPastEnd = true;
+            this.value = 0;
+            this.bits = 0;
         }
     }
 

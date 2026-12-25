@@ -48,6 +48,37 @@ internal class T4BitReader : IDisposable
     private const int MinCodeLength = 2;
 
     /// <summary>
+    /// The number of bytes that the codes without pixels can take in a row: a code for the end of the row, and a run of no
+    /// white pixels before a row that starts with black.
+    /// </summary>
+    private const int FreeBytesPerRow = 4;
+
+    /// <summary>
+    /// The number of bytes that are read at a time. The byte count of a strip can be much larger than its data.
+    /// The stream fills its own buffer again for a block that its rest does not hold, so a block is small.
+    /// </summary>
+    private const int BlockLength = 1024;
+
+    private readonly Stream input;
+
+    private readonly IMemoryOwner<byte> block;
+
+    /// <summary>
+    /// The position in the strip of the first byte after the block.
+    /// </summary>
+    private int blockEnd;
+
+    /// <summary>
+    /// The position in the strip of the first byte of the block.
+    /// </summary>
+    private int blockStart;
+
+    /// <summary>
+    /// The byte at <see cref="Position"/>, once a bit of it is read.
+    /// </summary>
+    private uint currentByte;
+
+    /// <summary>
     /// The maximum code length in bits.
     /// </summary>
     private readonly int maxCodeLength = 13;
@@ -213,9 +244,8 @@ internal class T4BitReader : IDisposable
     public T4BitReader(Stream input, TiffFillOrder fillOrder, int bytesToRead, MemoryAllocator allocator, bool eolPadding = false)
     {
         this.fillOrder = fillOrder;
-        this.Data = allocator.Allocate<byte>(bytesToRead);
-        this.ReadImageDataFromStream(input, bytesToRead);
-
+        this.input = input;
+        this.block = allocator.Allocate<byte>(Math.Min(bytesToRead, BlockLength));
         this.DataLength = bytesToRead;
         this.BitsRead = 0;
         this.Value = 0;
@@ -260,9 +290,14 @@ internal class T4BitReader : IDisposable
     protected ulong Position { get; set; }
 
     /// <summary>
-    /// Gets the compressed image data.
+    /// Gets the number of bits of the strip that are read.
     /// </summary>
-    public IMemoryOwner<byte> Data { get; }
+    public long BitPosition => ((long)this.Position * 8) + this.BitsRead;
+
+    /// <summary>
+    /// Gets or sets the number of bits of the codes that hold no pixels.
+    /// </summary>
+    public long EmptyBits { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether there is more data to read left.
@@ -418,8 +453,21 @@ internal class T4BitReader : IDisposable
         this.terminationCodeFound = false;
     }
 
+    /// <summary>
+    /// Counts the bytes of codes that hold no pixels, above the ones that the rows of a strip need. A strip whose data is
+    /// no longer than its rows has none: any codes of that length take as long as codes for noise.
+    /// </summary>
+    /// <param name="rowCount">The number of rows of the strip.</param>
+    /// <param name="rowBytes">The number of bytes in the rows.</param>
+    /// <returns>The number of bytes.</returns>
+    public long CountExcessBytes(int rowCount, int rowBytes)
+    {
+        long emptyBytes = (this.EmptyBits / 8) - ((long)FreeBytesPerRow * rowCount);
+        return Math.Max(0, Math.Min(emptyBytes, (this.BitPosition / 8) - rowBytes));
+    }
+
     /// <inheritdoc/>
-    public void Dispose() => this.Data.Dispose();
+    public void Dispose() => this.block.Dispose();
 
     /// <summary>
     /// An EOL is expected before the first data.
@@ -846,9 +894,12 @@ internal class T4BitReader : IDisposable
             TiffThrowHelper.ThrowInvalidImageContentException("tiff image has invalid ccitt compressed data");
         }
 
-        Span<byte> dataSpan = this.Data.GetSpan();
-        int shift = 8 - this.BitsRead - 1;
-        uint bit = (uint)((dataSpan[(int)this.Position] & (1 << shift)) != 0 ? 1 : 0);
+        if (this.BitsRead == 0)
+        {
+            this.currentByte = this.ReadByte((int)this.Position);
+        }
+
+        uint bit = (this.currentByte >> (7 - this.BitsRead)) & 1;
         this.BitsRead++;
 
         return bit;
@@ -865,10 +916,23 @@ internal class T4BitReader : IDisposable
         }
     }
 
-    private void ReadImageDataFromStream(Stream input, int bytesToRead)
+    private byte ReadByte(int position)
     {
-        Span<byte> dataSpan = this.Data.GetSpan();
-        input.Read(dataSpan, 0, bytesToRead);
+        if (position >= this.blockEnd)
+        {
+            this.ReadBlock();
+        }
+
+        return this.block.GetSpan()[position - this.blockStart];
+    }
+
+    private void ReadBlock()
+    {
+        Span<byte> dataSpan = this.block.GetSpan();
+        dataSpan = dataSpan.Slice(0, Math.Min(dataSpan.Length, this.DataLength - this.blockEnd));
+        this.input.Read(dataSpan, 0, dataSpan.Length);
+        this.blockStart = this.blockEnd;
+        this.blockEnd += dataSpan.Length;
 
         if (this.fillOrder == TiffFillOrder.LeastSignificantBitFirst)
         {

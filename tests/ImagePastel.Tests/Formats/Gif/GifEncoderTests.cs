@@ -7,6 +7,7 @@ using PinataLabs.ImagePastel.Formats.Gif;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Processing.Processors.Quantization;
+using PinataLabs.ImagePastel.Tests.Memory;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 
 using Xunit;
@@ -271,6 +272,47 @@ public class GifEncoderTests
 
             image.Dispose();
             clone.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(17)]
+    [InlineData(200)]
+    public void Encode_WritesZerosInTheUnusedColorTableEntries(int colors)
+    {
+        AssertUnusedEntriesAreZero<Rgba32>(colors);
+        AssertUnusedEntriesAreZero<Bgra32>(colors);
+        AssertUnusedEntriesAreZero<Argb32>(colors);
+        AssertUnusedEntriesAreZero<Bgr24>(colors);
+
+        static void AssertUnusedEntriesAreZero<TPixel>(int colors)
+            where TPixel : unmanaged, IPixel<TPixel>
+        {
+            Configuration configuration = Configuration.CreateDefaultInstance();
+            configuration.MemoryAllocator = new TestMemoryAllocator(0xA7);
+            var palette = new Color[colors];
+            for (int i = 0; i < palette.Length; i++)
+            {
+                palette[i] = Color.FromRgb((byte)(i + 1), 1, 2);
+            }
+
+            using var image = new Image<TPixel>(configuration, 4, 4, palette[0].ToPixel<TPixel>());
+            using var stream = new MemoryStream();
+            image.Save(stream, new GifEncoder { ColorTableMode = GifColorTableMode.Global, Quantizer = new PaletteQuantizer(palette) });
+            byte[] data = stream.ToArray();
+
+            // The global color table follows the header and the logical screen descriptor, which end at byte 13.
+            int tableLength = 3 * (2 << (data[10] & 7));
+            var expected = new byte[tableLength];
+            for (int i = 0; i < colors; i++)
+            {
+                expected[i * 3] = (byte)(i + 1);
+                expected[(i * 3) + 1] = 1;
+                expected[(i * 3) + 2] = 2;
+            }
+
+            Assert.Equal(expected, data[13..(13 + tableLength)]);
         }
     }
 }

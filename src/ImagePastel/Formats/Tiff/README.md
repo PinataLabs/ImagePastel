@@ -49,6 +49,7 @@ Corrupt, so `InvalidImageContentException`:
 - A value that TIFF 6.0 does not define: `Compression` 0, `PlanarConfiguration`, `FillOrder`, `Predictor` or `SampleFormat` outside the defined values, an `ExtraSamples` value above 2, a `YCbCrSubsampling` value other than 1, 2 or 4, or `T4Options` and `T6Options` bits that are not defined.
 - The floating-point predictor on integer samples.
 - Strip data that does not decode, such as a bad LZW code, deflate stream, PackBits run, CCITT code or JPEG stream, and a JPEG strip whose component count is not the number of samples per pixel.
+- Compressed strips that together hold more than 16 times the length of the file plus 4 MiB of bytes that give no pixels, over all pages. This can only happen when strips share data. Such bytes are CCITT runs of no pixels, PackBits no-operation bytes, Deflate code tables, and JPEG tables and headers. Strips can share data that gives pixels any number of times, and a byte count can be larger than the data.
 
 An entry with a type that the decoder does not expect for its tag is ignored, as TIFF 6.0 tells readers to do. The decoder then uses the default value of the tag, or reports the tag as missing.
 

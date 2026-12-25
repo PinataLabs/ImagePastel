@@ -1,6 +1,7 @@
 // Copyright (c) Six Labors.
 // Licensed under the Apache License, Version 2.0.
 
+using System;
 using System.Buffers;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -17,6 +18,11 @@ internal class Vp8LBitReader : BitReaderBase
     /// Maximum number of bits (inclusive) the bit-reader can handle.
     /// </summary>
     private const int Vp8LMaxNumBitRead = 24;
+
+    /// <summary>
+    /// The number of bits that repeat when <see cref="RepeatsLastBits"/> is true.
+    /// </summary>
+    public const int RepeatedBitCount = Lbits;
 
     /// <summary>
     /// Number of bits prefetched.
@@ -79,13 +85,14 @@ internal class Vp8LBitReader : BitReaderBase
 
         ulong currentValue = 0;
         System.Span<byte> dataSpan = this.Data.Memory.Span;
-        for (int i = 0; i < 8; i++)
+        int length = Math.Min(dataSpan.Length, sizeof(long));
+        for (int i = 0; i < length; i++)
         {
             currentValue |= (ulong)dataSpan[i] << (8 * i);
         }
 
         this.value = currentValue;
-        this.pos = 8;
+        this.pos = length;
     }
 
     /// <summary>
@@ -128,6 +135,30 @@ internal class Vp8LBitReader : BitReaderBase
     public bool Eos { get; set; }
 
     /// <summary>
+    /// Gets the position in the pre-fetched bits.
+    /// </summary>
+    public int BitPosition => this.bitPos;
+
+    /// <summary>
+    /// Gets a value indicating whether all bits are read. <see cref="PrefetchBits"/> starts again at the first of the last 64 bits then.
+    /// </summary>
+    public bool RepeatsLastBits => this.pos == this.len && this.bitPos >= Lbits;
+
+    /// <summary>
+    /// Gets a value indicating whether all bits that are left are zero. The bytes after the data in the buffer are read as zeros.
+    /// </summary>
+    public bool OnlyZeroBitsLeft
+    {
+        [MethodImpl(InliningOptions.ShortMethod)]
+        get => this.pos >= this.dataEnd && this.value == 0;
+    }
+
+    /// <summary>
+    /// Gets the number of bits that <see cref="SkipZeroBits"/> can skip without coming close to the end of the stream.
+    /// </summary>
+    public long SafeZeroBits => Math.Max(0, ((this.len - this.pos) * 8) - Lbits - this.bitPos);
+
+    /// <summary>
     /// Reads a unsigned short value from the buffer. The bits of each byte are read in least-significant-bit-first order.
     /// </summary>
     /// <param name="nBits">The number of bits to read (should not exceed 16).</param>
@@ -165,6 +196,18 @@ internal class Vp8LBitReader : BitReaderBase
     /// <param name="numberOfBits">The number of bits to advance the position.</param>
     [MethodImpl(InliningOptions.ShortMethod)]
     public void AdvanceBitPosition(int numberOfBits) => this.bitPos += numberOfBits;
+
+    /// <summary>
+    /// Skips bits. This can only be done when <see cref="OnlyZeroBitsLeft"/> is true.
+    /// </summary>
+    /// <param name="numberOfBits">The number of bits to skip.</param>
+    public void SkipZeroBits(long numberOfBits)
+    {
+        long bits = this.bitPos + numberOfBits;
+        long bytes = Math.Min(bits >> 3, this.len - this.pos);
+        this.pos += bytes;
+        this.bitPos = (int)(bits - (bytes * 8));
+    }
 
     /// <summary>
     /// Return the pre-fetched bits, so they can be looked up.

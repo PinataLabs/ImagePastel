@@ -123,6 +123,30 @@ public class TiffDecoderFaxTests
         }
     }
 
+    // The strip is read in blocks of 1024 bytes, so its last byte is alone in the last block. The code of the last run is
+    // in that byte.
+    [Theory]
+    [InlineData(FaxCoding.ModifiedHuffman, 1025)]
+    [InlineData(FaxCoding.ModifiedHuffman, 2049)]
+    [InlineData(FaxCoding.Group3, 1025)]
+    [InlineData(FaxCoding.Group3, 2049)]
+    public void Decode_FaxStripWithItsLastByteInANewBlock_ReadsTheLastRun(FaxCoding coding, int stripLength)
+    {
+        // A white row takes 8 bits, or 17 with the EOL. The last row has white 3 and black 5.
+        int whiteRows = coding == FaxCoding.ModifiedHuffman ? stripLength - 1 : ((stripLength * 8) - 20) / 17;
+        string[] rows = Enumerable.Repeat("00000000", whiteRows).Append("00011111").ToArray();
+        byte[] strip = ToBytes(Encode(coding, rows));
+        Assert.Equal(stripLength, strip.Length);
+
+        foreach (TiffFillOrder fillOrder in new[] { TiffFillOrder.MostSignificantBitFirst, TiffFillOrder.LeastSignificantBitFirst })
+        {
+            byte[] data = fillOrder == TiffFillOrder.LeastSignificantBitFirst ? ReverseBits(strip) : strip;
+            byte[] tiff = CreateTiff(CompressionOf(coding), TiffPhotometricInterpretation.WhiteIsZero, 8, rows.Length, rows.Length, new[] { data }, fillOrder);
+
+            Assert.Equal(rows, DecodeRows(tiff, TiffPhotometricInterpretation.WhiteIsZero));
+        }
+    }
+
     private static string[] CreateRows(int width)
     {
         var random = new Random(width);

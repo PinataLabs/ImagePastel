@@ -9,6 +9,7 @@ using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Processing;
 using PinataLabs.ImagePastel.Processing.Processors.Quantization;
+using PinataLabs.ImagePastel.Tests.Memory;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ReferenceCodecs;
 
@@ -442,6 +443,35 @@ public class BmpEncoderTests
             // The pixel data starts after the file header, the info header and the two entry palette.
             int pixelOffset = BitConverter.ToInt32(data, 10);
             Assert.Equal(expectedRows[i], data[pixelOffset..]);
+        }
+    }
+
+    [Theory]
+    [InlineData(BmpBitsPerPixel.Pixel16, 1)]
+    [InlineData(BmpBitsPerPixel.Pixel16, 3)]
+    [InlineData(BmpBitsPerPixel.Pixel24, 1)]
+    [InlineData(BmpBitsPerPixel.Pixel24, 2)]
+    [InlineData(BmpBitsPerPixel.Pixel24, 3)]
+    [InlineData(BmpBitsPerPixel.Pixel24, 4)]
+    public void Encode_WritesZerosInTheRowPadding(BmpBitsPerPixel bitsPerPixel, int width)
+    {
+        Configuration configuration = Configuration.CreateDefaultInstance();
+        configuration.MemoryAllocator = new TestMemoryAllocator(0xA7);
+        using var image = new Image<Rgb24>(configuration, width, 2, new Rgb24(255, 255, 255));
+
+        using var stream = new MemoryStream();
+        image.Save(stream, new BmpEncoder { BitsPerPixel = bitsPerPixel });
+        byte[] data = stream.ToArray();
+
+        int rowBytes = width * (int)bitsPerPixel / 8;
+        int stride = (rowBytes + 3) / 4 * 4;
+        int pixelOffset = BitConverter.ToInt32(data, 10);
+        Assert.Equal(pixelOffset + (stride * image.Height), data.Length);
+        for (int y = 0; y < image.Height; y++)
+        {
+            int rowOffset = pixelOffset + (y * stride);
+            Assert.All(data[rowOffset..(rowOffset + rowBytes)], b => Assert.NotEqual(0, b));
+            Assert.All(data[(rowOffset + rowBytes)..(rowOffset + stride)], b => Assert.Equal(0, b));
         }
     }
 

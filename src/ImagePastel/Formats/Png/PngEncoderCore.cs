@@ -1090,9 +1090,9 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
                 continue;
             }
 
-            int bytesPerScanline = this.bytesPerPixel <= 1
-                ? ((blockWidth * this.bitDepth) + 7) / 8
-                : blockWidth * this.bytesPerPixel;
+            int bytesPerScanline = CheckScanlineLength(this.bytesPerPixel <= 1
+                ? (((long)blockWidth * this.bitDepth) + 7) / 8
+                : (long)blockWidth * this.bytesPerPixel);
 
             int filterLength = bytesPerScanline + 1;
             this.AllocateScanlineBuffers(bytesPerScanline);
@@ -1147,9 +1147,9 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
                 continue;
             }
 
-            int bytesPerScanline = this.bytesPerPixel <= 1
-                ? ((blockWidth * this.bitDepth) + 7) / 8
-                : blockWidth * this.bytesPerPixel;
+            int bytesPerScanline = CheckScanlineLength(this.bytesPerPixel <= 1
+                ? (((long)blockWidth * this.bitDepth) + 7) / 8
+                : (long)blockWidth * this.bytesPerPixel);
 
             int filterLength = bytesPerScanline + 1;
 
@@ -1239,15 +1239,26 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
     private int CalculateScanlineLength(int width)
     {
         int mod = this.bitDepth == 16 ? 16 : 8;
-        int scanlineLength = width * this.bitDepth * this.bytesPerPixel;
+        long scanlineLength = (long)width * this.bitDepth * this.bytesPerPixel;
 
-        int amount = scanlineLength % mod;
+        long amount = scanlineLength % mod;
         if (amount != 0)
         {
             scanlineLength += mod - amount;
         }
 
-        return scanlineLength / mod;
+        return CheckScanlineLength(scanlineLength / mod);
+    }
+
+    private static int CheckScanlineLength(long length)
+    {
+        // The callers add the filter byte.
+        if (length >= int.MaxValue)
+        {
+            throw new InvalidMemoryOperationException($"A PNG row has {length} bytes, more than a buffer can hold.");
+        }
+
+        return (int)length;
     }
 
     private void SwapScanlineBuffers()

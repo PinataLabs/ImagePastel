@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Memory.Internals;
+using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.Memory.DiscontiguousBuffers;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
@@ -57,6 +58,20 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
             { default(S4), 16, 1024, 2048, 4096, 512, 256, 2, 256, 256 },
             { default(S4), 16, 1024, 1024, 1024, 511, 256, 2, 256, 255 },
         };
+
+    // The products are 2^64 and just over 2^64 bytes, which are 0 and a small number in 64 bits.
+    [Theory]
+    [InlineData(1 << 30, 1 << 30)]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    [InlineData(1518494220, 1518506280)]
+    public void Allocate2D_SizeInBytesOver64Bits_Throws(int width, int height)
+    {
+        foreach (MemoryAllocator allocator in new[] { MemoryAllocator.Create(), MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = int.MaxValue }), new SimpleGcMemoryAllocator() })
+        {
+            Assert.Throws<InvalidMemoryOperationException>(() => allocator.Allocate2D<Rgba64>(width, height));
+            Assert.Throws<InvalidMemoryOperationException>(() => allocator.Allocate2D<RgbaVector>(width, height));
+        }
+    }
 
     [Theory]
     [MemberData(nameof(AllocateData))]
@@ -174,27 +189,13 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
                 MaximumPoolSizeMegabytes = 8
             });
 
-            MemoryGroup<byte> g0 = allocator.AllocateGroup<byte>(B(8), 1024);
-            MemoryGroup<byte> g1 = allocator.AllocateGroup<byte>(B(8), 1024);
-            ref byte r0 = ref MemoryMarshal.GetReference(g0[0].Span);
-            ref byte r1 = ref MemoryMarshal.GetReference(g1[0].Span);
-            g0.Dispose();
-            g1.Dispose();
+            // Keep the first group rented, so that a pool trim under high memory load cannot change the result.
+            using MemoryGroup<byte> pooled = allocator.AllocateGroup<byte>(B(8), 1024);
+            using MemoryGroup<byte> notPooled = allocator.AllocateGroup<byte>(B(8), 1024);
 
-            // Do some unmanaged allocations to make sure new non-pooled unmanaged allocations will grab different memory:
-            IntPtr dummy1 = Marshal.AllocHGlobal((IntPtr)B(8));
-            IntPtr dummy2 = Marshal.AllocHGlobal((IntPtr)B(8));
-
-            using MemoryGroup<byte> g2 = allocator.AllocateGroup<byte>(B(8), 1024);
-            using MemoryGroup<byte> g3 = allocator.AllocateGroup<byte>(B(8), 1024);
-            ref byte r2 = ref MemoryMarshal.GetReference(g2[0].Span);
-            ref byte r3 = ref MemoryMarshal.GetReference(g3[0].Span);
-
-            Assert.True(Unsafe.AreSame(ref r0, ref r2));
-            Assert.False(Unsafe.AreSame(ref r1, ref r3));
-
-            Marshal.FreeHGlobal(dummy1);
-            Marshal.FreeHGlobal(dummy2);
+            // The pool has blocks of 4 MB, so 8 MB fills it. The next 8 MB is one block that is not from the pool.
+            Assert.Equal(2, pooled.Count);
+            Assert.Equal(1, notPooled.Count);
         }
 
         static long B(int value) => value << 20;

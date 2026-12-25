@@ -177,7 +177,7 @@ internal static class JxlSqueeze
 
             // Departure (#161): libjxl at ef67fde2 has no bound on the number of channels. Meta channels
             // keep a shift of -1, so the shift > 30 check below never stops repeated squeezes of them,
-            // and a stream of tens of kilobytes can make about 1.5 million channels, each inserted in
+            // and the 32 transforms of a stream can make about 174,000 channels, each inserted in
             // O(n). Squeezes are the only transform that adds more than one channel per transform.
             if (image.Channel.Count + (long)parameter.NumC > MaxChannels)
             {

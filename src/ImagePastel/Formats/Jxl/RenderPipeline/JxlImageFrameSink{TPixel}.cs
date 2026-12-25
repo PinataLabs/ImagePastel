@@ -44,6 +44,9 @@ internal sealed class JxlImageFrameSink<TPixel> : IJxlRenderSink
 
     // The plane of the Black channel of a CMYK image, or -1.
     private readonly int blackPlane;
+
+    // The memory for the pixels of all the frames. A frame of a few bytes gets a full canvas.
+    private readonly PixelMemoryBudget pixelMemoryBudget;
     private int framesWritten;
 
     /// <summary>
@@ -57,6 +60,7 @@ internal sealed class JxlImageFrameSink<TPixel> : IJxlRenderSink
     {
         this.configuration = configuration;
         this.image = image;
+        this.pixelMemoryBudget = new PixelMemoryBudget(configuration.MemoryAllocator);
         int colorPlanes = metadata.NumOutputColorPlanes;
         this.gray = colorPlanes == 1;
         this.greenPlane = this.gray ? 0 : 1;
@@ -92,6 +96,7 @@ internal sealed class JxlImageFrameSink<TPixel> : IJxlRenderSink
     {
         // Issue #111's order: un-premultiply, render the spot colours, convert CMYK to RGB, clamp, then
         // quantise. The output transfer function is the from-linear stage's (JxlColorStages).
+        this.pixelMemoryBudget.Add<TPixel>(this.image.Width, this.image.Height);
         ImageFrame<TPixel> frame = this.framesWritten == 0 ? this.image.Frames.RootFrame : this.image.Frames.CreateFrame();
         this.framesWritten++;
         Buffer2D<TPixel> pixels = frame.PixelBuffer;

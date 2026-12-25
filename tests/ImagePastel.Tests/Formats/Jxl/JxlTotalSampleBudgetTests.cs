@@ -98,6 +98,22 @@ public class JxlTotalSampleBudgetTests
         Assert.Equal(2, DecodeToPlanes(codestream, 2 * CanvasSamples, maxFrames: 2));
     }
 
+    // 512 x 512 Rgba32 pixels are 1 MiB, so a limit of 2 MB holds two frames. The limit counts only the
+    // displayed frames that are decoded, and without it nothing is refused.
+    [Fact]
+    public void Decode_AllocationLimitMegabytes_LimitsTheFramesTogether()
+    {
+        byte[] three = Animation(3, 512, 512);
+        Configuration limited = CreateConfiguration(MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = 2 }));
+
+        Assert.Equal(2, Load(limited, Animation(2, 512, 512), new JxlDecoder()));
+        Assert.Equal(2, Load(limited, three, new JxlDecoder { MaxFrames = 2 }));
+        InvalidMemoryOperationException ex = Assert.Throws<InvalidMemoryOperationException>(() => Load(limited, three, new JxlDecoder()));
+        Assert.Contains(nameof(MemoryAllocatorOptions.AllocationLimitMegabytes), ex.Message);
+        Assert.Equal(3, Load(CreateConfiguration(MemoryAllocator.Create()), three, new JxlDecoder()));
+        Assert.Equal(512, Image.Identify(limited, new MemoryStream(three)).Width);
+    }
+
     [Fact]
     public void Identify_IsNotLimitedByTheTotalBudget()
     {
@@ -148,15 +164,17 @@ public class JxlTotalSampleBudgetTests
     }
 
     // An animation of the given number of frames, each displayed.
-    private static byte[] Animation(int frames)
+    private static byte[] Animation(int frames, int width = Width, int height = Height)
     {
-        JxlTestLayers layers = new(Width, Height, animation: true);
+        // The sections hold Width x Height samples, so on a larger canvas each frame covers a corner of it.
+        bool crop = width != Width || height != Height;
+        JxlTestLayers layers = new(width, height, animation: true);
         for (int i = 1; i < frames; i++)
         {
-            layers.Add(new JxlTestFrame(i % 2 == 0 ? JxlTestLayers.ColourA : JxlTestLayers.ColourB) { Duration = 7 });
+            layers.Add(new JxlTestFrame(i % 2 == 0 ? JxlTestLayers.ColourA : JxlTestLayers.ColourB) { Duration = 7, Crop = crop, XSize = Width, YSize = Height });
         }
 
-        return layers.Add(JxlTestFrame.Last(JxlTestLayers.ColourA) with { Duration = 7 }).ToArray();
+        return layers.Add(JxlTestFrame.Last(JxlTestLayers.ColourA) with { Duration = 7, Crop = crop, XSize = Width, YSize = Height }).ToArray();
     }
 
     // Decodes through the image sink and returns the number of frames.
@@ -182,6 +200,12 @@ public class JxlTotalSampleBudgetTests
         JxlDecoderCore core = new(configuration, new JxlDecoder { MaxFrames = maxFrames }) { MaxTotalSamples = maxTotalSamples };
         using JxlDecodedImage decoded = core.DecodeToPlanes(stream, CancellationToken);
         return decoded.Frames.Count;
+    }
+
+    private static int Load(Configuration configuration, byte[] codestream, JxlDecoder decoder)
+    {
+        using Image<Rgba32> image = Image.Load<Rgba32>(configuration, new MemoryStream(codestream), decoder);
+        return image.Frames.Count;
     }
 
     // One thread, so the allocations come in the same order on every decode.

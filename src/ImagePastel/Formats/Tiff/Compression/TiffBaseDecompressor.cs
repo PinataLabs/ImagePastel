@@ -27,6 +27,18 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
     }
 
     /// <summary>
+    /// Gets or sets the number of bytes that the last strip read and that do not explain the time to decode it. It is 0 when
+    /// the time is in proportion to the rows, however many bytes the strip has.
+    /// </summary>
+    public long ExcessByteCount { get; protected set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <see cref="ExcessByteCount"/> must be exact. Otherwise, it can be up to the
+    /// byte count of the strip.
+    /// </summary>
+    public bool MeasureExactly { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the last strip was refused because it contradicts the entries of the image.
     /// Missing data at the end of the file does not cause that, so the exception is thrown for a strip cut there too.
     /// </summary>
@@ -58,6 +70,8 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
         ulong streamLength = (ulong)stream.Length;
         ulong stripStart = Math.Min(stripOffset, streamLength);
         int byteCount = (int)Math.Min(stripByteCount, streamLength - stripStart);
+
+        this.ExcessByteCount = 0;
 
         // The strips of an image share the buffer. Rows that this strip does not hold must be 0, not rows of the strip before.
         if (!this.ClearsMissingSamples)

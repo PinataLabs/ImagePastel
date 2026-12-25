@@ -36,10 +36,6 @@ internal sealed class WebpLosslessDecoder
     /// </summary>
     private readonly MemoryAllocator memoryAllocator;
 
-    private const int BitsSpecialMarker = 0x100;
-
-    private const uint PackedNonLiteralCode = 0;
-
     private static readonly int CodeToPlaneCodes = WebpLookupTables.CodeToPlane.Length;
 
     // Memory needed for lookup tables of one Huffman tree group. Red, blue, alpha and distance alphabets are constant (256 for red, blue and alpha, 40 for
@@ -96,9 +92,10 @@ internal sealed class WebpLosslessDecoder
     public void Decode<TPixel>(Buffer2D<TPixel> pixels, int width, int height)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        using (var decoder = new Vp8LDecoder(width, height, this.memoryAllocator))
+        using (var decoder = new Vp8LDecoder(width, height))
         {
             this.DecodeImageStream(decoder, width, height, true);
+            decoder.AllocatePixels(this.memoryAllocator, width * height);
             this.DecodeImageData(decoder, decoder.Pixels.Memory.Span);
             this.DecodePixelValues(decoder, pixels, width, height);
         }
@@ -166,6 +163,8 @@ internal sealed class WebpLosslessDecoder
         }
         else
         {
+            // The metadata can still hold the cache of the entropy image or of a transform.
+            decoder.Metadata.ColorCache = null;
             decoder.Metadata.ColorCacheSize = 0;
         }
 
@@ -178,9 +177,16 @@ internal sealed class WebpLosslessDecoder
 
         // Use the Huffman trees to decode the LZ77 encoded data.
         IMemoryOwner<uint> pixelData = this.memoryAllocator.Allocate<uint>(decoder.Width * decoder.Height, AllocationOptions.Clean);
-        this.DecodeImageData(decoder, pixelData.GetSpan());
-
-        return pixelData;
+        try
+        {
+            this.DecodeImageData(decoder, pixelData.GetSpan());
+            return pixelData;
+        }
+        catch
+        {
+            pixelData.Dispose();
+            throw;
+        }
     }
 
     private void DecodePixelValues<TPixel>(Vp8LDecoder decoder, Buffer2D<TPixel> pixels, int width, int height)
@@ -189,7 +195,7 @@ internal sealed class WebpLosslessDecoder
         Span<uint> pixelData = decoder.Pixels.GetSpan();
 
         // Apply reverse transformations, if any are present.
-        ApplyInverseTransforms(decoder, pixelData, this.memoryAllocator);
+        ApplyInverseTransforms(decoder, pixelData);
 
         Span<byte> pixelDataAsBytes = MemoryMarshal.Cast<uint, byte>(pixelData);
         int bytesPerRow = width * 4;
@@ -217,46 +223,45 @@ internal sealed class WebpLosslessDecoder
         ColorCache colorCache = decoder.Metadata.ColorCache;
         int colorCacheLimit = lenCodeLimit + colorCacheSize;
         int mask = decoder.Metadata.HuffmanMask;
-        Span<HTreeGroup> hTreeGroup = GetHTreeGroupForPos(decoder.Metadata, col, row);
+        HTreeGroup hTreeGroup = GetHTreeGroupForPos(decoder.Metadata, col, row);
 
         int totalPixels = width * height;
         int decodedPixels = 0;
         int lastCached = decodedPixels;
+        bool tryRun = false;
         while (decodedPixels < totalPixels)
         {
-            int code;
             if ((col & mask) == 0)
             {
                 hTreeGroup = GetHTreeGroupForPos(decoder.Metadata, col, row);
-            }
-
-            if (hTreeGroup[0].IsTrivialCode)
-            {
-                pixelData[decodedPixels] = hTreeGroup[0].LiteralArb;
-                this.AdvanceByOne(ref col, ref row, width, colorCache, ref decodedPixels, pixelData, ref lastCached);
-                continue;
+                tryRun = this.CanDecodeRun(hTreeGroup);
             }
 
             this.bitReader.FillBitWindow();
-            if (hTreeGroup[0].UsePackedTable)
+            if (tryRun)
             {
-                code = (int)this.ReadPackedSymbols(hTreeGroup, pixelData, decodedPixels);
-                if (this.bitReader.IsEndOfStream())
+                int run = this.DecodeRuns(decoder, pixelData, decodedPixels, col, row, ref lastCached);
+                tryRun = run > 0 || hTreeGroup.CanUseNoBits;
+                if (run > 0)
                 {
-                    break;
-                }
+                    decodedPixels += run;
+                    col += run;
+                    if (col >= width)
+                    {
+                        row += Math.DivRem(col, width, out col);
+                    }
 
-                if (code == PackedNonLiteralCode)
-                {
-                    this.AdvanceByOne(ref col, ref row, width, colorCache, ref decodedPixels, pixelData, ref lastCached);
+                    if ((col & mask) != 0)
+                    {
+                        hTreeGroup = GetHTreeGroupForPos(decoder.Metadata, col, row);
+                        tryRun = this.CanDecodeRun(hTreeGroup);
+                    }
+
                     continue;
                 }
             }
-            else
-            {
-                code = (int)this.ReadSymbol(hTreeGroup[0].HTrees[HuffIndex.Green]);
-            }
 
+            int code = (int)this.ReadSymbol(hTreeGroup.HTrees[HuffIndex.Green]);
             if (this.bitReader.IsEndOfStream())
             {
                 break;
@@ -265,16 +270,16 @@ internal sealed class WebpLosslessDecoder
             // Literal
             if (code < WebpConstants.NumLiteralCodes)
             {
-                if (hTreeGroup[0].IsTrivialLiteral)
+                if (hTreeGroup.IsTrivialLiteral)
                 {
-                    pixelData[decodedPixels] = hTreeGroup[0].LiteralArb | ((uint)code << 8);
+                    pixelData[decodedPixels] = hTreeGroup.LiteralArb | ((uint)code << 8);
                 }
                 else
                 {
-                    uint red = this.ReadSymbol(hTreeGroup[0].HTrees[HuffIndex.Red]);
+                    uint red = this.ReadSymbol(hTreeGroup.HTrees[HuffIndex.Red]);
                     this.bitReader.FillBitWindow();
-                    uint blue = this.ReadSymbol(hTreeGroup[0].HTrees[HuffIndex.Blue]);
-                    uint alpha = this.ReadSymbol(hTreeGroup[0].HTrees[HuffIndex.Alpha]);
+                    uint blue = this.ReadSymbol(hTreeGroup.HTrees[HuffIndex.Blue]);
+                    uint alpha = this.ReadSymbol(hTreeGroup.HTrees[HuffIndex.Alpha]);
                     if (this.bitReader.IsEndOfStream())
                     {
                         break;
@@ -290,7 +295,7 @@ internal sealed class WebpLosslessDecoder
                 // Backward reference is used.
                 int lengthSym = code - WebpConstants.NumLiteralCodes;
                 int length = this.GetCopyLength(lengthSym);
-                uint distSymbol = this.ReadSymbol(hTreeGroup[0].HTrees[HuffIndex.Dist]);
+                uint distSymbol = this.ReadSymbol(hTreeGroup.HTrees[HuffIndex.Dist]);
                 this.bitReader.FillBitWindow();
                 int distCode = this.GetCopyDistance((int)distSymbol);
                 int dist = PlaneCodeToDistance(width, distCode);
@@ -299,6 +304,13 @@ internal sealed class WebpLosslessDecoder
                     break;
                 }
 
+                if (length > pixelData.Length - decodedPixels)
+                {
+                    WebpThrowHelper.ThrowInvalidImageContentException("A backward reference goes past the end of the image");
+                }
+
+                // With packed color indices the buffer is larger than the image, which must not take more pixels than it has.
+                length = Math.Min(length, totalPixels - decodedPixels);
                 CopyBlock(pixelData, decodedPixels, dist, length);
                 decodedPixels += length;
                 col += length;
@@ -311,6 +323,7 @@ internal sealed class WebpLosslessDecoder
                 if ((col & mask) != 0)
                 {
                     hTreeGroup = GetHTreeGroupForPos(decoder.Metadata, col, row);
+                    tryRun = this.CanDecodeRun(hTreeGroup);
                 }
 
                 if (colorCache != null)
@@ -342,6 +355,212 @@ internal sealed class WebpLosslessDecoder
         }
     }
 
+    /// <summary>
+    /// Gets a value indicating whether the same symbols can follow each other without new information from the bit stream.
+    /// </summary>
+    [MethodImpl(InliningOptions.ShortMethod)]
+    private bool CanDecodeRun(HTreeGroup group) => group.CanUseNoBits || this.bitReader.OnlyZeroBitsLeft;
+
+    /// <summary>
+    /// Decodes symbols that repeat, each run of them in one step. Symbols repeat when they use no bits, or when only zero bits are left.
+    /// This stops at the end of the row, or at a symbol that has to be decoded on its own.
+    /// </summary>
+    /// <typeparam name="T">The type of the pixels: <see cref="uint"/>, or <see cref="byte"/> when only the green values are decoded.</typeparam>
+    /// <returns>The number of decoded pixels.</returns>
+    [MethodImpl(InliningOptions.ColdPath)]
+    private int DecodeRuns<T>(Vp8LDecoder decoder, Span<T> pixelData, int decodedPixels, int col, int row, ref int lastCached)
+        where T : unmanaged
+    {
+        if (this.bitReader.IsEndOfStream())
+        {
+            return 0;
+        }
+
+        Vp8LMetadata metadata = decoder.Metadata;
+        int bits = metadata.HuffmanSubSampleBits;
+        ReadOnlySpan<uint> tiles = bits == 0
+            ? default
+            : metadata.HuffmanImage.GetSpan().Slice(metadata.HuffmanXSize * (row >> bits), metadata.HuffmanXSize);
+        int width = decoder.Width;
+        int pixelsLeft = (width * decoder.Height) - decodedPixels;
+        int decoded = 0;
+        while (col < width && decoded < pixelsLeft)
+        {
+            int tile = col >> bits;
+            uint groupIndex = bits == 0 ? 0 : tiles[tile];
+            HTreeGroup group = metadata.HTreeGroups[groupIndex];
+            if (!this.CanDecodeRun(group) || !this.TryReadRepeatedSymbol(group, width, typeof(T) == typeof(byte), out RepeatedSymbol symbol))
+            {
+                break;
+            }
+
+            int pixelsInGroup = pixelsLeft - decoded;
+            if (bits != 0)
+            {
+                do
+                {
+                    tile++;
+                }
+                while (tile < tiles.Length && tiles[tile] == groupIndex);
+
+                pixelsInGroup = Math.Min(pixelsInGroup, Math.Min(tile << bits, width) - col);
+            }
+
+            int run = this.GetRunLength(symbol, decodedPixels + decoded, pixelsInGroup, pixelsLeft - decoded);
+            if (run == 0)
+            {
+                break;
+            }
+
+            this.WriteRun(symbol, pixelData, decodedPixels + decoded, run, metadata.ColorCache, ref lastCached);
+            decoded += run;
+            col += run;
+        }
+
+        return decoded;
+    }
+
+    private void WriteRun<T>(in RepeatedSymbol symbol, Span<T> pixelData, int position, int run, ColorCache colorCache, ref int lastCached)
+        where T : unmanaged
+    {
+        if (colorCache != null)
+        {
+            InsertPixels(colorCache, pixelData, lastCached, position);
+        }
+
+        if (symbol.IsBackwardReference)
+        {
+            CopyRun(pixelData, position, symbol.Distance, run);
+        }
+        else
+        {
+            uint literal = symbol.Code < WebpConstants.NumLiteralCodes
+                ? symbol.Literal
+                : colorCache.Lookup(symbol.Code - (WebpConstants.NumLiteralCodes + WebpConstants.NumLengthCodes));
+            pixelData.Slice(position, run).Fill(Unsafe.As<uint, T>(ref literal));
+        }
+
+        if (colorCache != null)
+        {
+            // The last period of the run holds all its colors, so the pixels before it do not change the color cache.
+            int period = symbol.IsBackwardReference ? Math.Min(symbol.Distance, run) : 1;
+            lastCached = position + run;
+            InsertPixels(colorCache, pixelData, lastCached - period, lastCached);
+        }
+
+        if (symbol.BitsUsed > 0)
+        {
+            this.bitReader.SkipZeroBits((long)symbol.BitsUsed * (run / symbol.Length));
+        }
+    }
+
+    private static void InsertPixels<T>(ColorCache colorCache, Span<T> pixelData, int start, int end)
+        where T : unmanaged
+    {
+        Span<uint> pixels = MemoryMarshal.Cast<T, uint>(pixelData.Slice(start, end - start));
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            colorCache.Insert(pixels[i]);
+        }
+    }
+
+    /// <summary>
+    /// Reads the next symbol without using its bits.
+    /// </summary>
+    /// <param name="group">The Huffman group.</param>
+    /// <param name="width">The width of the image.</param>
+    /// <param name="onlyGreen">Whether literals only have a green value, in the lowest byte.</param>
+    /// <param name="symbol">The symbol.</param>
+    /// <returns><see langword="true"/> if the same symbol follows for as long as the Huffman group is the same.</returns>
+    private bool TryReadRepeatedSymbol(HTreeGroup group, int width, bool onlyGreen, out RepeatedSymbol symbol)
+    {
+        if (group.IsTrivialCode)
+        {
+            symbol = new RepeatedSymbol(0, onlyGreen ? group.LiteralArb >> 8 : group.LiteralArb, 1, 0, 0);
+            return true;
+        }
+
+        bool onlyZeroBitsLeft = this.bitReader.OnlyZeroBitsLeft;
+        ulong bits = onlyZeroBitsLeft ? 0 : this.bitReader.PrefetchBits();
+        int bitsUsed = 0;
+        int code = (int)PeekSymbol(group.HTrees[HuffIndex.Green], bits, ref bitsUsed);
+        uint literal = 0;
+        int length = 1;
+        int distance = 0;
+        if (code < WebpConstants.NumLiteralCodes)
+        {
+            literal = onlyGreen ? (uint)code : (uint)code << 8;
+            if (!onlyGreen && (bitsUsed == 0 || onlyZeroBitsLeft))
+            {
+                uint red = PeekSymbol(group.HTrees[HuffIndex.Red], bits, ref bitsUsed);
+                uint blue = PeekSymbol(group.HTrees[HuffIndex.Blue], bits, ref bitsUsed);
+                uint alpha = PeekSymbol(group.HTrees[HuffIndex.Alpha], bits, ref bitsUsed);
+                literal |= (alpha << 24) | (red << 16) | blue;
+            }
+        }
+        else if (code < WebpConstants.NumLiteralCodes + WebpConstants.NumLengthCodes)
+        {
+            length = PeekZeroExtraBits(code - WebpConstants.NumLiteralCodes, ref bitsUsed);
+            int distanceSymbol = (int)PeekSymbol(group.HTrees[HuffIndex.Dist], bits, ref bitsUsed);
+            distance = PlaneCodeToDistance(width, PeekZeroExtraBits(distanceSymbol, ref bitsUsed));
+        }
+
+        symbol = new RepeatedSymbol(code, literal, length, distance, bitsUsed);
+        return bitsUsed == 0 || onlyZeroBitsLeft;
+    }
+
+    /// <summary>
+    /// Gets the number of pixels that a repeated symbol covers. Zero when the next symbol has to be decoded on its own.
+    /// </summary>
+    private int GetRunLength(in RepeatedSymbol symbol, int position, int pixelsInGroup, int pixelsLeft)
+    {
+        if (symbol.Distance > position)
+        {
+            return 0;
+        }
+
+        if (symbol.Length == 1 && symbol.BitsUsed == 0)
+        {
+            return pixelsInGroup;
+        }
+
+        // The last backward reference can go over the end of the group, but not over the end of the image.
+        int symbols = Math.Min((pixelsInGroup + symbol.Length - 1) / symbol.Length, pixelsLeft / symbol.Length);
+        if (symbol.BitsUsed > 0)
+        {
+            symbols = (int)Math.Min(symbols, this.bitReader.SafeZeroBits / symbol.BitsUsed);
+        }
+
+        return symbols * symbol.Length;
+    }
+
+    private static uint PeekSymbol(HuffmanCode[] table, ulong bits, ref int bitsUsed)
+    {
+        // The bits after the used ones only matter when they are all zero.
+        int index = (int)(bits & HuffmanUtils.HuffmanTableMask);
+        HuffmanCode code = table[index];
+        if (code.BitsUsed > HuffmanUtils.HuffmanTableBits)
+        {
+            bitsUsed += HuffmanUtils.HuffmanTableBits;
+            code = table[index + (int)code.Value];
+        }
+
+        bitsUsed += code.BitsUsed;
+        return code.Value;
+    }
+
+    private static int PeekZeroExtraBits(int symbol, ref int bitsUsed)
+    {
+        if (symbol < 4)
+        {
+            return symbol + 1;
+        }
+
+        int extraBits = (symbol - 2) >> 1;
+        bitsUsed += extraBits;
+        return ((2 + (symbol & 1)) << extraBits) + 1;
+    }
+
     private void AdvanceByOne(ref int col, ref int row, int width, ColorCache colorCache, ref int decodedPixels, Span<uint> pixelData, ref int lastCached)
     {
         col++;
@@ -367,6 +586,7 @@ internal sealed class WebpLosslessDecoder
         int maxAlphabetSize = 0;
         int numHTreeGroups = 1;
         int numHTreeGroupsMax = 1;
+        int[] usedGroups = null;
 
         // If the next bit is zero, there is only one meta Huffman code used everywhere in the image. No more data is stored.
         // If this bit is one, the image uses multiple meta Huffman codes. These meta Huffman codes are stored as an entropy image.
@@ -382,19 +602,8 @@ internal sealed class WebpLosslessDecoder
             Span<uint> huffmanImageSpan = huffmanImage.GetSpan();
             decoder.Metadata.HuffmanSubSampleBits = huffmanPrecision;
 
-            // TODO: Isn't huffmanPixels the length of the span?
-            for (int i = 0; i < huffmanPixels; i++)
-            {
-                // The huffman data is stored in red and green bytes.
-                uint group = (huffmanImageSpan[i] >> 8) & 0xffff;
-                huffmanImageSpan[i] = group;
-                if (group >= numHTreeGroupsMax)
-                {
-                    numHTreeGroupsMax = (int)group + 1;
-                }
-            }
-
-            numHTreeGroups = numHTreeGroupsMax;
+            usedGroups = NumberUsedGroups(huffmanImageSpan.Slice(0, huffmanPixels), out numHTreeGroups);
+            numHTreeGroupsMax = usedGroups.Length;
             decoder.Metadata.HuffmanImage = huffmanImage;
         }
 
@@ -413,98 +622,196 @@ internal sealed class WebpLosslessDecoder
             }
         }
 
-        int tableSize = TableSize[colorCacheBits];
-        var huffmanTables = new HuffmanCode[numHTreeGroups * tableSize];
         var hTreeGroups = new HTreeGroup[numHTreeGroups];
-        Span<HuffmanCode> huffmanTable = huffmanTables.AsSpan();
+        Span<HuffmanCode> huffmanTable = new HuffmanCode[TableSize[colorCacheBits]];
+        var singleSymbolTables = new HuffmanCode[maxAlphabetSize][];
         int[] codeLengths = new int[maxAlphabetSize];
+        int[] sortedSymbols = new int[maxAlphabetSize];
+
+        // After the end of the data the same bits repeat, so the same position in them gives the same group.
+        (HTreeGroup Group, int BitCount)[] repeatedGroups = null;
         for (int i = 0; i < numHTreeGroupsMax; i++)
         {
-            hTreeGroups[i] = new HTreeGroup(HuffmanUtils.HuffmanPackedTableSize);
-            HTreeGroup hTreeGroup = hTreeGroups[i];
-            int totalSize = 0;
-            bool isTrivialLiteral = true;
-            int maxBits = 0;
-            codeLengths.AsSpan().Clear();
-            for (int j = 0; j < WebpConstants.HuffmanCodesPerMetaCode; j++)
+            // The codes of a group that the entropy image does not use still have to be read, but not kept.
+            bool isUsed = usedGroups == null || usedGroups[i] != 0;
+            HTreeGroup hTreeGroup;
+            if (this.bitReader.RepeatsLastBits)
             {
-                int alphabetSize = WebpConstants.AlphabetSize[j];
-                if (j == 0 && colorCacheBits > 0)
+                repeatedGroups ??= new (HTreeGroup Group, int BitCount)[Vp8LBitReader.RepeatedBitCount];
+                int start = this.bitReader.BitPosition;
+                ref (HTreeGroup Group, int BitCount) repeated = ref repeatedGroups[start % Vp8LBitReader.RepeatedBitCount];
+                if (repeated.Group == null)
                 {
-                    alphabetSize += 1 << colorCacheBits;
+                    repeated.Group = this.ReadHTreeGroup(colorCacheBits, true, huffmanTable, singleSymbolTables, codeLengths, sortedSymbols);
+                    repeated.BitCount = this.bitReader.BitPosition - start;
+                }
+                else
+                {
+                    this.bitReader.AdvanceBitPosition(repeated.BitCount);
                 }
 
-                int size = this.ReadHuffmanCode(alphabetSize, codeLengths, huffmanTable);
-                if (size == 0)
-                {
-                    WebpThrowHelper.ThrowImageFormatException("Huffman table size is zero");
-                }
-
-                // TODO: Avoid allocation.
-                hTreeGroup.HTrees.Add(huffmanTable.Slice(0, size).ToArray());
-
-                HuffmanCode huffTableZero = huffmanTable[0];
-                if (isTrivialLiteral && LiteralMap[j] == 1)
-                {
-                    isTrivialLiteral = huffTableZero.BitsUsed == 0;
-                }
-
-                totalSize += huffTableZero.BitsUsed;
-                huffmanTable = huffmanTable.Slice(size);
-
-                if (j <= HuffIndex.Alpha)
-                {
-                    int localMaxBits = codeLengths[0];
-                    int k;
-                    for (k = 1; k < alphabetSize; ++k)
-                    {
-                        int codeLengthK = codeLengths[k];
-                        if (codeLengthK > localMaxBits)
-                        {
-                            localMaxBits = codeLengthK;
-                        }
-                    }
-
-                    maxBits += localMaxBits;
-                }
+                hTreeGroup = repeated.Group;
+            }
+            else
+            {
+                hTreeGroup = this.ReadHTreeGroup(colorCacheBits, isUsed, huffmanTable, singleSymbolTables, codeLengths, sortedSymbols);
             }
 
-            hTreeGroup.IsTrivialLiteral = isTrivialLiteral;
-            hTreeGroup.IsTrivialCode = false;
-            if (isTrivialLiteral)
+            if (isUsed)
             {
-                uint red = hTreeGroup.HTrees[HuffIndex.Red][0].Value;
-                uint blue = hTreeGroup.HTrees[HuffIndex.Blue][0].Value;
-                uint green = hTreeGroup.HTrees[HuffIndex.Green][0].Value;
-                uint alpha = hTreeGroup.HTrees[HuffIndex.Alpha][0].Value;
-                hTreeGroup.LiteralArb = (alpha << 24) | (red << 16) | blue;
-                if (totalSize == 0 && green < WebpConstants.NumLiteralCodes)
-                {
-                    hTreeGroup.IsTrivialCode = true;
-                    hTreeGroup.LiteralArb |= green << 8;
-                }
-            }
-
-            hTreeGroup.UsePackedTable = !hTreeGroup.IsTrivialCode && maxBits < HuffmanUtils.HuffmanPackedBits;
-            if (hTreeGroup.UsePackedTable)
-            {
-                this.BuildPackedTable(hTreeGroup);
+                hTreeGroups[usedGroups == null ? i : usedGroups[i] - 1] = hTreeGroup;
             }
         }
 
         decoder.Metadata.NumHTreeGroups = numHTreeGroups;
         decoder.Metadata.HTreeGroups = hTreeGroups;
-        decoder.Metadata.HuffmanTables = huffmanTables;
     }
 
-    private int ReadHuffmanCode(int alphabetSize, int[] codeLengths, Span<HuffmanCode> table)
+    /// <summary>
+    /// Reads the Huffman codes of a group.
+    /// </summary>
+    /// <returns>The group, or <see langword="null"/> if it does not have to be kept.</returns>
+    private HTreeGroup ReadHTreeGroup(
+        int colorCacheBits,
+        bool keep,
+        Span<HuffmanCode> huffmanTable,
+        HuffmanCode[][] singleSymbolTables,
+        int[] codeLengths,
+        int[] sortedSymbols)
     {
-        bool simpleCode = this.bitReader.ReadBit();
-        for (int i = 0; i < alphabetSize; i++)
+        HuffmanCode[][] hTrees = keep ? new HuffmanCode[WebpConstants.HuffmanCodesPerMetaCode][] : null;
+        int totalSize = 0;
+        bool isTrivialLiteral = true;
+        for (int j = 0; j < WebpConstants.HuffmanCodesPerMetaCode; j++)
         {
-            codeLengths[i] = 0;
+            int alphabetSize = WebpConstants.AlphabetSize[j];
+            if (j == 0 && colorCacheBits > 0)
+            {
+                alphabetSize += 1 << colorCacheBits;
+            }
+
+            int size = this.ReadHuffmanCode(alphabetSize, codeLengths, sortedSymbols, huffmanTable);
+            if (size == 0)
+            {
+                WebpThrowHelper.ThrowImageFormatException("Huffman table size is zero");
+            }
+
+            HuffmanCode huffTableZero = huffmanTable[0];
+            if (keep)
+            {
+                // A code without bits has a single symbol, so its table can be shared.
+                hTrees[j] = huffTableZero.BitsUsed == 0
+                    ? singleSymbolTables[huffTableZero.Value] ??= huffmanTable.Slice(0, size).ToArray()
+                    : huffmanTable.Slice(0, size).ToArray();
+            }
+
+            if (isTrivialLiteral && LiteralMap[j] == 1)
+            {
+                isTrivialLiteral = huffTableZero.BitsUsed == 0;
+            }
+
+            totalSize += huffTableZero.BitsUsed;
+
+            // An incomplete code does not fill its table, and the next code expects zeros there.
+            huffmanTable.Slice(0, size).Clear();
         }
 
+        if (!keep)
+        {
+            return null;
+        }
+
+        var hTreeGroup = new HTreeGroup(hTrees) { IsTrivialLiteral = isTrivialLiteral };
+        if (isTrivialLiteral)
+        {
+            uint red = hTreeGroup.HTrees[HuffIndex.Red][0].Value;
+            uint blue = hTreeGroup.HTrees[HuffIndex.Blue][0].Value;
+            uint green = hTreeGroup.HTrees[HuffIndex.Green][0].Value;
+            uint alpha = hTreeGroup.HTrees[HuffIndex.Alpha][0].Value;
+            hTreeGroup.LiteralArb = (alpha << 24) | (red << 16) | blue;
+            if (totalSize == 0 && green < WebpConstants.NumLiteralCodes)
+            {
+                hTreeGroup.IsTrivialCode = true;
+                hTreeGroup.LiteralArb |= green << 8;
+            }
+        }
+
+        hTreeGroup.CanUseNoBits = CanUseNoBits(hTrees);
+        return hTreeGroup;
+    }
+
+    /// <summary>
+    /// Replaces the pixels of the entropy image with the indices of their Huffman groups. Only the groups that are used get an index.
+    /// </summary>
+    /// <param name="huffmanImage">The pixels of the entropy image.</param>
+    /// <param name="count">The number of used groups.</param>
+    /// <returns>For each group of the bit stream, its index plus one, or zero if it is not used.</returns>
+    private static int[] NumberUsedGroups(Span<uint> huffmanImage, out int count)
+    {
+        uint maxGroup = 0;
+        for (int i = 0; i < huffmanImage.Length; i++)
+        {
+            // The huffman data is stored in red and green bytes.
+            uint group = (huffmanImage[i] >> 8) & 0xffff;
+            huffmanImage[i] = group;
+            maxGroup = Math.Max(maxGroup, group);
+        }
+
+        int[] usedGroups = new int[maxGroup + 1];
+        count = 0;
+        for (int i = 0; i < huffmanImage.Length; i++)
+        {
+            ref int number = ref usedGroups[huffmanImage[i]];
+            if (number == 0)
+            {
+                number = ++count;
+            }
+
+            huffmanImage[i] = (uint)(number - 1);
+        }
+
+        return usedGroups;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a symbol of the Huffman group can use no bits, not even for the values that come with it.
+    /// </summary>
+    private static bool CanUseNoBits(HuffmanCode[][] hTrees)
+    {
+        HuffmanCode[] green = hTrees[HuffIndex.Green];
+        if (green[0].BitsUsed == 0 && green[0].Value >= WebpConstants.NumLiteralCodes)
+        {
+            // The first four length and distance symbols have no extra bits.
+            uint lengthSymbol = green[0].Value - WebpConstants.NumLiteralCodes;
+            return lengthSymbol >= WebpConstants.NumLengthCodes || (lengthSymbol < 4 && HasSymbolWithoutBits(hTrees[HuffIndex.Dist]));
+        }
+
+        return HasSymbolWithoutBits(green)
+            && HasSymbolWithoutBits(hTrees[HuffIndex.Red])
+            && HasSymbolWithoutBits(hTrees[HuffIndex.Blue])
+            && HasSymbolWithoutBits(hTrees[HuffIndex.Alpha]);
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the code has a single symbol, or is incomplete.
+    /// The bits that an incomplete code does not define are read as the first symbol, without using them.
+    /// </summary>
+    private static bool HasSymbolWithoutBits(HuffmanCode[] table)
+    {
+        for (int i = 0; i < 1 << HuffmanUtils.HuffmanTableBits; i++)
+        {
+            if (table[i].BitsUsed == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int ReadHuffmanCode(int alphabetSize, int[] codeLengths, int[] sortedSymbols, Span<HuffmanCode> table)
+    {
+        bool simpleCode = this.bitReader.ReadBit();
         if (simpleCode)
         {
             // (i) Simple Code Length Code.
@@ -517,17 +824,16 @@ internal sealed class WebpLosslessDecoder
 
             // The first code is either 1 bit or 8 bit code.
             uint symbol = this.bitReader.ReadValue(firstSymbolLenCode == 0 ? 1 : 8);
-            codeLengths[symbol] = 1;
 
             // The second code (if present), is always 8 bit long.
-            if (numSymbols == 2)
-            {
-                symbol = this.bitReader.ReadValue(8);
-                codeLengths[symbol] = 1;
-            }
+            uint secondSymbol = numSymbols == 2 ? this.bitReader.ReadValue(8) : symbol;
+
+            return BuildSimpleHuffmanTable(table, alphabetSize, symbol, secondSymbol);
         }
         else
         {
+            codeLengths.AsSpan(0, alphabetSize).Clear();
+
             // (ii) Normal Code Length Code:
             // The code lengths of a Huffman code are read as follows: num_code_lengths specifies the number of code lengths;
             // the rest of the code lengths (according to the order in kCodeLengthCodeOrder) are zeros.
@@ -543,20 +849,47 @@ internal sealed class WebpLosslessDecoder
                 codeLengthCodeLengths[CodeLengthCodeOrder[i]] = (int)this.bitReader.ReadValue(3);
             }
 
-            this.ReadHuffmanCodeLengths(table, codeLengthCodeLengths, alphabetSize, codeLengths);
+            this.ReadHuffmanCodeLengths(table, codeLengthCodeLengths, alphabetSize, codeLengths, sortedSymbols);
         }
 
-        int size = HuffmanUtils.BuildHuffmanTable(table, HuffmanUtils.HuffmanTableBits, codeLengths, alphabetSize);
+        return HuffmanUtils.BuildHuffmanTable(table, HuffmanUtils.HuffmanTableBits, codeLengths, alphabetSize, sortedSymbols);
+    }
+
+    /// <summary>
+    /// Builds the table of a code with one symbol, which uses no bits, or two symbols, which use one bit.
+    /// </summary>
+    /// <returns>The size of the table, or zero if no symbol is in the alphabet.</returns>
+    private static int BuildSimpleHuffmanTable(Span<HuffmanCode> table, int alphabetSize, uint symbol, uint secondSymbol)
+    {
+        uint first = Math.Min(symbol, secondSymbol);
+        uint second = Math.Max(symbol, secondSymbol);
+        if (first >= alphabetSize)
+        {
+            return 0;
+        }
+
+        if (second >= alphabetSize)
+        {
+            second = first;
+        }
+
+        const int size = 1 << HuffmanUtils.HuffmanTableBits;
+        int bitsUsed = first == second ? 0 : 1;
+        for (int i = 0; i < size; i += 2)
+        {
+            table[i] = new HuffmanCode { BitsUsed = bitsUsed, Value = first };
+            table[i + 1] = new HuffmanCode { BitsUsed = bitsUsed, Value = second };
+        }
 
         return size;
     }
 
-    private void ReadHuffmanCodeLengths(Span<HuffmanCode> table, int[] codeLengthCodeLengths, int numSymbols, int[] codeLengths)
+    private void ReadHuffmanCodeLengths(Span<HuffmanCode> table, int[] codeLengthCodeLengths, int numSymbols, int[] codeLengths, int[] sortedSymbols)
     {
         int maxSymbol;
         int symbol = 0;
         int prevCodeLen = WebpConstants.DefaultCodeLength;
-        int size = HuffmanUtils.BuildHuffmanTable(table, WebpConstants.LengthTableBits, codeLengthCodeLengths, NumCodeLengthCodes);
+        int size = HuffmanUtils.BuildHuffmanTable(table, WebpConstants.LengthTableBits, codeLengthCodeLengths, NumCodeLengthCodes, sortedSymbols);
         if (size == 0)
         {
             WebpThrowHelper.ThrowImageFormatException("Error building huffman table");
@@ -680,8 +1013,7 @@ internal sealed class WebpLosslessDecoder
     /// </summary>
     /// <param name="decoder">The decoder holding the transformation infos.</param>
     /// <param name="pixelData">The pixel data to apply the transformation.</param>
-    /// <param name="memoryAllocator">The memory allocator is needed to allocate memory during the predictor transform.</param>
-    public static void ApplyInverseTransforms(Vp8LDecoder decoder, Span<uint> pixelData, MemoryAllocator memoryAllocator)
+    public static void ApplyInverseTransforms(Vp8LDecoder decoder, Span<uint> pixelData)
     {
         List<Vp8LTransform> transforms = decoder.Transforms;
         for (int i = transforms.Count - 1; i >= 0; i--)
@@ -691,11 +1023,7 @@ internal sealed class WebpLosslessDecoder
             switch (transformType)
             {
                 case Vp8LTransformType.PredictorTransform:
-                    using (IMemoryOwner<uint> output = memoryAllocator.Allocate<uint>(pixelData.Length, AllocationOptions.Clean))
-                    {
-                        LosslessUtils.PredictorInverseTransform(transform, pixelData, output.GetSpan());
-                    }
-
+                    LosslessUtils.PredictorInverseTransform(transform, pixelData);
                     break;
                 case Vp8LTransformType.SubtractGreen:
                     LosslessUtils.AddGreenToBlueAndRed(pixelData);
@@ -731,17 +1059,43 @@ internal sealed class WebpLosslessDecoder
         int lastRow = height;
         const int lenCodeLimit = WebpConstants.NumLiteralCodes + WebpConstants.NumLengthCodes;
         int mask = hdr.HuffmanMask;
-        Span<HTreeGroup> htreeGroup = pos < last ? GetHTreeGroupForPos(hdr, col, row) : null;
+        HTreeGroup htreeGroup = pos < last ? GetHTreeGroupForPos(hdr, col, row) : null;
+        bool tryRun = false;
+        int lastCached = 0;
         while (!this.bitReader.Eos && pos < last)
         {
             // Only update when changing tile.
             if ((col & mask) == 0)
             {
                 htreeGroup = GetHTreeGroupForPos(hdr, col, row);
+                tryRun = this.CanDecodeRun(htreeGroup);
             }
 
             this.bitReader.FillBitWindow();
-            int code = (int)this.ReadSymbol(htreeGroup[0].HTrees[HuffIndex.Green]);
+            if (tryRun)
+            {
+                int run = this.DecodeRuns(vp8LDec, data, pos, col, row, ref lastCached);
+                tryRun = run > 0 || htreeGroup.CanUseNoBits;
+                if (run > 0)
+                {
+                    pos += run;
+                    col += run;
+                    if (col >= width)
+                    {
+                        row += Math.DivRem(col, width, out col);
+                    }
+
+                    if (pos < last && (col & mask) != 0)
+                    {
+                        htreeGroup = GetHTreeGroupForPos(hdr, col, row);
+                        tryRun = this.CanDecodeRun(htreeGroup);
+                    }
+
+                    continue;
+                }
+            }
+
+            int code = (int)this.ReadSymbol(htreeGroup.HTrees[HuffIndex.Green]);
             if (code < WebpConstants.NumLiteralCodes)
             {
                 // Literal
@@ -764,7 +1118,7 @@ internal sealed class WebpLosslessDecoder
                 // Backward reference
                 int lengthSym = code - WebpConstants.NumLiteralCodes;
                 int length = this.GetCopyLength(lengthSym);
-                int distSymbol = (int)this.ReadSymbol(htreeGroup[0].HTrees[HuffIndex.Dist]);
+                int distSymbol = (int)this.ReadSymbol(htreeGroup.HTrees[HuffIndex.Dist]);
                 this.bitReader.FillBitWindow();
                 int distCode = this.GetCopyDistance(distSymbol);
                 int dist = PlaneCodeToDistance(width, distCode);
@@ -789,9 +1143,10 @@ internal sealed class WebpLosslessDecoder
                     }
                 }
 
-                if (pos < last && (col & mask) > 0)
+                if (pos < last && (col & mask) != 0)
                 {
                     htreeGroup = GetHTreeGroupForPos(hdr, col, row);
+                    tryRun = this.CanDecodeRun(htreeGroup);
                 }
             }
             else
@@ -813,46 +1168,6 @@ internal sealed class WebpLosslessDecoder
         decoder.Height = height;
         decoder.Metadata.HuffmanXSize = LosslessUtils.SubSampleSize(width, numBits);
         decoder.Metadata.HuffmanMask = numBits == 0 ? ~0 : (1 << numBits) - 1;
-    }
-
-    private uint ReadPackedSymbols(Span<HTreeGroup> group, Span<uint> pixelData, int decodedPixels)
-    {
-        uint val = (uint)(this.bitReader.PrefetchBits() & (HuffmanUtils.HuffmanPackedTableSize - 1));
-        HuffmanCode code = group[0].PackedTable[val];
-        if (code.BitsUsed < BitsSpecialMarker)
-        {
-            this.bitReader.AdvanceBitPosition(code.BitsUsed);
-            pixelData[decodedPixels] = code.Value;
-            return PackedNonLiteralCode;
-        }
-
-        this.bitReader.AdvanceBitPosition(code.BitsUsed - BitsSpecialMarker);
-
-        return code.Value;
-    }
-
-    private void BuildPackedTable(HTreeGroup hTreeGroup)
-    {
-        for (uint code = 0; code < HuffmanUtils.HuffmanPackedTableSize; code++)
-        {
-            uint bits = code;
-            ref HuffmanCode huff = ref hTreeGroup.PackedTable[bits];
-            HuffmanCode hCode = hTreeGroup.HTrees[HuffIndex.Green][bits];
-            if (hCode.Value >= WebpConstants.NumLiteralCodes)
-            {
-                huff.BitsUsed = hCode.BitsUsed + BitsSpecialMarker;
-                huff.Value = hCode.Value;
-            }
-            else
-            {
-                huff.BitsUsed = 0;
-                huff.Value = 0;
-                bits >>= AccumulateHCode(hCode, 8, ref huff);
-                bits >>= AccumulateHCode(hTreeGroup.HTrees[HuffIndex.Red][bits], 16, ref huff);
-                bits >>= AccumulateHCode(hTreeGroup.HTrees[HuffIndex.Blue][bits], 0, ref huff);
-                bits >>= AccumulateHCode(hTreeGroup.HTrees[HuffIndex.Alpha][bits], 24, ref huff);
-            }
-        }
     }
 
     /// <summary>
@@ -895,10 +1210,10 @@ internal sealed class WebpLosslessDecoder
     }
 
     [MethodImpl(InliningOptions.ShortMethod)]
-    private static Span<HTreeGroup> GetHTreeGroupForPos(Vp8LMetadata metadata, int x, int y)
+    private static HTreeGroup GetHTreeGroupForPos(Vp8LMetadata metadata, int x, int y)
     {
         uint metaIndex = GetMetaIndex(metadata.HuffmanImage, metadata.HuffmanXSize, metadata.HuffmanSubSampleBits, x, y);
-        return metadata.HTreeGroups.AsSpan((int)metaIndex);
+        return metadata.HTreeGroups[metaIndex];
     }
 
     [MethodImpl(InliningOptions.ShortMethod)]
@@ -990,11 +1305,62 @@ internal sealed class WebpLosslessDecoder
         }
     }
 
-    [MethodImpl(InliningOptions.ShortMethod)]
-    private static int AccumulateHCode(HuffmanCode hCode, int shift, ref HuffmanCode huff)
+    /// <summary>
+    /// Repeats the 'dist' values before the position until 'length' values are written.
+    /// </summary>
+    private static void CopyRun<T>(Span<T> data, int pos, int dist, int length)
+        where T : unmanaged
     {
-        huff.BitsUsed += hCode.BitsUsed;
-        huff.Value |= hCode.Value << shift;
-        return hCode.BitsUsed;
+        Span<T> source = data.Slice(pos - dist, dist + length);
+        int copied = 0;
+        while (copied < length)
+        {
+            // The values written so far extend the source, and it still has the same period.
+            int count = Math.Min(dist + copied, length - copied);
+            source.Slice(0, count).CopyTo(source.Slice(dist + copied));
+            copied += count;
+        }
+    }
+
+    /// <summary>
+    /// A literal, color cache index or backward reference that repeats.
+    /// </summary>
+    private readonly struct RepeatedSymbol
+    {
+        public RepeatedSymbol(int code, uint literal, int length, int distance, int bitsUsed)
+        {
+            this.Code = code;
+            this.Literal = literal;
+            this.Length = length;
+            this.Distance = distance;
+            this.BitsUsed = bitsUsed;
+        }
+
+        /// <summary>
+        /// Gets the symbol of the green Huffman code.
+        /// </summary>
+        public int Code { get; }
+
+        /// <summary>
+        /// Gets the color of a literal.
+        /// </summary>
+        public uint Literal { get; }
+
+        /// <summary>
+        /// Gets the number of pixels the symbol covers.
+        /// </summary>
+        public int Length { get; }
+
+        /// <summary>
+        /// Gets the distance of a backward reference.
+        /// </summary>
+        public int Distance { get; }
+
+        /// <summary>
+        /// Gets the number of bits the symbol uses.
+        /// </summary>
+        public int BitsUsed { get; }
+
+        public bool IsBackwardReference => this.Distance > 0;
     }
 }

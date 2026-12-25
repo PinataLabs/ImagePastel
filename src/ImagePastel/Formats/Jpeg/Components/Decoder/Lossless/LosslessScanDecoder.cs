@@ -79,25 +79,47 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     public int SuccessiveLow { get; set; }
 
     /// <summary>
+    /// Reads a JPEG stream of tables, as the TIFF JPEGTables entry holds.
+    /// </summary>
+    /// <param name="configuration">The configuration that supplies the memory allocator.</param>
+    /// <param name="jpegTables">The stream.</param>
+    /// <returns>A decoder that holds the tables, for any number of calls to <see cref="DecodeFrame"/>.</returns>
+    public static LosslessScanDecoder LoadTables(Configuration configuration, byte[] jpegTables)
+    {
+        var scanDecoder = new LosslessScanDecoder(configuration.MemoryAllocator, null, CancellationToken.None);
+        using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true });
+        decoder.LoadTables(jpegTables, scanDecoder);
+        return scanDecoder;
+    }
+
+    /// <summary>
     /// Decodes a lossless JPEG stream, from its SOI marker, into its frame.
     /// </summary>
     /// <param name="configuration">The configuration that supplies the memory allocator.</param>
     /// <param name="stream">The stream, positioned at the SOI marker.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
-    /// <param name="jpegTables">A JPEG stream of tables to load first, as the TIFF JPEGTables entry holds, or null.</param>
+    /// <param name="tables">The result of <see cref="LoadTables"/> whose tables apply until the stream defines others, or null.</param>
+    /// <param name="selectRows">The function that limits the frame, or null. See <see cref="JpegDecoderCore.SelectRows"/>.</param>
     /// <returns>The decoded frame. The caller disposes it.</returns>
     /// <exception cref="InvalidImageContentException">The stream is not a valid lossless JPEG.</exception>
     /// <exception cref="InvalidMemoryOperationException">The frame exceeds <see cref="LosslessJpegFrame.MaxSamples"/>.</exception>
     /// <exception cref="NotSupportedException">The frame uses differential or arithmetic coding.</exception>
-    public static LosslessJpegFrame DecodeFrame(Configuration configuration, BufferedReadStream stream, CancellationToken cancellationToken, byte[] jpegTables = null)
+    public static LosslessJpegFrame DecodeFrame(
+        Configuration configuration,
+        BufferedReadStream stream,
+        CancellationToken cancellationToken,
+        LosslessScanDecoder tables = null,
+        Func<JpegFrame, int> selectRows = null)
     {
         var scanDecoder = new LosslessScanDecoder(configuration.MemoryAllocator, stream, cancellationToken);
-        using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true });
+        using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true }) { SelectRows = selectRows };
         try
         {
-            if (jpegTables is not null)
+            if (tables is not null)
             {
-                decoder.LoadTables(jpegTables, scanDecoder);
+                tables.tables.CopyTo(scanDecoder.tables, 0);
+                tables.tableMaxSymbols.CopyTo(scanDecoder.tableMaxSymbols, 0);
+                scanDecoder.restartInterval = tables.restartInterval;
             }
 
             decoder.ParseStream(stream, scanDecoder, cancellationToken);
@@ -105,6 +127,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
             LosslessJpegFrame frame = scanDecoder.frame;
             if (frame is not null)
             {
+                frame.ReadCounts = decoder.ReadCounts;
                 frame.IsComplete = !scanDecoder.truncated && scanDecoder.codedComponents == (1u << frame.Components.Length) - 1;
             }
 
@@ -148,6 +171,19 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     public void ParseEntropyCodedData(int scanComponentCount)
     {
         this.cancellationToken.ThrowIfCancellationRequested();
+
+        // A lossless frame codes each component in exactly one scan (ITU T.81), so a scan of components that are all
+        // coded already is skipped unread. Each scan passes over the whole frame, even when it has no data.
+        uint scanMask = 0;
+        for (int i = 0; i < scanComponentCount; i++)
+        {
+            scanMask |= 1u << this.header.ComponentOrder[i];
+        }
+
+        if ((scanMask & ~this.codedComponents) == 0)
+        {
+            return;
+        }
 
         // ITU T.81 B.2.3.
         int predictor = this.SpectralStart;
@@ -198,9 +234,15 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
                 }
             }
 
-            if (this.scanBuffer.NoData)
+            if (this.scanBuffer.IsExhausted)
             {
-                break;
+                if (this.scanBuffer.NoData || linesPerInterval == 0)
+                {
+                    break;
+                }
+
+                // The lines up to the next restart marker stay zero.
+                continue;
             }
 
             // Every sample of an MCU row sits in one buffer row. A single-component scan fills one line of it at a time.
@@ -229,10 +271,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
             this.truncated = true;
         }
 
-        for (int i = 0; i < scanComponentCount; i++)
-        {
-            this.codedComponents |= 1u << this.header.ComponentOrder[i];
-        }
+        this.codedComponents |= scanMask;
 
         if (this.scanBuffer.HasBadMarker())
         {
@@ -292,6 +331,12 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     {
         for (int unit = 0; unit < line.UnitCount; unit++)
         {
+            // A line can hold many thousands of samples. The rest of it stays zero once the data has ended.
+            if ((unit & 63) == 0 && this.scanBuffer.IsExhausted)
+            {
+                return true;
+            }
+
             foreach (ref readonly ScanComponent c in scan)
             {
                 LosslessJpegComponent component = c.Component;

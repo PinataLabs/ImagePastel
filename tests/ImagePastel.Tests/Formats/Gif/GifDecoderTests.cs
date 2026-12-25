@@ -547,6 +547,60 @@ public class GifDecoderTests
         Assert.IsType<InvalidMemoryOperationException>(ex.InnerException);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Decode_FrameWiderThanCanvas_UsesBuffersOfTheCanvasWidth(bool interlaced)
+    {
+        // The frame holds only index 1, and claims far more pixels than the canvas shows.
+        byte[] data = CreateGif(4, 16, 1, 0, ushort.MaxValue, 16, interlaced, 2, EncodeLzw(new byte[] { 1 }));
+        TestMemoryAllocator allocator = new();
+        allocator.EnableNonThreadSafeLogging();
+        Configuration configuration = new(new GifConfigurationModule()) { MemoryAllocator = allocator };
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(configuration, data);
+
+        // The LZW code tables are the largest buffers.
+        Assert.DoesNotContain(allocator.AllocationLog, x => x.Length > 4097);
+        AssertFramePixels(
+            image.Frames[0],
+            (x, y) => x == 0 ? Color.Black.ToPixel<Rgb24>() : x == 1 && y == 0 ? GlobalColorTable[1] : GlobalColorTable[0]);
+    }
+
+    [Fact]
+    public void Decode_FrameRightOfCanvas_SkipsItsDataAndDecodesNextFrame()
+    {
+        byte[] first = CreateGif(4, 4, 4, 0, 4, 4, interlaced: false, 2, EncodeLzw(Enumerable.Repeat((byte)1, 16).ToArray()));
+        byte[] second = CreateGif(4, 4, 0, 0, 4, 4, interlaced: false, 2, EncodeLzw(Enumerable.Repeat((byte)2, 16).ToArray()));
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(AppendFrame(first, second));
+
+        Assert.Equal(2, image.Frames.Count);
+        AssertFramePixels(image.Frames[0], (_, _) => Color.Black.ToPixel<Rgb24>());
+        AssertFramePixels(image.Frames[1], (_, _) => GlobalColorTable[2]);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void Decode_FrameDataEndsBeforeTransparentFrameIsFull_MissingPixelsHaveIndexZero(byte transparentIndex, bool interlaced)
+    {
+        byte[] first = CreateGif(4, 8, 0, 0, 4, 8, interlaced: false, 2, EncodeLzw(Enumerable.Repeat((byte)3, 32).ToArray()));
+        byte[] second = CreateGif(4, 8, 0, 0, 4, 8, interlaced, 2, EncodeLzw(new byte[] { 1 }));
+
+        // Insert a graphic control extension that marks one index as transparent before the second frame.
+        int frameStart = 6 + 7 + (GlobalColorTable.Length * 3);
+        byte[] control = [0x21, 0xF9, 0x04, 0x01, 0x00, 0x00, transparentIndex, 0x00];
+        byte[] data = [.. first.AsSpan(0, first.Length - 1), .. control, .. second.AsSpan(frameStart)];
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(data);
+
+        Rgb24 missing = GlobalColorTable[transparentIndex == 0 ? 3 : 0];
+        AssertFramePixels(image.Frames[1], (x, y) => x == 0 && y == 0 ? GlobalColorTable[1] : missing);
+    }
+
     // Appends the image descriptor and data of a second file made by CreateGif to the first.
     private static byte[] AppendFrame(byte[] first, byte[] second)
     {

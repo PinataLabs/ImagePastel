@@ -121,14 +121,40 @@ public static class MemoryAllocatorExtensions
     /// <param name="width">Pixel count in the row</param>
     /// <param name="pixelSizeInBytes">The pixel size in bytes, eg. 3 for RGB.</param>
     /// <param name="paddingInBytes">The padding.</param>
+    /// <param name="options">The allocation options.</param>
     /// <returns>A <see cref="IMemoryOwner{Byte}"/>.</returns>
     internal static IMemoryOwner<byte> AllocatePaddedPixelRowBuffer(
         this MemoryAllocator memoryAllocator,
         int width,
         int pixelSizeInBytes,
-        int paddingInBytes)
+        int paddingInBytes,
+        AllocationOptions options = AllocationOptions.None)
     {
-        int length = (width * pixelSizeInBytes) + paddingInBytes;
-        return memoryAllocator.Allocate<byte>(length);
+        long length = ((long)width * pixelSizeInBytes) + paddingInBytes;
+        return memoryAllocator.AllocateLong<byte>(length, options);
+    }
+
+    /// <summary>
+    /// Allocates a buffer whose length is the product of values that a file or a caller gives. Calculate the
+    /// length as a <see cref="long"/>: a product that wraps in an <see cref="int"/> gives a buffer that is too small.
+    /// </summary>
+    /// <typeparam name="T">The type of buffer items to allocate.</typeparam>
+    /// <param name="memoryAllocator">The memory allocator.</param>
+    /// <param name="length">The length of the buffer.</param>
+    /// <param name="options">The allocation options.</param>
+    /// <returns>The buffer.</returns>
+    /// <exception cref="InvalidMemoryOperationException">The length does not fit in an <see cref="int"/>.</exception>
+    internal static IMemoryOwner<T> AllocateLong<T>(
+        this MemoryAllocator memoryAllocator,
+        long length,
+        AllocationOptions options = AllocationOptions.None)
+        where T : struct
+    {
+        if (length > int.MaxValue)
+        {
+            throw new InvalidMemoryOperationException($"Attempted to allocate a buffer of {length} elements, more than the limit of {int.MaxValue}.");
+        }
+
+        return memoryAllocator.Allocate<T>((int)length, options);
     }
 }

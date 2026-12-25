@@ -53,11 +53,24 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
 
         bool eolPadding = this.faxCompressionOptions.HasFlag(FaxCompressionOptions.EolPadding);
         using var bitReader = new T4BitReader(stream, this.FillOrder, byteCount, this.Allocator, eolPadding);
+        try
+        {
+            this.DecodeRows(bitReader, buffer);
+        }
+        finally
+        {
+            // The error of a strip that is cut by the end of the file is ignored.
+            this.ExcessByteCount = bitReader.CountExcessBytes(stripHeight, buffer.Length);
+        }
+    }
 
+    private void DecodeRows(T4BitReader bitReader, Span<byte> buffer)
+    {
         uint bitsWritten = 0;
         uint pixelWritten = 0;
         while (bitReader.HasMoreData)
         {
+            long start = bitReader.BitPosition;
             bitReader.ReadNextRun();
 
             if (bitReader.RunLength > 0)
@@ -67,6 +80,16 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
 
                 bitsWritten += bitReader.RunLength;
                 pixelWritten += bitReader.RunLength;
+
+                // The byte count of a strip can be larger than its data.
+                if (pixelWritten == this.width && bitsWritten > (buffer.Length - 1) * 8L)
+                {
+                    return;
+                }
+            }
+            else
+            {
+                bitReader.EmptyBits += bitReader.BitPosition - start;
             }
 
             if (bitReader.IsEndOfScanLine)
