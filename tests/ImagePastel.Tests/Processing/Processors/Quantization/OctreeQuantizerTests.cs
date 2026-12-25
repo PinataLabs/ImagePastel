@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.IO;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Processing;
@@ -61,6 +62,41 @@ public class OctreeQuantizerTests
         Assert.NotNull(frameQuantizer);
         Assert.Equal(KnownDitherings.Atkinson, frameQuantizer.Options.Dither);
         frameQuantizer.Dispose();
+    }
+
+    // Each call adds a million pixels. The sums of 9 million pass the largest int, and those of 17 million the
+    // largest uint.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(17)]
+    public void PaletteKeepsTheColorOfManyPixels(int millions)
+    {
+        Rgba32 color = new(255, 254, 240, 255);
+        using Image<Rgba32> image = new(1000, 1000, color);
+        using IQuantizer<Rgba32> quantizer = new OctreeQuantizer().CreatePixelSpecificQuantizer<Rgba32>(Configuration.Default);
+
+        for (int i = 0; i < millions; i++)
+        {
+            quantizer.AddPaletteColors(image.GetRootFramePixelBuffer().GetRegion());
+        }
+
+        Assert.Equal(color, quantizer.Palette.Span[0]);
+    }
+
+    [Fact]
+    public void LargeWhiteImageStaysWhiteAsGif()
+    {
+        using Image<L8> image = new(3000, 3000, new L8(255));
+        using MemoryStream stream = new();
+        image.SaveAsGif(stream);
+
+        stream.Position = 0;
+        using Image<Rgb24> reloaded = Image.Load<Rgb24>(stream);
+
+        Assert.Equal(new Rgb24(255, 255, 255), reloaded[0, 0]);
+        Assert.Equal(new Rgb24(255, 255, 255), reloaded[2999, 2999]);
     }
 
     [Theory]

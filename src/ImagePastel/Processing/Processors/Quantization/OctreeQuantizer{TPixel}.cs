@@ -3,7 +3,6 @@
 
 using System;
 using System.Buffers;
-using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PinataLabs.ImagePastel.Memory;
@@ -335,22 +334,23 @@ public struct OctreeQuantizer<TPixel> : IQuantizer<TPixel>
             /// <summary>
             /// Number of pixels in this node
             /// </summary>
-            private int pixelCount;
+            private long pixelCount;
 
             /// <summary>
-            /// Red component
+            /// Red component, the sum over the pixels. A long, because 8.5 million bright pixels
+            /// pass the largest int.
             /// </summary>
-            private int red;
+            private long red;
 
             /// <summary>
-            /// Green Component
+            /// Green component, the sum over the pixels
             /// </summary>
-            private int green;
+            private long green;
 
             /// <summary>
-            /// Blue component
+            /// Blue component, the sum over the pixels
             /// </summary>
-            private int blue;
+            private long blue;
 
             /// <summary>
             /// Transparency, the sum of 255 minus alpha. It stays zero for opaque colors,
@@ -487,17 +487,17 @@ public struct OctreeQuantizer<TPixel> : IQuantizer<TPixel>
             {
                 if (this.leaf)
                 {
-                    // Set the color of the palette entry
-                    var vector = Vector3.Clamp(
-                        new Vector3(this.red, this.green, this.blue) / this.pixelCount,
-                        Vector3.Zero,
-                        new Vector3(255));
+                    // Set the color of the palette entry. Integer math, because a float does not hold
+                    // the sums of a large image exactly.
+                    byte red = (byte)(this.red / this.pixelCount);
+                    byte green = (byte)(this.green / this.pixelCount);
+                    byte blue = (byte)(this.blue / this.pixelCount);
 
                     // Round to the nearest alpha. Integer math keeps opaque leaves at exactly 255.
                     byte alpha = (byte)(byte.MaxValue - ((this.transparency + (this.pixelCount / 2)) / this.pixelCount));
 
                     Unsafe.SkipInit(out TPixel pixel);
-                    pixel.FromRgba32(new Rgba32((byte)vector.X, (byte)vector.Y, (byte)vector.Z, alpha));
+                    pixel.FromRgba32(new Rgba32(red, green, blue, alpha));
                     palette[index] = pixel;
 
                     // Consume the next palette index
