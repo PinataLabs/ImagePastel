@@ -76,6 +76,7 @@ public sealed class JpegDecoder : IImageDecoder, IJpegDecoderOptions, IImageInfo
     public Image Decode(Configuration configuration, Stream stream, CancellationToken cancellationToken)
     {
         Guard.NotNull(stream, nameof(stream));
+        Guard.IsTrue(stream.CanSeek, nameof(stream), "Stream must be seekable.");
 
         long startPosition = stream.Position;
         IImageInfo info = null;
