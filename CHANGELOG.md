@@ -23,7 +23,7 @@
 
 - **32-bit float RGB in separate planes loads with the right pixels.** The decoder read the samples of such a TIFF as integers, for RGB and RGBA. Other samples that it took for 32-bit float or for integers now throw `NotSupportedException` instead of giving wrong pixels: 16-bit, 24-bit and 64-bit float, 64-bit integers, and float and integer samples in one image ([#509](https://github.com/PinataLabs/ImagePastel/issues/509)).
 
-- **A subsampled YCbCr TIFF without the `YCbCrSubsampling` entry loads with the right pixels.** TIFF 6.0 gives the entry the default 2, 2, but the decoder read such a file as not subsampled. Files without the entry whose data is not subsampled still load. The decoder recognizes them by the number of bytes in a strip, after decompression. If the end of the file cuts the only strip so short that its size does not show the layout, the decoder uses 2, 2 ([#510](https://github.com/PinataLabs/ImagePastel/issues/510)).
+- **A subsampled YCbCr TIFF without the `YCbCrSubsampling` entry loads with the right pixels.** TIFF 6.0 gives the entry the default 2, 2, but the decoder read such a file as not subsampled. Files without the entry whose data is not subsampled still load. The decoder recognizes them by the number of bytes in the first strips, after decompression. If those strips are damaged so much that their size does not show the layout, the decoder uses 2, 2 ([#510](https://github.com/PinataLabs/ImagePastel/issues/510)).
 
 ## v3.1.0 - 2026-12-25
 
