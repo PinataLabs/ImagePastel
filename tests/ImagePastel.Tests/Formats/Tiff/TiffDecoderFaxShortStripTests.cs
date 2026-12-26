@@ -139,16 +139,12 @@ public class TiffDecoderFaxShortStripTests
         AssertRows(TiffCompression.CcittGroup3Fax, new[] { bits }, 4, 4, HalfBlack, White, HalfBlack, HalfBlack);
     }
 
+    // The row is cut at the width, and the next one starts after the next EOL.
     [Theory]
     [InlineData(White8 + Black12)]
     [InlineData(White8 + Black8 + White2)]
-    public void Decode_Group3RowTooLong_ThrowsInvalidImageContentException(string codes)
-    {
-        foreach (byte[] tiff in CreateTiffs(TiffCompression.CcittGroup3Fax, new[] { Group3Row + EndOfLine + codes + Group3Row }, 3))
-        {
-            Assert.Throws<InvalidImageContentException>(() => Image.Load<L8>(tiff).Dispose());
-        }
-    }
+    public void Decode_Group3RowTooLong_CutsTheRow(string codes)
+        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { Group3Row + EndOfLine + codes + Group3Row }, 3, HalfBlack, HalfBlack, HalfBlack);
 
     // T4Options bit 0. Each EOL is followed by a tag bit, which is 1 before a row of one-dimensional codes.
     [Fact]

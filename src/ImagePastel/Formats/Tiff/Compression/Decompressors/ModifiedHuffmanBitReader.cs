@@ -49,6 +49,9 @@ internal sealed class ModifiedHuffmanBitReader : T4BitReader
     }
 
     /// <inheritdoc/>
+    protected override bool AllowsFillBits => false;
+
+    /// <inheritdoc/>
     public override void StartNewRow()
     {
         base.StartNewRow();
@@ -60,13 +63,5 @@ internal sealed class ModifiedHuffmanBitReader : T4BitReader
             this.Position++;
             this.ResetBitsRead();
         }
-    }
-
-    /// <summary>
-    /// No EOL is expected at the start of a run for the modified huffman encoding.
-    /// </summary>
-    protected override void ReadEolBeforeFirstData()
-    {
-        // Nothing to do here.
     }
 }

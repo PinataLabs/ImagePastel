@@ -72,7 +72,8 @@ internal sealed class T6BitReader : T4BitReader
     /// </summary>
     public CcittTwoDimensionalCode Code { get; internal set; }
 
-    private bool HasMoreBits => this.BitPosition < this.DataLength * 8L;
+    /// <inheritdoc/>
+    protected override bool AllowsFillBits => false;
 
     /// <summary>
     /// Reads the next code word. Its type is <see cref="CcittTwoDimensionalCodeType.None"/>, if the strip has no bits left,
@@ -162,14 +163,6 @@ internal sealed class T6BitReader : T4BitReader
         long length = this.BitPosition - start;
         this.EmptyBits += length;
         return bit == 1 ? length >= EndOfLineLength : !needsEndOfLine;
-    }
-
-    /// <summary>
-    /// No EOL is expected at the start of a run.
-    /// </summary>
-    protected override void ReadEolBeforeFirstData()
-    {
-        // Nothing to do here.
     }
 
     /// <summary>
