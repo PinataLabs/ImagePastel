@@ -116,8 +116,13 @@ public class Cr2ColorMatrixTests
     [InlineData("Canon EOS REBEL T3i", "EOS 600D", "Model")]
     [InlineData("Canon EOS 5DS R", "EOS 5DS", "SensorSibling")]
     [InlineData("Canon EOS 550D", "EOS 600D", "SensorSibling")]
+    [InlineData("Canon EOS REBEL T2i", "EOS 600D", "SensorSibling")]
+    [InlineData("Canon EOS Kiss X4", "EOS 600D", "SensorSibling")]
     [InlineData("Canon EOS 800D", "EOS 200D", "SensorSibling")]
+    [InlineData("Canon EOS REBEL T7i", "EOS 200D", "SensorSibling")]
+    [InlineData("Canon EOS Kiss X9i", "EOS 200D", "SensorSibling")]
     [InlineData("Canon EOS 77D", "EOS 200D", "SensorSibling")]
+    [InlineData("Canon EOS 9000D", "EOS 200D", "SensorSibling")]
     [InlineData("Canon PowerShot G12", "PowerShot S90", "SensorSibling")]
     public void Resolve_NamedModel_UsesTheTableEntryOrItsSibling(string exifModel, string tableModel, string expectedName)
     {

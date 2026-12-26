@@ -45,6 +45,10 @@
 
 - **A subsampled YCbCr TIFF without the `YCbCrSubsampling` entry loads with the right pixels.** TIFF 6.0 gives the entry the default 2, 2, but the decoder read such a file as not subsampled. Files without the entry whose data is not subsampled still load. The decoder recognizes them by the number of bytes in the first strips, after decompression. If those strips are damaged so much that their size does not show the layout, the decoder uses 2, 2 ([#510](https://github.com/PinataLabs/ImagePastel/issues/510)).
 
+- **Raw development rejects white balance and exposure gains that overflow (internal).** White balance multipliers whose ratio is not a finite number gave wrong pixels without an exception. They now throw `InvalidImageContentException` if they come from the file, and `ArgumentException` if they come from the options. An exposure that makes a gain overflow also throws `ArgumentException` ([#433](https://github.com/PinataLabs/ImagePastel/issues/433)).
+
+- **Three Japanese names of Canon cameras get the right color matrix (internal).** `EOS Kiss X4`, `EOS Kiss X9i` and `EOS 9000D` now use the matrix of the same camera under its other names, not the Canon average ([#437](https://github.com/PinataLabs/ImagePastel/issues/437)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features

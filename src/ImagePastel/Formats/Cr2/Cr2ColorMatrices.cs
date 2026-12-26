@@ -31,15 +31,19 @@ internal static class Cr2ColorMatrices
         ("EOS Kiss X9", "EOS 200D"),
     };
 
-    // A model that shares its sensor with one in the table, each with the page that says so.
+    // A model that shares its sensor with one in the table, each with the page that says so. A regional name of such
+    // a model has the page that says it is the same camera.
     private static readonly (string Model, string Sibling, string Source)[] Siblings =
     {
         ("EOS 5DS R", "EOS 5DS", "Adorama, \"Canon 5Ds vs 5DsR\": \"The Canon 5DS and 5DS-R offer the same 50.6 Megapixel full-frame sensor\". https://www.adorama.com/alc/canon-5ds-vs-5dsr-canon-cancels-low-pass-filter-effect-with-second-low-pass-filter"),
         ("EOS 550D", "EOS 600D", "DxOMark, \"Canon EOS 600D in depth review\": \"The EOS 600D uses the same 18-megapixel sensor already seen in the EOS 550D.\" https://www.dxomark.com/canon-eos-600d-in-depth-review/"),
-        ("EOS REBEL T2i", "EOS 600D", "The EOS 550D under its North American name."),
+        ("EOS REBEL T2i", "EOS 600D", "Canon Camera Museum, \"EOS Rebel T2i\": one camera, sold as EOS Kiss X4 in Japan, EOS Rebel T2i in the Americas and EOS 550D in Europe, Asia and Oceania. https://global.canon/en/c-museum/product/dslr804.html"),
+        ("EOS Kiss X4", "EOS 600D", "Canon Camera Museum, \"EOS Rebel T2i\": one camera, sold as EOS Kiss X4 in Japan, EOS Rebel T2i in the Americas and EOS 550D in Europe, Asia and Oceania. https://global.canon/en/c-museum/product/dslr804.html"),
         ("EOS 800D", "EOS 200D", "TechRadar, \"Canon EOS Rebel SL2 / EOS 200D review\": the sensor is \"the same sensor we've seen recently in both the EOS Rebel T7i / EOS 800D and EOS 77D\". https://www.techradar.com/reviews/canon-eos-rebel-sl2-eos-200d-review"),
-        ("EOS REBEL T7i", "EOS 200D", "The EOS 800D under its North American name."),
+        ("EOS REBEL T7i", "EOS 200D", "Canon Camera Museum, \"EOS Rebel T7i\": one camera, sold as EOS Kiss X9i in Japan, EOS Rebel T7i in the Americas and EOS 800D in Europe, Asia and Oceania. https://global.canon/en/c-museum/product/dslr853.html"),
+        ("EOS Kiss X9i", "EOS 200D", "Canon Camera Museum, \"EOS Rebel T7i\": one camera, sold as EOS Kiss X9i in Japan, EOS Rebel T7i in the Americas and EOS 800D in Europe, Asia and Oceania. https://global.canon/en/c-museum/product/dslr853.html"),
         ("EOS 77D", "EOS 200D", "TechRadar, as for the EOS 800D, and DPReview, \"Canon EOS 77D Review\": the 24MP sensor is also in the Rebel T7i. https://www.dpreview.com/reviews/canon-eos-77d-review"),
+        ("EOS 9000D", "EOS 200D", "Canon Camera Museum, \"EOS 77D\": one camera, sold as EOS 9000D in Japan, EOS 77D elsewhere. https://global.canon/en/c-museum/product/dslr852.html"),
         ("PowerShot G11", "PowerShot S90", "Cameralabs, \"Canon PowerShot S90\": the S90 \"employs the same CCD sensor as the G11\". https://www.cameralabs.com/Canon_PowerShot_S90/3"),
         ("PowerShot G12", "PowerShot S90", "DPReview, \"Canon Powershot G12 Quick Review\": \"the G12 shares the same 10MP sensor as the G11\", and the G11 shares the S90's sensor, see above. https://www.dpreview.com/reviews/canong12/2"),
     };
