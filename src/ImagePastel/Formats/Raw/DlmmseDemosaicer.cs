@@ -300,8 +300,9 @@ internal sealed class DlmmseDemosaicer : IRawDemosaicer
                 signal /= (2 * L) + 1;
                 noise /= (2 * L) + 1;
 
-                // Equation 2-12, and the variance of its error from equation 3-11. Without noise or without
-                // signal the estimate is the local mean.
+                // Equation 2-12, and the variance of its error from equation 3-11. The authors' copy of the paper prints
+                // 3-11 without the square on the signal variance in the numerator, which is a misprint: the error of 2-12
+                // is signal - signal^2 / (signal + noise). Without noise or without signal the estimate is the local mean.
                 float total = signal + noise;
                 float gain = total > 0 ? signal / total : 0;
                 this.estimates[i] = mean + (gain * (this.differences[i] - mean));
