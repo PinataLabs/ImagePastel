@@ -9,6 +9,10 @@
 
 ## Unreleased
 
+### 🐛 Bug Fixes
+
+- **Each page of a TIFF is saved with its own settings.** The encoder took the bit depth, colour type, compression and predictor from the first page and used them for all pages, so colour pages after a grey, fax or palette page lost their colours without an exception. A setting that `TiffEncoder` does not set now comes from the metadata of each page. A page without TIFF metadata, such as one added with `Frames.AddFrame`, is saved in the colour type of the image's pixel format with the compression and predictor of the first page, or without compression if the first page uses a fax compression ([#512](https://github.com/PinataLabs/ImagePastel/issues/512)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
