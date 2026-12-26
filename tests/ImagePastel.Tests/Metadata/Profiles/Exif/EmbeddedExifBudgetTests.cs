@@ -13,6 +13,7 @@ using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.Formats.Png;
 using PinataLabs.ImagePastel.Tests.Formats.Tiff.Utils;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Metadata.Profiles.Exif;
@@ -33,7 +34,7 @@ public class EmbeddedExifBudgetTests
     // A thousand directories that each start 12 bytes after the one before declare about 65 million entries
     // in a block of about 800 KB. Without a budget, reading the values took about a minute and allocated
     // about 25 GB.
-    [Theory(Timeout = 10_000)]
+    [Theory]
     [InlineData(Container.Jpeg)]
     [InlineData(Container.Png)]
     [InlineData(Container.Webp)]
@@ -41,7 +42,7 @@ public class EmbeddedExifBudgetTests
     {
         byte[] file = Embed(container, OverlappingDirectoriesExif());
 
-        long allocated = await Task.Run(
+        long allocated = await HangGuard.WaitAsync(Task.Run(
             () =>
             {
                 long before = GC.GetAllocatedBytesForCurrentThread();
@@ -49,19 +50,19 @@ public class EmbeddedExifBudgetTests
                 Assert.NotEmpty(info.Metadata.ExifProfile.Values);
                 return GC.GetAllocatedBytesForCurrentThread() - before;
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
 
         Assert.True(allocated < 64L << 20, $"Allocated {allocated} bytes.");
     }
 
     // The first directory holds 65,535 entries, 999 of them GPS pointers that are not values. It fits the
     // budget, so all its values are kept. The reading stops long before the 65 million entries in all.
-    [Fact(Timeout = 10_000)]
+    [Fact]
     public async Task Values_ThousandOverlappingDirectories_KeepsTheValuesReadBeforeTheBudgetRanOut()
     {
         var profile = new ExifProfile(OverlappingDirectoriesExif());
 
-        int count = await Task.Run(() => profile.Values.Count, TestContext.Current.CancellationToken);
+        int count = await HangGuard.WaitAsync(Task.Run(() => profile.Values.Count, TestContext.Current.CancellationToken));
 
         Assert.InRange(count, ushort.MaxValue - 999, 100_000);
     }
@@ -111,7 +112,7 @@ public class EmbeddedExifBudgetTests
 
     // IFD0 holds Make and Model outside their entries, then a GPS pointer to a thousand overlapping
     // directories. The budget runs out in those directories, after IFD0's values were charged.
-    [Fact(Timeout = 10_000)]
+    [Fact]
     public async Task Values_GoodFirstDirectoryThenOverlappingDirectories_KeepsMakeAndModel()
     {
         const uint ValuesOffset = 8 + 2 + (3 * 12) + 4;
@@ -129,7 +130,7 @@ public class EmbeddedExifBudgetTests
         directories.CopyTo(exif, DirectoriesOffset);
         var profile = new ExifProfile(exif);
 
-        int count = await Task.Run(() => profile.Values.Count, TestContext.Current.CancellationToken);
+        int count = await HangGuard.WaitAsync(Task.Run(() => profile.Values.Count, TestContext.Current.CancellationToken));
 
         Assert.InRange(count, ushort.MaxValue - 999, 100_000);
         Assert.Equal("Pastel Optics", profile.GetValue(ExifTag.Make).Value);

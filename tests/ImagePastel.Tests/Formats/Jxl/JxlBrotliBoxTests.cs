@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jxl;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Tests.Compression.Brotli;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Jxl;
@@ -130,7 +131,7 @@ public class JxlBrotliBoxTests
     // Each brob box was decompressed, though only the last of each kind is kept: a 12 KB file of a hundred
     // boxes of the cap decompressed 6.4 GB in 12 s (#455). The boxes of a file share a budget of two boxes;
     // the box that passes it and the boxes after it are dropped.
-    [Theory(Timeout = 30_000)]
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Read_HundredBoxesOfTheCap_DecompressesTwo(bool managed)
@@ -140,14 +141,14 @@ public class JxlBrotliBoxTests
         byte[] box = Brob("Exif", BrotliTestStreams.Compress(exif, quality: 1, window: 22));
         byte[] file = WithBoxes(Enumerable.Repeat(box, 100).ToArray());
 
-        (JxlContainerContents contents, long allocated) = await Task.Run(
+        (JxlContainerContents contents, long allocated) = await HangGuard.WaitAsync(Task.Run(
             () =>
             {
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 JxlContainerContents read = Read(file, managed);
                 return (read, GC.GetAllocatedBytesForCurrentThread() - before);
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
 
         Assert.Equal(BoxCap - 4, contents.Exif.Length);
         Assert.True(allocated < 256L << 20, $"Allocated {allocated} bytes");

@@ -26,22 +26,22 @@ public partial class UniformUnmanagedMemoryPoolTests
         [Fact]
         public void TrimPeriodElapsed_TrimsHalfOfUnusedArrays()
         {
-            RemoteExecutorRunner.Invoke(RunTest).Dispose();
+            // The child waits up to three minutes for the trims.
+            RemoteExecutorRunner.Invoke(RunTest, new RemoteInvokeOptions { TimeOut = 300_000 }).Dispose();
             static void RunTest()
             {
-                var trimSettings = new UniformUnmanagedMemoryPool.TrimSettings { TrimPeriodMilliseconds = 5_000 };
-                var pool = new UniformUnmanagedMemoryPool(128, 256, trimSettings);
+                var pool = new UniformUnmanagedMemoryPool(128, 256, TimedTrimSettings(5_000));
 
                 UnmanagedMemoryHandle[] a = pool.Rent(64);
                 UnmanagedMemoryHandle[] b = pool.Rent(64);
                 pool.Return(a);
                 Assert.Equal(128, UnmanagedMemoryHandle.TotalOutstandingHandles);
-                Thread.Sleep(15_000);
 
                 // We expect at least 2 Trim actions, first trim 32, then 16 arrays.
                 // 128 - 32 - 16 = 80
+                bool trimmedTwice = SpinWait.SpinUntil(() => UnmanagedMemoryHandle.TotalOutstandingHandles <= 80, TimeSpan.FromMinutes(3));
                 Assert.True(
-                    UnmanagedMemoryHandle.TotalOutstandingHandles <= 80,
+                    trimmedTwice,
                     $"UnmanagedMemoryHandle.TotalOutstandingHandles={UnmanagedMemoryHandle.TotalOutstandingHandles} > 80");
                 pool.Return(b);
             }

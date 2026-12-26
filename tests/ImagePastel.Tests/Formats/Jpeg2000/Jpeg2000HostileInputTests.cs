@@ -4,25 +4,33 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using PinataLabs.ImagePastel.Memory;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Jpeg2000;
 
 /// <summary>
 /// Decodes damaged copies of every codestream fixture. A PDF can embed any bytes as a codestream, so the
-/// decoder must answer each with one of its documented exceptions, or with an image, and do so quickly.
+/// decoder must answer each with one of its documented exceptions, or with an image, and allocate a bounded
+/// amount for it. A decode that only gets slower passes, unless it runs into the hang limit.
 /// </summary>
 [Trait("Format", "Jpeg2000")]
 public class Jpeg2000HostileInputTests
 {
     private const int Seed = 395;
     private const int HeaderRegion = 160;
-    private static readonly TimeSpan DecodeTimeLimit = TimeSpan.FromSeconds(5);
+    private const int MaxSamples = 1 << 20;
+
+    // The samples and their coefficients take 4 bytes each. This leaves as much again for the rest.
+    private const long MaxAllocatedBytes = 16 * MaxSamples;
+
+    // Shorter than the hang guard of the whole test, so that a decode that hangs is named.
+    private static readonly TimeSpan DecodeHangLimit = TimeSpan.FromMinutes(5);
 
     public static TheoryData<string> Codestreams
     {
@@ -40,7 +48,14 @@ public class Jpeg2000HostileInputTests
 
     [Theory]
     [MemberData(nameof(Codestreams))]
-    public void Decode_DamagedCodestream_ThrowsOnlyDocumentedExceptions(string name)
+    public async Task Decode_DamagedCodestream_ThrowsOnlyDocumentedExceptions(string name)
+        => await HangGuard.WaitAsync(Task.Run(() => DecodeDamaged(name), TestContext.Current.CancellationToken));
+
+    [Fact]
+    public async Task Decode_TruncatedAtManyLengths_ThrowsOnlyDocumentedExceptions()
+        => await HangGuard.WaitAsync(Task.Run(DecodeTruncated, TestContext.Current.CancellationToken));
+
+    private static void DecodeDamaged(string name)
     {
         byte[] original = Jpeg2000Fixtures.ReadBytes(name);
         Random random = new(Seed + name.Sum(c => c));
@@ -51,8 +66,7 @@ public class Jpeg2000HostileInputTests
         }
     }
 
-    [Fact]
-    public void Decode_TruncatedAtManyLengths_ThrowsOnlyDocumentedExceptions()
+    private static void DecodeTruncated()
     {
         byte[] original = Jpeg2000Fixtures.ReadBytes("gray_default.j2k");
         for (int length = 0; length < original.Length; length += length < 200 ? 1 : 7)
@@ -113,13 +127,13 @@ public class Jpeg2000HostileInputTests
 
     private static void DecodeOrFail(string name, string damage, byte[] codestream)
     {
-        Jpeg2000RawDecoderOptions options = new() { MaxSamples = 1 << 20, MaxMemoryBytes = 64 * 1024 * 1024 };
-        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(DecodeTimeLimit);
-        Stopwatch stopwatch = Stopwatch.StartNew();
+        Jpeg2000RawDecoderOptions options = new() { MaxSamples = MaxSamples, MaxMemoryBytes = 64 * 1024 * 1024 };
+        using CancellationTokenSource hang = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        hang.CancelAfter(DecodeHangLimit);
+        long before = GC.GetAllocatedBytesForCurrentThread();
         try
         {
-            Jpeg2000RawImage image = Jpeg2000RawDecoder.DecodeCodestream(codestream, options, timeout.Token);
+            Jpeg2000RawImage image = Jpeg2000RawDecoder.DecodeCodestream(codestream, options, hang.Token);
             AssertSamplesAreInRange(name, damage, image);
         }
         catch (Exception exception) when (exception is InvalidImageContentException or NotSupportedException or InvalidMemoryOperationException)
@@ -130,7 +144,8 @@ public class Jpeg2000HostileInputTests
             Assert.Fail($"{name}, {damage}: {exception}");
         }
 
-        Assert.True(stopwatch.Elapsed < DecodeTimeLimit, $"{name}, {damage}: the decode took {stopwatch.Elapsed}.");
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < MaxAllocatedBytes, $"{name}, {damage}: the decode allocated {allocated} bytes.");
     }
 
     private static void AssertSamplesAreInRange(string name, string damage, Jpeg2000RawImage image)

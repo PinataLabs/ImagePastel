@@ -14,6 +14,7 @@ using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.Formats.Tiff.Utils;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
@@ -376,7 +377,9 @@ public partial class TiffDecoderMalformedInputTests
         Assert.Contains("circular", ex.Message, StringComparison.Ordinal);
     }
 
-    [Theory(Timeout = 10_000)]
+    // The reader checks the length of the data for each entry it tries to read, so the stream counts those
+    // checks and stops a reader that tries every entry the count declares.
+    [Theory]
     [InlineData(1UL)]
     [InlineData(5_000_000_000UL)]
     public async Task Decode_BigTiffEntryCountBeyondEndOfFile_ThrowsPromptly(ulong entryCount)
@@ -391,7 +394,11 @@ public partial class TiffDecoderMalformedInputTests
         BinaryPrimitives.WriteUInt64LittleEndian(tiff.AsSpan(8), 16);
         BinaryPrimitives.WriteUInt64LittleEndian(tiff.AsSpan(16), entryCount);
 
-        await Task.Run(() => Assert.Throws<InvalidImageContentException>(() => Decode<L8>(tiff).Dispose()), TestContext.Current.CancellationToken);
+        var reader = new EntryReader(new LengthCheckLimitStream(tiff, 100), ByteOrder.LittleEndian, Configuration.Default.MemoryAllocator);
+        reader.ReadTags(isBigTiff: true, ifdOffset: 16);
+        Assert.Empty(reader.Values);
+
+        await HangGuard.WaitAsync(Task.Run(() => Assert.Throws<InvalidImageContentException>(() => Decode<L8>(tiff).Dispose()), TestContext.Current.CancellationToken));
     }
 
     // Four GPS directories that each start 12 bytes after the one before hold about 262,000 entries in
@@ -1041,6 +1048,23 @@ public partial class TiffDecoderMalformedInputTests
 
             entries.Sort((a, b) => a.Tag.CompareTo(b.Tag));
             return entries;
+        }
+    }
+
+    /// <summary>
+    /// Fails the test once its length has been read more than <paramref name="maxChecks"/> times.
+    /// </summary>
+    private sealed class LengthCheckLimitStream(byte[] buffer, int maxChecks) : MemoryStream(buffer, false)
+    {
+        private int checks;
+
+        public override long Length
+        {
+            get
+            {
+                Assert.True(++this.checks <= maxChecks, $"The reader checked the length of the data over {maxChecks} times.");
+                return base.Length;
+            }
         }
     }
 }

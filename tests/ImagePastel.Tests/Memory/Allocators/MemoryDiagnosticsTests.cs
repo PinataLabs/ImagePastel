@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using Microsoft.DotNet.RemoteExecutor;
 using PinataLabs.ImagePastel.Diagnostics;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
@@ -65,7 +66,8 @@ public class MemoryDiagnosticsTests
     [InlineData(true, true)]
     public void MissingCleanup_LeaksAreReported(bool isGroupOuter, bool subscribeLeakHandleOuter)
     {
-        RemoteExecutorRunner.Invoke(RunTest, isGroupOuter.ToString(), subscribeLeakHandleOuter.ToString()).Dispose();
+        // The child waits up to three minutes for the callbacks.
+        RemoteExecutorRunner.Invoke(RunTest, isGroupOuter.ToString(), subscribeLeakHandleOuter.ToString(), new RemoteInvokeOptions { TimeOut = 300_000 }).Dispose();
 
         static void RunTest(string isGroupInner, string subscribeLeakHandleInner)
         {
@@ -77,9 +79,9 @@ public class MemoryDiagnosticsTests
             {
                 MemoryDiagnostics.UndisposedAllocation += stackTrace =>
                 {
-                    Interlocked.Increment(ref leakCounter);
                     stackTraceOk &= stackTrace.Contains(nameof(RunTest)) && stackTrace.Contains(nameof(AllocateAndForget));
                     Assert.Contains(nameof(AllocateAndForget), stackTrace);
+                    Interlocked.Increment(ref leakCounter);
                 };
             }
 
@@ -97,9 +99,9 @@ public class MemoryDiagnosticsTests
 
             if (subscribeLeakHandle)
             {
-                // Make sure at least some of the leak callbacks have time to complete on the ThreadPool
-                Thread.Sleep(200);
-                Assert.True(leakCounter > 3, $"leakCounter did not count enough leaks ({leakCounter} only)");
+                // The callbacks run on the ThreadPool. The limit is a hang guard only.
+                bool enoughLeaks = SpinWait.SpinUntil(() => Volatile.Read(ref leakCounter) > 3, TimeSpan.FromMinutes(3));
+                Assert.True(enoughLeaks, $"leakCounter did not count enough leaks ({leakCounter} only)");
             }
 
             Assert.True(stackTraceOk);

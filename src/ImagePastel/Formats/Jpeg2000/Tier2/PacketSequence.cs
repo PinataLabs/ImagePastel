@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
 
 namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Tier2;
@@ -34,7 +35,7 @@ internal sealed class PacketSequence
         }
     }
 
-    public IEnumerable<PacketAddress> Packets()
+    public IEnumerable<PacketAddress> Packets(CancellationToken cancellationToken)
     {
         foreach (ProgressionVolume volume in this.tile.Volumes)
         {
@@ -52,6 +53,7 @@ internal sealed class PacketSequence
 
             foreach (PacketAddress packet in packets)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 yield return packet;
             }
 
