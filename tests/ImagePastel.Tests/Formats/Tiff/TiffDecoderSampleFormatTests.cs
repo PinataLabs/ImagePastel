@@ -151,6 +151,18 @@ public class TiffDecoderSampleFormatTests
         }
     }
 
+    // The entry has a value for each sample. Others have no sample to apply to.
+    [Fact]
+    public void Decode_UnsignedIntegerWithMoreSampleFormatsThanSamples_IgnoresTheOthers()
+    {
+        foreach (int bits in new[] { 16, 24 })
+        {
+            using Image<Rgba32> image = Image.Load<Rgba32>(CreateTiff(Rgb, bits, new[] { Unsigned, Unsigned, Unsigned, Float }, false, samples: 3));
+
+            VerifyPixels(image, 3);
+        }
+    }
+
     [Theory]
     [InlineData(TiffCompression.None)]
     [InlineData(TiffCompression.PackBits)]
