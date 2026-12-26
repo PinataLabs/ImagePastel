@@ -11,7 +11,7 @@ using Xunit;
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
 
 /// <content>
-/// Group 3 strips with fill bits, and strips without EOLs. The images are 16 pixels wide. In the expected rows 0 is white
+/// Group 3 strips with fill bits, without EOLs, and with rows that are too long. The images are 16 pixels wide. In the expected rows 0 is white
 /// and 1 is black.
 /// </content>
 public partial class TiffDecoderMalformedInputTests
@@ -93,6 +93,45 @@ public partial class TiffDecoderMalformedInputTests
             }
         }
     }
+
+    // The row that is too long is the first, the second or the last one.
+    [Theory]
+    [InlineData(HalfBlackCodes + White8)]
+    [InlineData(HalfBlackCodes + White8 + Black8 + White8)]
+    [InlineData(White8 + "000100")] // Black 9, so 1 pixel too long.
+    [InlineData(White8 + "0000001111" + Black8)] // Black 72.
+    [InlineData(HalfBlackCodes + "0000001" + "000000001" + "11111111")] // The bits after the row hold no codes.
+    public void Decode_Group3RowTooLong_CutsTheRowAndKeepsTheOthers(string codes)
+    {
+        const string otherRow = Eol + White0 + Black16;
+
+        AssertGroup3Rows(Eol + codes + White8 + otherRow + otherRow, HalfBlackRow, BlackRow, BlackRow);
+        AssertGroup3Rows(otherRow + Eol + codes + White8 + Zeros20 + otherRow, BlackRow, HalfBlackRow, BlackRow);
+        AssertGroup3Rows(otherRow + otherRow + Eol + codes, BlackRow, BlackRow, HalfBlackRow);
+        AssertGroup3Rows(otherRow + otherRow + Eol + codes + SixEols, BlackRow, BlackRow, HalfBlackRow);
+    }
+
+    // The last code of a damaged row can take 0 bits of the EOL. Pillow gives these rows too.
+    [Fact]
+    public void Decode_Group3RowTooLongEndsInTheEol_StartsTheNextRowInItsPlace()
+        => AssertGroup3Rows(EolRow + EolRow + "1000" + "000000001" + White0 + Black16 + EolRow, HalfBlackRow, HalfBlackRow, BlackRow, HalfBlackRow);
+
+    [Theory]
+    [InlineData(EolRow + EolRow + White8)]
+    [InlineData(EolRow + EolRow + White8 + White8 + White8 + White8)]
+    [InlineData(EolRow + EolRow + White8 + Zeros60)]
+    [InlineData(EolRow + Eol + White8 + "00000000" + "11111111" + EolRow + EolRow)] // A code that does not exist.
+    public void Decode_Group3DamagedRowWithoutAnEnd_ThrowsInvalidImageContentException(string bits)
+    {
+        foreach (uint fillOrder in new uint[] { 1, 2 })
+        {
+            Assert.Throws<InvalidImageContentException>(() => DecodeGroup3(bits, 16, 4, fillOrder, 0));
+        }
+    }
+
+    [Fact]
+    public void Decode_Group3StripsShareALongDamagedRow_ThrowsInvalidImageContentException()
+        => AssertGroup3StripsReachTheReadLimit(EolRow64 + White8, "10", EolRow64);
 
     // The fill bits come before the first row, between the rows, after a makeup code, and after the last row.
     [Theory]

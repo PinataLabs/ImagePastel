@@ -438,6 +438,40 @@ internal class T4BitReader : IDisposable
     }
 
     /// <summary>
+    /// Skips the rest of a damaged row, up to and including the next EOL, and counts it in <see cref="EmptyBits"/>.
+    /// </summary>
+    /// <returns>False, if the strip has no EOL left.</returns>
+    public bool TrySkipToEndOfLine()
+    {
+        // The last code of the damaged row can hold the first 0 bits of the EOL.
+        int zeroBits = 0;
+        while (zeroBits < this.CurValueBitsRead && ((this.Value >> zeroBits) & 1) == 0)
+        {
+            zeroBits++;
+        }
+
+        long start = this.BitPosition;
+        bool isEndOfLine = false;
+        while (!isEndOfLine && this.HasMoreBits)
+        {
+            if (this.GetBit() == 0)
+            {
+                // More 0 bits make no difference, and the count must not overflow.
+                zeroBits = Math.Min(zeroBits + 1, EndOfLineLength - 1);
+            }
+            else
+            {
+                isEndOfLine = zeroBits >= EndOfLineLength - 1;
+                zeroBits = 0;
+            }
+        }
+
+        this.EmptyBits += this.BitPosition - start;
+        this.StartNewRow();
+        return isEndOfLine;
+    }
+
+    /// <summary>
     /// Initialization for a new row.
     /// </summary>
     public virtual void StartNewRow()

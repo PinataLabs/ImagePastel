@@ -89,8 +89,17 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
                 return;
             }
 
+            // A row that is too long is cut at the width, and the next one starts after the next EOL.
+            uint runLength = bitReader.RunLength;
+            uint pixelsLeft = (uint)this.width - pixelWritten;
+            bool isRowTooLong = rowsEndAtEol && runLength > pixelsLeft;
+            if (isRowTooLong)
+            {
+                runLength = pixelsLeft;
+            }
+
             // Fill bits can also follow a makeup code, so these runs can have pixels.
-            if (bitReader.RunLength == 0 || bitReader.IsEndOfScanLine || bitReader.IsEndOfData)
+            if (bitReader.RunLength == 0 || isRowTooLong || bitReader.IsEndOfScanLine || bitReader.IsEndOfData)
             {
                 bitReader.EmptyBits += bitReader.BitPosition - start;
             }
@@ -116,11 +125,11 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
 
             if (bitReader.RunLength > 0)
             {
-                ModifiedHuffmanTiffCompression.CheckRun(buffer, bitsWritten, pixelWritten, bitReader.RunLength, this.width);
-                ModifiedHuffmanTiffCompression.WriteRun(buffer, bitsWritten, bitReader);
+                ModifiedHuffmanTiffCompression.CheckRun(buffer, bitsWritten, pixelWritten, runLength, this.width);
+                ModifiedHuffmanTiffCompression.WriteRun(buffer, bitsWritten, runLength, bitReader.IsWhiteRun);
 
-                bitsWritten += bitReader.RunLength;
-                pixelWritten += bitReader.RunLength;
+                bitsWritten += runLength;
+                pixelWritten += runLength;
 
                 // The byte count of a strip can be larger than its data.
                 if (pixelWritten == this.width && bitsWritten > (buffer.Length - 1) * 8L)
@@ -132,7 +141,16 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
             // The row can have too few pixels, or none. The six EOLs at the end of a page count as rows, but like the rows
             // that are missing there they stay white.
             bool isEndOfRow = bitReader.IsEndOfScanLine;
-            if (!isEndOfRow && !rowsEndAtEol && pixelWritten == this.width)
+            if (!isEndOfRow && isRowTooLong)
+            {
+                if (!bitReader.TrySkipToEndOfLine())
+                {
+                    TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, no EOL after a row with more pixels than the image width");
+                }
+
+                isEndOfRow = true;
+            }
+            else if (!isEndOfRow && !rowsEndAtEol && pixelWritten == this.width)
             {
                 bitReader.StartNewRow();
                 isAfterFullRow = true;

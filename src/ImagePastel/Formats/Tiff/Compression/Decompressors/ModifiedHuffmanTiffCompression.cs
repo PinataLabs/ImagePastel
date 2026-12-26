@@ -58,7 +58,7 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
             if (bitReader.RunLength > 0)
             {
                 CheckRun(buffer, bitsWritten, pixelsWritten, bitReader.RunLength, this.Width);
-                WriteRun(buffer, bitsWritten, bitReader);
+                WriteRun(buffer, bitsWritten, bitReader.RunLength, bitReader.IsWhiteRun);
 
                 bitsWritten += bitReader.RunLength;
                 pixelsWritten += bitReader.RunLength;
@@ -88,17 +88,18 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
     }
 
     /// <summary>
-    /// Writes the current run to the strip buffer: 0 bits for white and 1 bits for black, whatever the
+    /// Writes a run to the strip buffer: 0 bits for white and 1 bits for black, whatever the
     /// PhotometricInterpretation is. The color decoder applies the interpretation.
     /// </summary>
     /// <param name="buffer">The strip buffer, which must be 0 before the first run.</param>
     /// <param name="bitsWritten">The bits written to the strip buffer so far.</param>
-    /// <param name="bitReader">The bit reader.</param>
-    internal static void WriteRun(Span<byte> buffer, uint bitsWritten, T4BitReader bitReader)
+    /// <param name="runLength">The length of the run.</param>
+    /// <param name="isWhiteRun">True, if the pixels of the run are white.</param>
+    internal static void WriteRun(Span<byte> buffer, uint bitsWritten, uint runLength, bool isWhiteRun)
     {
-        if (!bitReader.IsWhiteRun)
+        if (!isWhiteRun)
         {
-            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, bitReader.RunLength, 1);
+            BitWriterUtils.WriteBits(buffer, (int)bitsWritten, runLength, 1);
         }
     }
 
@@ -117,7 +118,7 @@ internal sealed class ModifiedHuffmanTiffCompression : TiffBaseDecompressor
             && bitReader.TryReadNextRunInLastByte()
             && bitReader.RunLength <= Math.Min((uint)width - pixelsWritten, ((ulong)buffer.Length * 8) - bitsWritten))
         {
-            WriteRun(buffer, bitsWritten, bitReader);
+            WriteRun(buffer, bitsWritten, bitReader.RunLength, bitReader.IsWhiteRun);
             bitsWritten += bitReader.RunLength;
             pixelsWritten += bitReader.RunLength;
         }
