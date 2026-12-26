@@ -28,8 +28,8 @@ internal readonly struct TgaFileHeader
         byte cMapDepth,
         short xOffset,
         short yOffset,
-        short width,
-        short height,
+        ushort width,
+        ushort height,
         byte pixelDepth,
         byte imageDescriptor)
     {
@@ -106,12 +106,12 @@ internal readonly struct TgaFileHeader
     /// <summary>
     /// Gets the width of the image in pixels.
     /// </summary>
-    public short Width { get; }
+    public ushort Width { get; }
 
     /// <summary>
     /// Gets the height of the image in pixels.
     /// </summary>
-    public short Height { get; }
+    public ushort Height { get; }
 
     /// <summary>
     /// Gets the number of bits per pixel. This number includes

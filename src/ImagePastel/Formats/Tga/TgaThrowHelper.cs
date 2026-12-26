@@ -33,4 +33,8 @@ internal static class TgaThrowHelper
     [MethodImpl(InliningOptions.ColdPath)]
     public static void ThrowNotSupportedException(string errorMessage)
         => throw new NotSupportedException(errorMessage);
+
+    [MethodImpl(InliningOptions.ColdPath)]
+    public static void ThrowDimensionsTooLarge(int width, int height)
+        => throw new ImageFormatException($"Image is too large to encode at {width}x{height} for TGA format.");
 }

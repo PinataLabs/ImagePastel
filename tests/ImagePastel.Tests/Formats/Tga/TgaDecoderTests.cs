@@ -868,7 +868,7 @@ public class TgaDecoderTests
         Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(tooLong, TgaDecoder));
     }
 
-    private static byte[] CreateTga(short width, short height, TgaImageType imageType, byte pixelDepth, byte imageDescriptor, byte[] pixelData)
+    private static byte[] CreateTga(ushort width, ushort height, TgaImageType imageType, byte pixelDepth, byte imageDescriptor, byte[] pixelData)
     {
         bool hasPalette = imageType is TgaImageType.ColorMapped or TgaImageType.RleColorMapped;
         byte[] header = new byte[TgaFileHeader.Size];

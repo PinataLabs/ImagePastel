@@ -121,8 +121,9 @@ internal sealed class BmpEncoderCore : IImageEncoderInternals
         this.bitsPerPixel ??= bmpMetadata.BitsPerPixel;
 
         short bpp = (short)this.bitsPerPixel;
-        int bytesPerLine = 4 * (((image.Width * bpp) + 31) / 32);
-        this.padding = bytesPerLine - (int)(image.Width * (bpp / 8F));
+        long bitsPerLine = (long)image.Width * bpp;
+        int bytesPerLine = (int)(4 * ((bitsPerLine + 31) / 32));
+        this.padding = (int)(bytesPerLine - (bitsPerLine / 8));
 
         // Set Resolution.
         int hResolution = 0;

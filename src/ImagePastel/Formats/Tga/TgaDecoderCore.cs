@@ -322,7 +322,7 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         int bytesPerPixel = 1;
-        using (IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>(width * height * bytesPerPixel, AllocationOptions.Clean))
+        using (IMemoryOwner<byte> buffer = this.memoryAllocator.AllocateLong<byte>((long)width * height * bytesPerPixel, AllocationOptions.Clean))
         {
             TPixel color = default;
             Span<byte> bufferSpan = buffer.GetSpan();
@@ -555,7 +555,7 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
     {
         TPixel color = default;
         var alphaBits = this.tgaMetadata.AlphaChannelBits;
-        using (IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>(width * height * bytesPerPixel, AllocationOptions.Clean))
+        using (IMemoryOwner<byte> buffer = this.memoryAllocator.AllocateLong<byte>((long)width * height * bytesPerPixel, AllocationOptions.Clean))
         {
             Span<byte> bufferSpan = buffer.GetSpan();
             int rowCount = this.UncompressRle(width, height, bufferSpan, bytesPerPixel);

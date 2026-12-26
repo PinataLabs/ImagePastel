@@ -84,6 +84,11 @@ internal sealed class GifEncoderCore : IImageEncoderInternals
         Guard.NotNull(image, nameof(image));
         Guard.NotNull(stream, nameof(stream));
 
+        if (image.Width > ushort.MaxValue || image.Height > ushort.MaxValue)
+        {
+            GifThrowHelper.ThrowDimensionsTooLarge(image.Width, image.Height);
+        }
+
         ImageMetadata metadata = image.Metadata;
         GifMetadata gifMetadata = metadata.GetGifMetadata();
         this.colorTableMode ??= gifMetadata.ColorTableMode;

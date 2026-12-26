@@ -742,6 +742,7 @@ public class BmpDecoderTests
     [InlineData(1, -65536)]
     [InlineData(100000, 2)]
     [InlineData(int.MaxValue, 2)]
+    [InlineData(int.MaxValue, int.MaxValue)]
     public void BmpDecoder_ThrowsInvalidImageContentException_OnInvalidDimensions(int width, int height)
     {
         byte[] data = CreateBmp(width, height, bitsPerPixel: 24, pixelDataLength: 72);
