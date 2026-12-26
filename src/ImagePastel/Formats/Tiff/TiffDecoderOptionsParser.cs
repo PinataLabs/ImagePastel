@@ -96,6 +96,20 @@ internal static class TiffDecoderOptionsParser
     }
 
     /// <summary>
+    /// Checks that no sample has more bits than the decoder handles. Run before
+    /// <see cref="TiffFrameMetadata.Parse(TiffFrameMetadata, ExifProfile)"/>, because <see cref="TiffBitsPerSample"/>
+    /// limits a larger number to 32.
+    /// </summary>
+    /// <param name="exifProfile">The exif profile of the frame.</param>
+    public static void VerifySampleSize(ExifProfile exifProfile)
+    {
+        if (exifProfile.GetValue(ExifTag.BitsPerSample)?.Value.Any(bits => bits > 32) == true)
+        {
+            TiffThrowHelper.ThrowNotSupported("Bits per sample is not supported.");
+        }
+    }
+
+    /// <summary>
     /// Gets a value indicating whether the directory has the entry, but its value could not be read.
     /// </summary>
     /// <remarks>
@@ -241,6 +255,7 @@ internal static class TiffDecoderOptionsParser
         options.FillOrder = fillOrder;
         options.JpegTables = exifProfile.GetValue(ExifTag.JPEGTables)?.Value;
 
+        VerifySampleFormat(sampleFormats, options.BitsPerSample);
         options.ParseColorType(exifProfile);
         options.ParseCompression(frameMetadata.Compression, exifProfile);
 
@@ -265,6 +280,29 @@ internal static class TiffDecoderOptionsParser
             }
 
             TiffThrowHelper.ThrowNotSupported("TIFF images with FloatingPoint horizontal predictor are not supported.");
+        }
+    }
+
+    /// <summary>
+    /// Checks that there is a color decoder for floating point samples. Those for integers would give wrong pixels.
+    /// </summary>
+    private static void VerifySampleFormat(TiffSampleFormat[] sampleFormats, TiffBitsPerSample bitsPerSample)
+    {
+        // Floating point samples have at least 16 bits. A file with fewer holds integers, whatever its SampleFormat is.
+        TiffSampleFormat[] formats = sampleFormats?.Take(bitsPerSample.Channels).ToArray();
+        if (bitsPerSample.Channel0 < 16 || formats?.Contains(TiffSampleFormat.Float) != true)
+        {
+            return;
+        }
+
+        if (bitsPerSample.Channel0 != 32)
+        {
+            TiffThrowHelper.ThrowNotSupported($"Floating point samples with {bitsPerSample.Channel0} bits are not supported.");
+        }
+
+        if (formats.Distinct().Count() > 1)
+        {
+            TiffThrowHelper.ThrowNotSupported("Integer and floating point samples in one image are not supported.");
         }
     }
 
@@ -516,6 +554,12 @@ internal static class TiffDecoderOptionsParser
                     switch (bitsPerChannel)
                     {
                         case 32:
+                            if (options.SampleFormat == TiffSampleFormat.Float)
+                            {
+                                options.ColorType = options.BitsPerSample.Channels is 3 ? TiffColorType.RgbFloat323232Planar : TiffColorType.RgbaFloat32323232Planar;
+                                return;
+                            }
+
                             options.ColorType = options.BitsPerSample.Channels is 3 ? TiffColorType.Rgb323232Planar : TiffColorType.Rgba32323232Planar;
                             break;
                         case 24:
