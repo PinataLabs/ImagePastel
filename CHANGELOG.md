@@ -11,6 +11,10 @@
 
 ### 🐛 Bug Fixes
 
+- **Each page of a TIFF is saved with its own settings.** The encoder took the bit depth, color type, compression and predictor from the first page and used them for all pages, so color pages after a gray, fax or palette page lost their colors without an exception. A setting that `TiffEncoder` does not set now comes from the metadata of each page. A page without TIFF metadata, such as one added with `Frames.AddFrame`, is saved as 8-bit gray or 24-bit RGB, whichever fits the pixel format of the image, with the compression and predictor of the first page. If the first page uses a fax compression, such a page is not compressed, so set `Compression` and `BitsPerPixel` on the encoder to save scanned documents as fax. Palette pages are quantized and JPEG pages are compressed again, as they are when they are saved alone ([#512](https://github.com/PinataLabs/ImagePastel/issues/512)).
+
+- **The alpha type of a TIFF page no longer applies to the pages after it.** A page with four samples and no `ExtraSamples` entry, after a page with alpha, was loaded with the alpha type of that page, so its pixels could be wrong ([#512](https://github.com/PinataLabs/ImagePastel/issues/512)).
+
 - **A bilevel TIFF with `FillOrder` 2 loads with every compression.** Only the CCITT compressions used the entry. An uncompressed file got wrong pixels without an exception, and PackBits, LZW and Deflate files got wrong pixels or threw `InvalidImageContentException` ([#503](https://github.com/PinataLabs/ImagePastel/issues/503)).
 
 - **32-bit float RGB in separate planes loads with the right pixels.** The decoder read the samples of such a TIFF as integers, for RGB and RGBA. Other samples that it took for 32-bit float or for integers now throw `NotSupportedException` instead of giving wrong pixels: 16-bit, 24-bit and 64-bit float, 64-bit integers, and float and integer samples in one image ([#509](https://github.com/PinataLabs/ImagePastel/issues/509)).
