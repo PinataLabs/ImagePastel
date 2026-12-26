@@ -12,7 +12,8 @@ using Xunit;
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
 
 /// <summary>
-/// Decodes hand-built Group 4 strips with fewer rows than the file declares. The images are 16 pixels wide. In the expected rows 0 is a pixel of a white run and 1 a pixel of a black run.
+/// Decodes hand-built Group 4 strips with fewer rows than the file declares, and Group 3 rows with too few or too many
+/// pixels. The images are 16 pixels wide. In the expected rows 0 is a pixel of a white run and 1 a pixel of a black run.
 /// </summary>
 [Trait("Format", "Tiff")]
 public class TiffDecoderFaxShortStripTests
@@ -27,10 +28,14 @@ public class TiffDecoderFaxShortStripTests
 
     // The codes of T.4 for the runs in these tests.
     private const string White0 = "00110101";
+    private const string White2 = "0111";
     private const string White4 = "1011";
     private const string White8 = "10011";
+    private const string Black2 = "11";
     private const string Black4 = "011";
+    private const string Black6 = "0010";
     private const string Black8 = "000101";
+    private const string Black12 = "0000111";
     private const string Black16 = "0000010111";
 
     // Group 4: horizontal codes for a row of HalfBlack and one of Black, and vertical codes that repeat either.
@@ -38,6 +43,9 @@ public class TiffDecoderFaxShortStripTests
     private const string Group4Black = "001" + White0 + Black16;
     private const string Group4SameRow = "11";
     private const string Group4TwoRows = Group4HalfBlack + Group4Black;
+
+    // Group 3: a row of HalfBlack.
+    private const string Group3Row = EndOfLine + White8 + Black8;
 
     // The two rows take 35 bits.
     [Theory]
@@ -83,9 +91,73 @@ public class TiffDecoderFaxShortStripTests
         }
     }
 
+    [Theory]
+    [InlineData(White4, "0000000000000000")]
+    [InlineData(White4 + Black2, "0000110000000000")]
+    [InlineData(White4 + Black6, "0000111111000000")]
+    [InlineData(White0, "0000000000000000")]
+    [InlineData("", "0000000000000000")]
+    public void Decode_Group3RowEndsEarly_StartsTheNextRowInItsPlace(string codes, string expected)
+        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { Group3Row + EndOfLine + codes + Group3Row + Group3Row }, 4, HalfBlack, expected, HalfBlack, HalfBlack);
+
+    [Fact]
+    public void Decode_Group3FirstRowEndsEarly_StartsTheNextRowInItsPlace()
+        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { EndOfLine + White4 + Group3Row + Group3Row }, 3, White, HalfBlack, HalfBlack);
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(EndOfLine)]
+    [InlineData(EndOfFacsimileBlock + EndOfFacsimileBlock + EndOfFacsimileBlock)] // Six EOLs are the RTC.
+    [InlineData(Group3Row + Group3Row)] // More rows than the strip has.
+    public void Decode_Group3LastRowEndsEarly_LeavesTheRestWhite(string suffix)
+        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { Group3Row + EndOfLine + White2 + Black6 + suffix }, 2, HalfBlack, "0011111100000000");
+
+    [Fact]
+    public void Decode_Group3StripsWithShortRows_StartsEachRowInItsPlace()
+        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { EndOfLine + White4 + Group3Row, EndOfLine + White2 + Black2 + Group3Row }, 2, White, HalfBlack, "0011000000000000", HalfBlack);
+
+    [Fact]
+    public void Decode_Group3EndOfLinesAroundTheRows_AddNoRows()
+        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { EndOfLine + Group3Row + Group3Row + string.Concat(Enumerable.Repeat(EndOfLine, 6)) }, 4, HalfBlack, HalfBlack, White, White);
+
+    // T4Options bit 2: fill bits before each EOL make it end on a byte boundary.
+    [Fact]
+    public void Decode_Group3ShortRowWithFillBits_StartsTheNextRowInItsPlace()
+    {
+        string bits = string.Empty;
+        foreach (string codes in new[] { White8 + Black8, White4, White8 + Black8, White8 + Black8, string.Empty, string.Empty })
+        {
+            bits += new string('0', (20 - (bits.Length % 8)) % 8) + EndOfLine + codes;
+        }
+
+        AssertRows(TiffCompression.CcittGroup3Fax, new[] { bits }, 4, 4, HalfBlack, White, HalfBlack, HalfBlack);
+    }
+
+    [Theory]
+    [InlineData(White8 + Black12)]
+    [InlineData(White8 + Black8 + White2)]
+    public void Decode_Group3RowTooLong_ThrowsInvalidImageContentException(string codes)
+    {
+        foreach (byte[] tiff in CreateTiffs(TiffCompression.CcittGroup3Fax, new[] { Group3Row + EndOfLine + codes + Group3Row }, 3))
+        {
+            Assert.Throws<InvalidImageContentException>(() => Image.Load<L8>(tiff).Dispose());
+        }
+    }
+
+    // T4Options bit 0. Each EOL is followed by a tag bit, which is 1 before a row of one-dimensional codes.
+    [Fact]
+    public void Decode_Group3TwoDimensional_ThrowsNotSupportedException()
+    {
+        foreach (byte[] tiff in CreateTiffs(TiffCompression.CcittGroup3Fax, new[] { EndOfLine + "1" + White4 + EndOfLine + "1" + White8 + Black8 }, 2, 1))
+        {
+            Assert.Throws<NotSupportedException>(() => Image.Load<L8>(tiff).Dispose());
+        }
+    }
+
     // Cut and damaged data gives an image or the exception for corrupt content, and nothing else.
     [Theory]
     [InlineData(TiffCompression.CcittGroup4Fax, Group4TwoRows + Group4SameRow + EndOfFacsimileBlock)]
+    [InlineData(TiffCompression.CcittGroup3Fax, Group3Row + EndOfLine + White4 + Group3Row + EndOfFacsimileBlock)]
     public void Decode_FaxStripCutOrWithAChangedBit_LoadsOrThrowsInvalidImageContentException(TiffCompression compression, string bits)
     {
         for (int i = 0; i < bits.Length; i++)
