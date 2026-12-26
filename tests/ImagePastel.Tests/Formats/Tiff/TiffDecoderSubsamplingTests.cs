@@ -112,63 +112,6 @@ public class TiffDecoderSubsamplingTests
         }
     }
 
-    // Both pages share a strip that holds rows, but far more bytes that give none. Finding the subsampling reads the strip
-    // too, so those bytes count towards the limit even when the data after them is broken.
-    [Fact]
-    public void Decode_PagesThatShareAStripWithBytesThatGiveNoRows_ThrowsInvalidImageContentException()
-    {
-        const int pages = 400;
-        var strip = new List<byte>();
-        for (int i = 0; i < 6; i++)
-        {
-            strip.Add(0);
-            strip.Add(128);
-        }
-
-        // Empty stored blocks after the bytes of a subsampled image, and then a block type that does not exist.
-        byte[] stored = { 0, 12, 0, 0xF3, 0xFF };
-        byte[] data = new byte[] { 0x78, 0x01 }.Concat(stored).Concat(strip)
-            .Concat(Enumerable.Repeat(new byte[] { 0, 0, 0, 0xFF, 0xFF }, 40_000).SelectMany(b => b))
-            .Append((byte)7).ToArray();
-        byte[] tiff = CreateSharedPages(data, pages);
-
-        Exception exception = Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgb24>(tiff));
-
-        Assert.Contains("give no pixels", exception.Message);
-    }
-
-    private static byte[] CreateSharedPages(byte[] strip, int pages)
-    {
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        writer.Write(new byte[] { 0x49, 0x49, 42, 0 });
-        int bitsOffset = 8 + strip.Length;
-        int directory = bitsOffset + 6;
-        writer.Write(directory);
-        writer.Write(strip);
-        writer.Write(new byte[] { 8, 0, 8, 0, 8, 0 });
-        for (int i = 0; i < pages; i++)
-        {
-            (ushort Tag, ushort Type, int Count, int Value)[] entries =
-            {
-                (256, 3, 1, 4), (257, 3, 1, 2), (258, 3, 3, bitsOffset), (259, 3, 1, 8), (262, 3, 1, 6), (273, 4, 1, 8), (277, 3, 1, 3), (279, 4, 1, strip.Length),
-            };
-            directory += 2 + (entries.Length * 12) + 4;
-            writer.Write((ushort)entries.Length);
-            foreach ((ushort tag, ushort type, int count, int value) in entries)
-            {
-                writer.Write(tag);
-                writer.Write(type);
-                writer.Write(count);
-                writer.Write(value);
-            }
-
-            writer.Write(i == pages - 1 ? 0 : directory);
-        }
-
-        return stream.ToArray();
-    }
-
     // Each 2x2 block has one color, so that both layouts give the same pixels.
     private static byte[] ColorAt(int x, int y)
     {

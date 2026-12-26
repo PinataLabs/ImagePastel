@@ -136,7 +136,8 @@ internal sealed class TiffLzwDecoder
     /// </summary>
     /// <param name="input">The stream to read from.</param>
     /// <param name="pixels">The pixel array to decode to.</param>
-    public void DecodePixels(Stream input, Span<byte> pixels)
+    /// <returns>Whether the stream held all the pixels.</returns>
+    public bool DecodePixels(Stream input, Span<byte> pixels)
     {
         this.stream = input;
         this.Reset();
@@ -191,9 +192,11 @@ internal sealed class TiffLzwDecoder
 
             if (offset >= pixels.Length)
             {
-                break;
+                return true;
             }
         }
+
+        return false;
     }
 
     private void AddStringToTable(LzwString lzwString)

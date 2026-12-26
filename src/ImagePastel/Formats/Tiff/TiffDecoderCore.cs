@@ -38,6 +38,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
     private const long DirectoryValueBudgetBase = 64L << 20;
 
     /// <summary>
+    /// The default of both YCbCrSubsampling values (TIFF 6.0, section 21).
+    /// </summary>
+    private const ushort DefaultYcbcrSubsampling = 2;
+
+    /// <summary>
     /// Used for allocating memory during processing operations.
     /// </summary>
     private readonly MemoryAllocator memoryAllocator;
@@ -352,6 +357,15 @@ internal class TiffDecoderCore : IImageDecoderInternals
 
         try
         {
+            // JPEG data has its own subsampling.
+            if (this.ColorType is TiffColorType.YCbCr or TiffColorType.YCbCrPlanar
+                && this.YcbcrSubSampling is null
+                && this.CompressionType != TiffDecoderCompressionType.Jpeg
+                && !this.IsStoredWithoutSubsampling(width, rowsPerStrip, stripOffsets.Span, stripByteCounts.Span))
+            {
+                this.YcbcrSubSampling = new[] { DefaultYcbcrSubsampling, DefaultYcbcrSubsampling };
+            }
+
             if (this.PlanarConfiguration == TiffPlanarConfiguration.Planar)
             {
                 this.DecodeStripsPlanar(
@@ -526,6 +540,45 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         return (int)bytes;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether YCbCr data without a YCbCrSubsampling entry is not subsampled. That breaks TIFF 6.0,
+    /// but some files are so. Their first strip, or the first one of the Cb plane, holds a sample for each pixel, which is
+    /// about twice as much as subsampled chunky data and four times as much as a subsampled plane.
+    /// </summary>
+    private bool IsStoredWithoutSubsampling(int width, int rowsPerStrip, ReadOnlySpan<ulong> stripOffsets, ReadOnlySpan<ulong> stripByteCounts)
+    {
+        bool planar = this.ColorType == TiffColorType.YCbCrPlanar;
+        int strip = planar ? stripOffsets.Length / this.BitsPerSample.Channels : 0;
+        long bytesPerRow = this.CalculateBytesPerRow(width, planar ? 1 : -1);
+        if (this.CompressionType is not (TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.Lzw or TiffDecoderCompressionType.Deflate))
+        {
+            return stripByteCounts[strip] >= (ulong)(bytesPerRow * rowsPerStrip);
+        }
+
+        // Only decompressing the strip tells its size.
+        this.CalculateRowsPerBand(width, rowsPerStrip, bytesPerRow);
+        using IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>((int)(bytesPerRow * rowsPerStrip));
+        using TiffBaseDecompressor decompressor = TiffDecompressorsFactory.Create(
+            this.Configuration,
+            this.CompressionType,
+            this.memoryAllocator,
+            this.PhotometricInterpretation,
+            width,
+            this.BitsPerPixel,
+            this.ColorType,
+            TiffPredictor.None,
+            this.FaxCompressionOptions,
+            this.JpegTables,
+            this.BitsPerSample.Channels,
+            this.BitsPerSample.Channel0,
+            this.YcbcrSubSampling,
+            this.FillOrder,
+            this.byteOrder);
+
+        this.DecompressBand(decompressor, stripOffsets[strip], stripByteCounts[strip], 0, rowsPerStrip, bytesPerRow, buffer.GetSpan());
+        return decompressor.FilledTheBuffer;
     }
 
     /// <summary>

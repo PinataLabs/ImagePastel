@@ -145,6 +145,7 @@ internal sealed class PackBitsTiffCompression : TiffBaseDecompressor
             compressedOffset = 0;
         }
 
+        this.FilledTheBuffer = decompressedOffset >= buffer.Length;
         return Math.Max(0, byteCount - compressedOffset);
     }
 
