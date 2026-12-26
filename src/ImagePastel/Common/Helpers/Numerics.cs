@@ -629,7 +629,7 @@ internal static class Numerics
     }
 
     /// <summary>
-    /// Calculates the cube root of all the XYZ channels of the input vectors.
+    /// Calculates the cube root of all the XYZ channels of the input vectors. The values must not be negative.
     /// </summary>
     /// <param name="vectors">The span of vectors</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -679,6 +679,8 @@ internal static class Numerics
                     y4 = Sse.Add(Sse.Multiply(v128_23rds, y4), Sse.Multiply(v128_13rd, Sse.Divide(vecx, Sse.Multiply(y4, y4))));
                 }
 
+                // The approximation of 0 is only close to 0, which a division by an alpha of 0 turns into infinity.
+                y4 = Sse.AndNot(Sse.CompareEqual(vecx, Vector128<float>.Zero), y4);
                 y4 = Sse41.Insert(y4, vecx, 0xF0);
 
                 vectors128Ref = y4;
@@ -727,6 +729,11 @@ internal static class Numerics
 
                 y4 = (2 / 3f * y4) + (1 / 3f * (v / (y4 * y4)));
                 y4 = (2 / 3f * y4) + (1 / 3f * (v / (y4 * y4)));
+
+                // The starting value of 0 is 0 as a float, so its approximation is 0 / 0.
+                y4.X = v.X == 0 ? 0 : y4.X;
+                y4.Y = v.Y == 0 ? 0 : y4.Y;
+                y4.Z = v.Z == 0 ? 0 : y4.Z;
                 y4.W = a;
 
                 vectorsRef = y4;
