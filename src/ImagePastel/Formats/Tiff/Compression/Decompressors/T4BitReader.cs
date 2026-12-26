@@ -22,11 +22,6 @@ internal class T4BitReader : IDisposable
     private readonly TiffFillOrder fillOrder;
 
     /// <summary>
-    /// Indicates whether its the first line of data which is read from the image.
-    /// </summary>
-    private bool isFirstScanLine;
-
-    /// <summary>
     /// Indicates whether we have found a termination code which signals the end of a run.
     /// </summary>
     private bool terminationCodeFound;
@@ -38,14 +33,19 @@ internal class T4BitReader : IDisposable
     private bool isStartOfRow;
 
     /// <summary>
-    /// Indicates, if fill bits have been added as necessary before EOL codes such that EOL always ends on a byte boundary. Defaults to false.
-    /// </summary>
-    private readonly bool eolPadding;
-
-    /// <summary>
     /// The minimum code length in bits.
     /// </summary>
     private const int MinCodeLength = 2;
+
+    /// <summary>
+    /// The maximum code length in bits.
+    /// </summary>
+    private const int MaxCodeLength = 13;
+
+    /// <summary>
+    /// The number of bits in an EOL without fill bits.
+    /// </summary>
+    private const int EndOfLineLength = 12;
 
     /// <summary>
     /// The number of bytes that the codes without pixels can take in a row: a code for the end of the row, and a run of no
@@ -77,11 +77,6 @@ internal class T4BitReader : IDisposable
     /// The byte at <see cref="Position"/>, once a bit of it is read.
     /// </summary>
     private uint currentByte;
-
-    /// <summary>
-    /// The maximum code length in bits.
-    /// </summary>
-    private readonly int maxCodeLength = 13;
 
     private static readonly Dictionary<uint, uint> WhiteLen4TermCodes = new Dictionary<uint, uint>()
     {
@@ -240,8 +235,7 @@ internal class T4BitReader : IDisposable
     /// <param name="fillOrder">The logical order of bits within a byte.</param>
     /// <param name="bytesToRead">The number of bytes to read from the stream.</param>
     /// <param name="allocator">The memory allocator.</param>
-    /// <param name="eolPadding">Indicates, if fill bits have been added as necessary before EOL codes such that EOL always ends on a byte boundary. Defaults to false.</param>
-    public T4BitReader(Stream input, TiffFillOrder fillOrder, int bytesToRead, MemoryAllocator allocator, bool eolPadding = false)
+    public T4BitReader(Stream input, TiffFillOrder fillOrder, int bytesToRead, MemoryAllocator allocator)
     {
         this.fillOrder = fillOrder;
         this.input = input;
@@ -252,16 +246,9 @@ internal class T4BitReader : IDisposable
         this.CurValueBitsRead = 0;
         this.Position = 0;
         this.IsWhiteRun = true;
-        this.isFirstScanLine = true;
         this.isStartOfRow = true;
         this.terminationCodeFound = false;
         this.RunLength = 0;
-        this.eolPadding = eolPadding;
-
-        if (this.eolPadding)
-        {
-            this.maxCodeLength = 24;
-        }
     }
 
     /// <summary>
@@ -318,17 +305,23 @@ internal class T4BitReader : IDisposable
     /// Gets a value indicating whether the end of a pixel row has been reached.
     /// </summary>
     public virtual bool IsEndOfScanLine
-    {
-        get
-        {
-            if (this.eolPadding)
-            {
-                return this.CurValueBitsRead >= 12 && this.Value == 1;
-            }
+        => this.Value == 1 && (this.CurValueBitsRead == EndOfLineLength || (this.CurValueBitsRead > EndOfLineLength && this.AllowsFillBits));
 
-            return this.CurValueBitsRead == 12 && this.Value == 1;
-        }
-    }
+    /// <summary>
+    /// Gets a value indicating whether <see cref="ReadNextRun"/> found only 0 bits up to the end of the strip.
+    /// </summary>
+    public bool IsEndOfData { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether any number of 0 bits can come before an EOL and after the data.
+    /// No code for a run starts with as many 0 bits as an EOL.
+    /// </summary>
+    protected virtual bool AllowsFillBits => true;
+
+    /// <summary>
+    /// Gets a value indicating whether the strip has bits left.
+    /// </summary>
+    protected bool HasMoreBits => this.BitPosition < this.DataLength * 8L;
 
     /// <summary>
     /// Read the next run of pixels.
@@ -344,15 +337,13 @@ internal class T4BitReader : IDisposable
         // Initialize for next run.
         this.Reset();
 
-        // We expect an EOL before the first data.
-        this.ReadEolBeforeFirstData();
-
         // A code word must have at least 2 bits.
         this.Value = this.ReadValue(MinCodeLength);
 
         do
         {
-            if (this.CurValueBitsRead > this.maxCodeLength)
+            bool isFill = this.Value == 0 && this.AllowsFillBits;
+            if (this.CurValueBitsRead > MaxCodeLength && !isFill)
             {
                 TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error: invalid code length read");
             }
@@ -401,6 +392,12 @@ internal class T4BitReader : IDisposable
                 break;
             }
 
+            if (isFill && !this.HasMoreBits)
+            {
+                this.IsEndOfData = true;
+                return;
+            }
+
             uint currBit = this.ReadValue(1);
             this.Value = (this.Value << 1) | currBit;
 
@@ -410,8 +407,6 @@ internal class T4BitReader : IDisposable
             }
         }
         while (!this.IsEndOfScanLine);
-
-        this.isFirstScanLine = false;
     }
 
     /// <summary>
@@ -468,24 +463,6 @@ internal class T4BitReader : IDisposable
 
     /// <inheritdoc/>
     public void Dispose() => this.block.Dispose();
-
-    /// <summary>
-    /// An EOL is expected before the first data.
-    /// </summary>
-    protected virtual void ReadEolBeforeFirstData()
-    {
-        if (this.isFirstScanLine)
-        {
-            this.Value = this.ReadValue(this.eolPadding ? 16 : 12);
-
-            if (!this.IsEndOfScanLine)
-            {
-                TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error: expected start of data marker not found");
-            }
-
-            this.Reset();
-        }
-    }
 
     /// <summary>
     /// Resets the current value read and the number of bits read.

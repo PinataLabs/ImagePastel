@@ -51,8 +51,7 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
             TiffThrowHelper.ThrowNotSupported("TIFF CCITT 2D compression is not yet supported");
         }
 
-        bool eolPadding = this.faxCompressionOptions.HasFlag(FaxCompressionOptions.EolPadding);
-        using var bitReader = new T4BitReader(stream, this.FillOrder, byteCount, this.Allocator, eolPadding);
+        using var bitReader = new T4BitReader(stream, this.FillOrder, byteCount, this.Allocator);
         try
         {
             this.DecodeRows(bitReader, buffer);
@@ -71,10 +70,49 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
 
         // Each row starts on a byte boundary.
         uint bitsPerRow = ((uint)this.width + 7) & ~7u;
-        while (bitReader.HasMoreData)
+
+        // T.4 has an EOL before each row, and then only an EOL ends a row. In a strip that does not start with one, a row
+        // ends when it is full, and the EOL that can follow it belongs to it.
+        bool rowsEndAtEol = false;
+        bool isAfterFullRow = false;
+        while (true)
         {
             long start = bitReader.BitPosition;
-            bitReader.ReadNextRun();
+            bool isFirstCode = start == 0;
+            if (isFirstCode || bitReader.HasMoreData)
+            {
+                bitReader.ReadNextRun();
+            }
+            else if (!bitReader.TryReadNextRunInLastByte())
+            {
+                // The rest of the last byte can be padding, or a code that is cut.
+                return;
+            }
+
+            // Fill bits can also follow a makeup code, so these runs can have pixels.
+            if (bitReader.RunLength == 0 || bitReader.IsEndOfScanLine || bitReader.IsEndOfData)
+            {
+                bitReader.EmptyBits += bitReader.BitPosition - start;
+            }
+
+            if (bitReader.IsEndOfData)
+            {
+                bool isInsideRow = bitReader.RunLength > 0 || (pixelWritten > 0 && pixelWritten < this.width);
+                if (isFirstCode || isInsideRow)
+                {
+                    TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error, the data ends before the first row or inside a row");
+                }
+
+                return;
+            }
+
+            bool isEolWithoutRow = bitReader.IsEndOfScanLine && bitReader.RunLength == 0 && (isFirstCode || isAfterFullRow);
+            isAfterFullRow = false;
+            if (isEolWithoutRow)
+            {
+                rowsEndAtEol |= isFirstCode;
+                continue;
+            }
 
             if (bitReader.RunLength > 0)
             {
@@ -90,14 +128,18 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
                     return;
                 }
             }
-            else
+
+            // The row can have too few pixels, or none. The six EOLs at the end of a page count as rows, but like the rows
+            // that are missing there they stay white.
+            bool isEndOfRow = bitReader.IsEndOfScanLine;
+            if (!isEndOfRow && !rowsEndAtEol && pixelWritten == this.width)
             {
-                bitReader.EmptyBits += bitReader.BitPosition - start;
+                bitReader.StartNewRow();
+                isAfterFullRow = true;
+                isEndOfRow = true;
             }
 
-            // The row can have too few pixels, or none. The bit reader skips the EOL before the first row. The six EOLs at the
-            // end of a page count as rows, but like the rows that are missing there they stay white.
-            if (bitReader.IsEndOfScanLine)
+            if (isEndOfRow)
             {
                 bitsWritten += bitsPerRow - pixelWritten;
                 pixelWritten = 0;
@@ -107,8 +149,6 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
                 }
             }
         }
-
-        ModifiedHuffmanTiffCompression.DecodeLastByte(buffer, bitsWritten, pixelWritten, bitReader, this.width);
     }
 
     /// <inheritdoc/>
