@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using PinataLabs.ImagePastel.Advanced;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -191,4 +192,106 @@ public class BokehBlurTest
     public void WorksWithDiscoBuffers<TPixel>(TestImageProvider<TPixel> provider)
         where TPixel : unmanaged, IPixel<TPixel>
         => provider.RunBufferCapacityLimitProcessorTest(260, c => c.BokehBlur());
+
+    [Fact]
+    public void OpaqueShapeOnTransparentBackground_KeepsItsColor()
+    {
+        static void RunTest()
+        {
+            var color = new Vector4(1, 0.5F, 0.2F, 1);
+
+            VerifyShapeKeepsItsColor(new RgbaVector(color.X, color.Y, color.Z), 0.002F);
+
+            // The processor stores the color as an 8-bit value after the gamma step. For a gamma of 3, half a step there
+            // is 0.67 of a step for a color of 128, and 0.95 for 107. With the rounding of the result, that is one step.
+            VerifyShapeKeepsItsColor(new Rgba32(255, 128, 107), 1.01F / 255);
+        }
+
+        FeatureTestRunner.RunWithHwIntrinsicsFeature(RunTest, HwIntrinsics.AllowAll | HwIntrinsics.DisableHWIntrinsic);
+    }
+
+    [Fact]
+    public void MixedColorsAndAlpha_GiveFinitePixelsThatAreNotNegative()
+    {
+        static void RunTest()
+        {
+            foreach (float gamma in new[] { 1F, 2.2F, 3F })
+            {
+                foreach (int components in new[] { 1, 2, 5 })
+                {
+                    var random = new Random(544);
+                    using var image = new Image<RgbaVector>(60, 60);
+                    for (int y = 20; y < 40; y++)
+                    {
+                        for (int x = 20; x < 40; x++)
+                        {
+                            float alpha = x < 30 ? 1 : random.NextSingle();
+                            image[x, y] = new RgbaVector(random.NextSingle(), random.NextSingle(), random.NextSingle(), alpha);
+                        }
+                    }
+
+                    image.Mutate(x => x.BokehBlur(8, components, gamma));
+
+                    for (int y = 0; y < image.Height; y++)
+                    {
+                        for (int x = 0; x < image.Width; x++)
+                        {
+                            Vector4 pixel = image[x, y].ToVector4();
+                            string message = $"gamma {gamma}, {components} components: {pixel} at {x},{y}";
+
+                            // A comparison with NaN is false.
+                            Assert.True(pixel.X >= 0 && pixel.Y >= 0 && pixel.Z >= 0 && pixel.W >= 0, message);
+                            Assert.True(pixel.X + pixel.Y + pixel.Z + pixel.W < float.PositiveInfinity, message);
+                            Assert.True(pixel.W != 0 || pixel == Vector4.Zero, message);
+                        }
+                    }
+                }
+            }
+        }
+
+        FeatureTestRunner.RunWithHwIntrinsicsFeature(RunTest, HwIntrinsics.AllowAll | HwIntrinsics.DisableHWIntrinsic);
+    }
+
+    private static void VerifyShapeKeepsItsColor<TPixel>(TPixel color, float tolerance)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        Vector4 expected = color.ToVector4();
+        foreach (float gamma in new[] { 1F, 2.2F, 3F })
+        {
+            foreach (int components in new[] { 1, 2, 5 })
+            {
+                using var image = new Image<TPixel>(60, 60);
+                for (int y = 20; y < 40; y++)
+                {
+                    for (int x = 20; x < 40; x++)
+                    {
+                        image[x, y] = color;
+                    }
+                }
+
+                image.Mutate(x => x.BokehBlur(8, components, gamma));
+
+                int partlyTransparent = 0;
+                for (int y = 0; y < image.Height; y++)
+                {
+                    for (int x = 0; x < image.Width; x++)
+                    {
+                        Vector4 pixel = image[x, y].ToVector4();
+                        if (pixel.W < 0.5F / 255)
+                        {
+                            continue;
+                        }
+
+                        partlyTransparent += pixel.W < 0.9F ? 1 : 0;
+                        Vector4 difference = Vector4.Abs(pixel - expected);
+                        Assert.True(
+                            difference.X <= tolerance && difference.Y <= tolerance && difference.Z <= tolerance,
+                            $"{typeof(TPixel).Name}, gamma {gamma}, {components} components: {pixel} at {x},{y}");
+                    }
+                }
+
+                Assert.NotEqual(0, partlyTransparent);
+            }
+        }
+    }
 }
