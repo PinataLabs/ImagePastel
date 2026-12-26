@@ -9,6 +9,10 @@
 
 ## Unreleased
 
+### 🐛 Bug Fixes
+
+- **A Group 4 fax TIFF with fewer rows than declared loads.** If the data of a strip ended after a complete row, with or without the end marker (EOFB), the file threw `InvalidImageContentException`. The missing rows are now white runs, as TIFF 6.0 says and as Pillow and ImageMagick show them. In a `BlackIsZero` file, that color is black. A strip whose data ends inside a row still throws ([#501](https://github.com/PinataLabs/ImagePastel/issues/501)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
