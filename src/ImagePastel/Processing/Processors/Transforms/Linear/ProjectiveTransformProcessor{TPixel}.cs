@@ -225,7 +225,8 @@ internal class ProjectiveTransformProcessor<TPixel> : TransformProcessor<TPixel>
                     int left = LinearTransformUtility.GetRangeStart(xRadius, pX, minX, maxX);
                     int right = LinearTransformUtility.GetRangeEnd(xRadius, pX, minX, maxX);
 
-                    if (bottom <= top || right <= left)
+                    if (LinearTransformUtility.IsOutOfReach(yRadius, pY, top, bottom, minY, maxY)
+                        || LinearTransformUtility.IsOutOfReach(xRadius, pX, left, right, minX, maxX))
                     {
                         continue;
                     }
@@ -290,7 +291,8 @@ internal class ProjectiveTransformProcessor<TPixel> : TransformProcessor<TPixel>
                     int left = LinearTransformUtility.GetRangeStart(xRadius, pX, minX, maxX);
                     int right = LinearTransformUtility.GetRangeEnd(xRadius, pX, minX, maxX);
 
-                    if (bottom <= top || right <= left)
+                    if (LinearTransformUtility.IsOutOfReach(yRadius, pY, top, bottom, minY, maxY)
+                        || LinearTransformUtility.IsOutOfReach(xRadius, pX, left, right, minX, maxX))
                     {
                         continue;
                     }
