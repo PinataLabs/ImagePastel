@@ -5,6 +5,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using PinataLabs.ImagePastel.Memory;
@@ -15,8 +16,8 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Jpeg2000;
 
 /// <summary>
 /// Decodes damaged copies of every codestream fixture. A PDF can embed any bytes as a codestream, so the
-/// decoder must answer each with one of its documented exceptions, or with an image, and do a bounded amount
-/// of work for it.
+/// decoder must answer each with one of its documented exceptions, or with an image, and allocate a bounded
+/// amount for it. A decode that only gets slower passes, unless it runs into the hang limit.
 /// </summary>
 [Trait("Format", "Jpeg2000")]
 public class Jpeg2000HostileInputTests
@@ -27,6 +28,9 @@ public class Jpeg2000HostileInputTests
 
     // The samples and their coefficients take 4 bytes each. This leaves as much again for the rest.
     private const long MaxAllocatedBytes = 16 * MaxSamples;
+
+    // Shorter than the hang guard of the whole test, so that a decode that hangs is named.
+    private static readonly TimeSpan DecodeHangLimit = TimeSpan.FromMinutes(5);
 
     public static TheoryData<string> Codestreams
     {
@@ -124,10 +128,12 @@ public class Jpeg2000HostileInputTests
     private static void DecodeOrFail(string name, string damage, byte[] codestream)
     {
         Jpeg2000RawDecoderOptions options = new() { MaxSamples = MaxSamples, MaxMemoryBytes = 64 * 1024 * 1024 };
+        using CancellationTokenSource hang = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        hang.CancelAfter(DecodeHangLimit);
         long before = GC.GetAllocatedBytesForCurrentThread();
         try
         {
-            Jpeg2000RawImage image = Jpeg2000RawDecoder.DecodeCodestream(codestream, options, TestContext.Current.CancellationToken);
+            Jpeg2000RawImage image = Jpeg2000RawDecoder.DecodeCodestream(codestream, options, hang.Token);
             AssertSamplesAreInRange(name, damage, image);
         }
         catch (Exception exception) when (exception is InvalidImageContentException or NotSupportedException or InvalidMemoryOperationException)

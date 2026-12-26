@@ -7,7 +7,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jxl;
 using PinataLabs.ImagePastel.Memory;
-using PinataLabs.ImagePastel.Tests.Memory;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
@@ -112,6 +111,39 @@ public class JxlOssFuzzTests
         Assert.Equal(DjxlDecodes.Contains(id), decoded);
     }
 
+    // Only the outcome: an async call can change threads, so the allocated bytes of one thread do not cover it.
+    [Theory]
+    [MemberData(nameof(Inputs))]
+    public async Task LoadAsyncAndIdentifyAsync_CompleteOrThrowAnAllowedException(string id)
+    {
+        byte[] data = await File.ReadAllBytesAsync(Path.Combine(InputDirectory, Prefix + id), TestContext.Current.CancellationToken);
+        Configuration configuration = CreateConfiguration();
+
+        bool identified = await HangGuard.WaitAsync(Task.Run(
+            () => Completes(async stream => Assert.NotNull(await Image.IdentifyAsync(configuration, stream, TestContext.Current.CancellationToken))),
+            TestContext.Current.CancellationToken));
+        bool decoded = await HangGuard.WaitAsync(Task.Run(
+            () => Completes(async stream => (await Image.LoadAsync(configuration, stream, TestContext.Current.CancellationToken)).Dispose()),
+            TestContext.Current.CancellationToken));
+
+        Assert.True(identified || !PreviewInputs.Contains(id), $"{id} has a preview, which Identify skips");
+        Assert.Equal(DjxlDecodes.Contains(id), decoded);
+
+        async Task<bool> Completes(Func<Stream, Task> action)
+        {
+            using MemoryStream stream = new(data);
+            try
+            {
+                await action(stream);
+                return true;
+            }
+            catch (Exception ex) when (ex is InvalidImageContentException or InvalidMemoryOperationException)
+            {
+                return false;
+            }
+        }
+    }
+
     // Returns true when the action completes, and false when it throws an allowed exception.
     private static async Task<bool> RunWithinTheBudget(string id, Func<Configuration, Stream, string> action)
     {
@@ -149,7 +181,7 @@ public class JxlOssFuzzTests
     {
         // The allocator takes the sample planes from the managed heap, so the count of allocated bytes includes them.
         Configuration configuration = Configuration.CreateDefaultInstance();
-        configuration.MemoryAllocator = new TestMemoryAllocator();
+        configuration.MemoryAllocator = new SimpleGcMemoryAllocator();
         configuration.ImageFormatsManager.SetDecoder(JxlFormat.Instance, new JxlDecoder());
         configuration.ImageFormatsManager.AddImageFormatDetector(new JxlImageFormatDetector());
         return configuration;

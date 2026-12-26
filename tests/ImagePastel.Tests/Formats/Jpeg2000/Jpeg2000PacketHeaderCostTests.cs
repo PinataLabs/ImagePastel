@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
@@ -94,6 +95,29 @@ public class Jpeg2000PacketHeaderCostTests
         // decoder is called directly, as the calls that lead to it check the token too, before any packet.
         Assert.Throws<InvalidImageContentException>(() => DecodeFirstTile(codestream, TestContext.Current.CancellationToken));
         Assert.Throws<OperationCanceledException>(() => DecodeFirstTile(codestream, new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
+    public void Packets_TokenCancelledBetweenPackets_ThrowsAtTheNextPacket()
+    {
+        CodestreamLayout layout = ReadLayout(
+        [
+            .. Jpeg2000CodestreamBuilder.StartAndSize(1, 1, 1, 1, 1),
+            .. CodingStyle(codeBlockExponent: 6),
+            .. Quantization(),
+            .. TilePart([]),
+        ]);
+        MemoryBudget budget = new(1 << 30);
+        using CancellationTokenSource cancellation = new();
+        using IEnumerator<PacketAddress> packets = new PacketSequence(Tile.Build(layout, 0, 0, budget), budget).Packets(cancellation.Token).GetEnumerator();
+
+        for (int i = 0; i < 1000; i++)
+        {
+            Assert.True(packets.MoveNext());
+        }
+
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => packets.MoveNext());
     }
 
     private static void DecodeFirstTile(byte[] codestream, CancellationToken cancellationToken)
