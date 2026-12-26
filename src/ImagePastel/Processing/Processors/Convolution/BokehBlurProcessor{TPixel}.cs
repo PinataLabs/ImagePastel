@@ -79,7 +79,8 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
     {
         var sourceRectangle = Rectangle.Intersect(this.SourceRectangle, source.Bounds());
 
-        // Preliminary gamma highlight pass
+        // Preliminary gamma highlight pass. The colors are multiplied by alpha after it, because the root of a
+        // blurred color is only correct after the division by alpha.
         if (this.gamma == 3F)
         {
             var gammaOperation = new ApplyGamma3ExposureRowOperation(sourceRectangle, source.PixelBuffer, this.Configuration);
@@ -194,6 +195,29 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
     }
 
     /// <summary>
+    /// Divides the colors of a blurred row by alpha, and sets negative values to 0.
+    /// </summary>
+    /// <param name="row">The blurred row, with colors that are multiplied by alpha.</param>
+    private static void ClampAndUnPremultiply(Span<Vector4> row)
+    {
+        for (int i = 0; i < row.Length; i++)
+        {
+            ref Vector4 v = ref row[i];
+            float alpha = v.W;
+
+            // The approximated kernel has small negative parts, so alpha can be 0 or less where a color is not.
+            if (alpha <= 0)
+            {
+                v = Vector4.Zero;
+                continue;
+            }
+
+            v = Vector4.Max(v, Vector4.Zero) / alpha;
+            v.W = alpha;
+        }
+    }
+
+    /// <summary>
     /// A <see langword="struct"/> implementing the vertical convolution logic for <see cref="BokehBlurProcessor{T}"/>.
     /// </summary>
     private readonly struct FirstPassConvolutionRowOperation : IRowOperation<Vector4>
@@ -296,7 +320,7 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
         public void Invoke(int y, Span<Vector4> span)
         {
             Span<TPixel> targetRowSpan = this.targetPixels.DangerousGetRowSpan(y).Slice(this.bounds.X);
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, targetRowSpan.Slice(0, span.Length), span, PixelConversionModifiers.Premultiply);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, targetRowSpan.Slice(0, span.Length), span);
             ref Vector4 baseRef = ref MemoryMarshal.GetReference(span);
 
             for (int x = 0; x < this.bounds.Width; x++)
@@ -307,6 +331,7 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
                 v.Z = MathF.Pow(v.Z, this.gamma);
             }
 
+            Numerics.Premultiply(span);
             PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, span, targetRowSpan);
         }
     }
@@ -337,9 +362,10 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
         {
             Span<TPixel> targetRowSpan = this.targetPixels.DangerousGetRowSpan(y).Slice(this.bounds.X);
 
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, targetRowSpan.Slice(0, span.Length), span, PixelConversionModifiers.Premultiply);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, targetRowSpan.Slice(0, span.Length), span);
 
             Numerics.CubePowOnXYZ(span);
+            Numerics.Premultiply(span);
 
             PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, span, targetRowSpan);
         }
@@ -375,23 +401,22 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
         [MethodImpl(InliningOptions.ShortMethod)]
         public void Invoke(int y)
         {
-            Vector4 low = Vector4.Zero;
-            var high = new Vector4(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
-
             Span<TPixel> targetPixelSpan = this.targetPixels.DangerousGetRowSpan(y).Slice(this.bounds.X);
-            Span<Vector4> sourceRowSpan = this.sourceValues.DangerousGetRowSpan(y).Slice(this.bounds.X);
+            Span<Vector4> sourceRowSpan = this.sourceValues.DangerousGetRowSpan(y).Slice(this.bounds.X, this.bounds.Width);
+
+            ClampAndUnPremultiply(sourceRowSpan);
+
             ref Vector4 sourceRef = ref MemoryMarshal.GetReference(sourceRowSpan);
 
             for (int x = 0; x < this.bounds.Width; x++)
             {
                 ref Vector4 v = ref Unsafe.Add(ref sourceRef, x);
-                Vector4 clamp = Numerics.Clamp(v, low, high);
-                v.X = MathF.Pow(clamp.X, this.inverseGamma);
-                v.Y = MathF.Pow(clamp.Y, this.inverseGamma);
-                v.Z = MathF.Pow(clamp.Z, this.inverseGamma);
+                v.X = MathF.Pow(v.X, this.inverseGamma);
+                v.Y = MathF.Pow(v.Y, this.inverseGamma);
+                v.Z = MathF.Pow(v.Z, this.inverseGamma);
             }
 
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, sourceRowSpan.Slice(0, this.bounds.Width), targetPixelSpan, PixelConversionModifiers.Premultiply);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, sourceRowSpan, targetPixelSpan);
         }
     }
 
@@ -420,17 +445,16 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
 
         /// <inheritdoc/>
         [MethodImpl(InliningOptions.ShortMethod)]
-        public unsafe void Invoke(int y)
+        public void Invoke(int y)
         {
             Span<Vector4> sourceRowSpan = this.sourceValues.DangerousGetRowSpan(y).Slice(this.bounds.X, this.bounds.Width);
-            ref Vector4 sourceRef = ref MemoryMarshal.GetReference(sourceRowSpan);
 
-            Numerics.Clamp(MemoryMarshal.Cast<Vector4, float>(sourceRowSpan), 0, float.PositiveInfinity);
+            ClampAndUnPremultiply(sourceRowSpan);
             Numerics.CubeRootOnXYZ(sourceRowSpan);
 
             Span<TPixel> targetPixelSpan = this.targetPixels.DangerousGetRowSpan(y).Slice(this.bounds.X);
 
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, sourceRowSpan.Slice(0, this.bounds.Width), targetPixelSpan, PixelConversionModifiers.Premultiply);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, sourceRowSpan, targetPixelSpan);
         }
     }
 }
