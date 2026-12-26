@@ -664,23 +664,10 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             // then it's most likely an adobe jfif image.
             if (this.HasAdobe)
             {
-                if (this.adobe.ColorTransform == JpegConstants.Adobe.ColorTransformYCbCr)
-                {
-                    return JpegColorSpace.YCbCr;
-                }
-
-                if (this.adobe.ColorTransform == JpegConstants.Adobe.ColorTransformUnknown)
-                {
-                    return JpegColorSpace.RGB;
-                }
-
-                // Fallback to the id color deduction: If these values are 1-3 for a 3-channel image, then the image is assumed to be YCbCr.
-                if (this.Components[2].Id == 3 && this.Components[1].Id == 2 && this.Components[0].Id == 1)
-                {
-                    return JpegColorSpace.YCbCr;
-                }
-
-                JpegThrowHelper.ThrowNotSupportedColorSpace();
+                // YCCK and undefined transforms do not fit three components. Pillow and ImageMagick read them as YCbCr too.
+                return this.adobe.ColorTransform == JpegConstants.Adobe.ColorTransformUnknown
+                    ? JpegColorSpace.RGB
+                    : JpegColorSpace.YCbCr;
             }
 
             if (this.hasJFif)

@@ -26,6 +26,16 @@ internal static class RawDeveloper
     private const int RowBand = 32;
 
     /// <summary>
+    /// The highest ratio between two white balance multipliers. Demosaicing calculates one channel from its difference
+    /// to another in <see cref="float"/>, so the channel with the lowest gain loses precision in proportion to the
+    /// ratio. At this ratio the error is about 1/65535.
+    /// </summary>
+    private const float MaxMultiplierRatio = 100;
+
+    // Multipliers that are rounded to float, and the division, can put a ratio of exactly the limit two steps above it.
+    private const float RatioTolerance = 1 + (1F / (1 << 22));
+
+    /// <summary>
     /// Develops a raw mosaic.
     /// </summary>
     /// <typeparam name="TPixel">The pixel type of the result.</typeparam>
@@ -35,7 +45,7 @@ internal static class RawDeveloper
     /// <param name="configuration">The configuration, whose allocator limits apply.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
     /// <returns>The image, the size of the mosaic's active area.</returns>
-    /// <exception cref="ArgumentException">The custom white balance or the exposure cannot be used.</exception>
+    /// <exception cref="ArgumentException">The custom white balance or the camera matrix cannot be used.</exception>
     /// <exception cref="InvalidImageContentException">The levels or the as-shot white balance cannot be used.</exception>
     /// <exception cref="InvalidMemoryOperationException">The planes or the image are too large to allocate.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
@@ -73,7 +83,7 @@ internal static class RawDeveloper
     /// <param name="configuration">The configuration, whose allocator limits apply.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
     /// <returns>The image.</returns>
-    /// <exception cref="ArgumentException">The custom white balance or the exposure cannot be used.</exception>
+    /// <exception cref="ArgumentException">The custom white balance or the camera matrix cannot be used.</exception>
     /// <exception cref="InvalidImageContentException">The as-shot white balance cannot be used.</exception>
     /// <exception cref="InvalidMemoryOperationException">The image is too large to allocate.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
@@ -207,9 +217,10 @@ internal static class RawDeveloper
         // s = (white - black) / (maximum - black): grey, not white, when the sensor clips below the maximum.
         float lowest = Math.Min(multipliers.Red, Math.Min(multipliers.Green, multipliers.Blue));
         var ratios = new RawWhiteBalanceMultipliers(multipliers.Red / lowest, multipliers.Green / lowest, multipliers.Blue / lowest);
-        if (!ratios.IsValid)
+        float highestRatio = Math.Max(ratios.Red, Math.Max(ratios.Green, ratios.Blue));
+        if (!ratios.IsValid || highestRatio > MaxMultiplierRatio * RatioTolerance)
         {
-            const string message = "The white balance multipliers are too far apart: the ratio of the highest to the lowest is not a finite number.";
+            string message = $"The white balance multipliers are too far apart: the ratio of the highest to the lowest is above {MaxMultiplierRatio}.";
             if (options.WhiteBalance == RawWhiteBalance.AsShot && parameters.AsShotWhiteBalance is not null)
             {
                 throw new InvalidImageContentException(message);
@@ -219,15 +230,8 @@ internal static class RawDeveloper
             throw new ArgumentException(message, options.WhiteBalance == RawWhiteBalance.Custom ? nameof(options) : nameof(parameters));
         }
 
-        // The lowest ratio is 1, so these are positive finite numbers only if the exposure is one too.
         float exposure = (float)Math.Pow(2, options.ExposureEv);
-        var gains = new RawWhiteBalanceMultipliers(ratios.Red * exposure, ratios.Green * exposure, ratios.Blue * exposure);
-        if (!gains.IsValid)
-        {
-            throw new ArgumentException($"An exposure of {options.ExposureEv} EV is out of range for the white balance multipliers.", nameof(options));
-        }
-
-        return new Gains(gains.Red, gains.Green, gains.Blue, exposure);
+        return new Gains(ratios.Red * exposure, ratios.Green * exposure, ratios.Blue * exposure, exposure);
     }
 
     /// <summary>

@@ -29,16 +29,12 @@ public class TiffDecoderJpegColorSpaceTests
         get
         {
             var data = new TheoryData<string, string, bool>();
-            foreach (string markers in new[] { string.Empty, "J", "0", "1", "2", "J0", "J1" })
+            foreach (string markers in new[] { string.Empty, "J", "0", "1", "2", "3", "J0", "J1" })
             {
                 foreach (string ids in new[] { "123", "012", "RGB" })
                 {
-                    // The JPEG decoder refuses an Adobe marker with transform 2 and other ids than 1, 2 and 3.
-                    if (markers != "2" || ids == "123")
-                    {
-                        data.Add(markers, ids, false);
-                        data.Add(markers, ids, true);
-                    }
+                    data.Add(markers, ids, false);
+                    data.Add(markers, ids, true);
                 }
             }
 
@@ -72,6 +68,7 @@ public class TiffDecoderJpegColorSpaceTests
     [InlineData("J", "123", JpegColorType.YCbCrRatio444)]
     [InlineData("J", "123", JpegColorType.YCbCrRatio420)]
     [InlineData("1", "123", JpegColorType.YCbCrRatio444)]
+    [InlineData("2", "012", JpegColorType.YCbCrRatio444)]
     [InlineData("0", "123", JpegColorType.Rgb)]
     [InlineData("", "RGB", JpegColorType.Rgb)]
     public void Decode_NoPhotometricInterpretation_UsesTheMarkers(string markers, string ids, JpegColorType colorType)
