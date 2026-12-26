@@ -9,6 +9,12 @@
 
 ## Unreleased
 
+### 🐛 Bug Fixes
+
+- **Each page of a TIFF is saved with its own settings.** The encoder took the bit depth, color type, compression and predictor from the first page and used them for all pages, so color pages after a gray, fax or palette page lost their colors without an exception. A setting that `TiffEncoder` does not set now comes from the metadata of each page. A page without TIFF metadata, such as one added with `Frames.AddFrame`, is saved as 8-bit gray or 24-bit RGB, whichever fits the pixel format of the image, with the compression and predictor of the first page. If the first page uses a fax compression, such a page is not compressed, so set `Compression` and `BitsPerPixel` on the encoder to save scanned documents as fax. Palette pages are quantized and JPEG pages are compressed again, as they are when they are saved alone ([#512](https://github.com/PinataLabs/ImagePastel/issues/512)).
+
+- **The alpha type of a TIFF page no longer applies to the pages after it.** A page with four samples and no `ExtraSamples` entry, after a page with alpha, was loaded with the alpha type of that page, so its pixels could be wrong ([#512](https://github.com/PinataLabs/ImagePastel/issues/512)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features

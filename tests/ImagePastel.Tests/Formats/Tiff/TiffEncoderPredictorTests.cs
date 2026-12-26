@@ -88,17 +88,15 @@ public class TiffEncoderPredictorTests
         Assert.Equal(TiffPredictor.Horizontal, metadata.Predictor);
     }
 
-    // The options of all pages come from the first page.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Save_LoadedPagesWithDifferentDepthAndPredictor_KeepsThePixels(bool grayFirst)
     {
-        // If the first page is gray, all pages are saved as gray, so the other pages are gray too.
         var rgba = new TiffDecoderPredictorTests.Layout(Rgb, 4, 8);
-        var gray = new TiffDecoderPredictorTests.Layout(BlackIsZero, 1, grayFirst ? 8 : 16) { Compression = TiffCompression.Deflate };
+        var gray = new TiffDecoderPredictorTests.Layout(BlackIsZero, 1, 16) { Compression = TiffCompression.Deflate };
         using var first = Image.Load<Rgb24>(TiffDecoderPredictorTests.CreateTiff(grayFirst ? gray : rgba, TiffPredictor.Horizontal));
-        using var second = Image.Load<Rgb24>(TiffDecoderPredictorTests.CreateTiff(grayFirst ? gray with { Bits = 32 } : gray, TiffPredictor.None));
+        using var second = Image.Load<Rgb24>(TiffDecoderPredictorTests.CreateTiff(grayFirst ? rgba : gray, TiffPredictor.None));
         using var third = Image.Load<Rgb24>(TiffDecoderPredictorTests.CreateTiff(gray with { Bits = 32 }, TiffPredictor.Horizontal));
         first.Frames.AddFrame(second.Frames.RootFrame);
         first.Frames.AddFrame(third.Frames.RootFrame);
