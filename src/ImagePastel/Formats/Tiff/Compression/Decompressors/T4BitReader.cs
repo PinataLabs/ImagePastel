@@ -48,6 +48,11 @@ internal class T4BitReader : IDisposable
     private const int EndOfLineLength = 12;
 
     /// <summary>
+    /// The maximum length of a run. It is above every image width, and one more code cannot overflow the length.
+    /// </summary>
+    private const uint MaxRunLength = int.MaxValue;
+
+    /// <summary>
     /// The number of bytes that the codes without pixels can take in a row: a code for the end of the row, and a run of no
     /// white pixels before a row that starts with black.
     /// </summary>
@@ -343,6 +348,12 @@ internal class T4BitReader : IDisposable
         do
         {
             bool isFill = this.Value == 0 && this.AllowsFillBits;
+            if (isFill)
+            {
+                // More 0 bits make no difference, and the count must not overflow.
+                this.CurValueBitsRead = Math.Min(this.CurValueBitsRead, MaxCodeLength + 1);
+            }
+
             if (this.CurValueBitsRead > MaxCodeLength && !isFill)
             {
                 TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error: invalid code length read");
@@ -353,11 +364,11 @@ internal class T4BitReader : IDisposable
             {
                 if (this.IsWhiteRun)
                 {
-                    this.RunLength += this.WhiteMakeupCodeRunLength();
+                    this.AddToRun(this.WhiteMakeupCodeRunLength());
                 }
                 else
                 {
-                    this.RunLength += this.BlackMakeupCodeRunLength();
+                    this.AddToRun(this.BlackMakeupCodeRunLength());
                 }
 
                 this.isStartOfRow = false;
@@ -380,11 +391,11 @@ internal class T4BitReader : IDisposable
 
                 if (this.IsWhiteRun)
                 {
-                    this.RunLength += this.WhiteTerminatingCodeRunLength();
+                    this.AddToRun(this.WhiteTerminatingCodeRunLength());
                 }
                 else
                 {
-                    this.RunLength += this.BlackTerminatingCodeRunLength();
+                    this.AddToRun(this.BlackTerminatingCodeRunLength());
                 }
 
                 this.terminationCodeFound = true;
@@ -538,6 +549,9 @@ internal class T4BitReader : IDisposable
 
         return v;
     }
+
+    // A run can have any number of makeup codes. If its length overflowed, a run that is too long would look valid.
+    private void AddToRun(uint length) => this.RunLength = Math.Min(this.RunLength + length, MaxRunLength);
 
     private uint WhiteTerminatingCodeRunLength()
     {

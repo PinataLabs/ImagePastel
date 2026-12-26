@@ -23,6 +23,10 @@
 
 - **A damaged row in a Group 3 fax TIFF no longer shifts the rows after it.** If a row had too few pixels, or none, the rows after it started at the wrong place, without an exception. The next row now starts in its place, and the rest of the short row is a white run. If the last row of a strip was short, the file could throw `InvalidImageContentException`. It now loads ([#502](https://github.com/PinataLabs/ImagePastel/issues/502)).
 
+- **Group 3 fax TIFFs with fill bits, or without EOLs, load.** T.4 allows any number of zero bits before the code that ends a row (EOL), but the decoder threw `InvalidImageContentException` unless there were none, or few enough to fill a byte and `T4Options` said so. It also threw if the first row had no EOL before it. Both now load, whatever `T4Options` says. Zero bits after the last row are the end of the data, and the missing rows are white runs. A strip that holds only zero bits throws ([#523](https://github.com/PinataLabs/ImagePastel/issues/523)).
+
+- **A Group 3 fax TIFF with a row that is too long loads.** One row with more pixels than the image width stopped the whole file with `InvalidImageContentException`. The row is now cut at the width, and the next row starts after the next EOL. The file still throws if rows are missing and no EOL follows. A code that does not exist also still throws ([#524](https://github.com/PinataLabs/ImagePastel/issues/524)).
+
 - **A JPEG with only long Huffman codes decodes to the right pixels.** If a Huffman table had no code of 9 bits or fewer, the decoder could take too few bits for its first code. The rest of the scan was then read from the wrong position, and the image had wrong pixels without an exception. This applied to baseline and progressive files, and to JPEG strips in a TIFF ([#422](https://github.com/PinataLabs/ImagePastel/issues/422)).
 
 - **`JpegDecoder.Decode` without a pixel type throws `ArgumentException` for a stream that cannot seek.** It threw `NotSupportedException`. The overload with a pixel type already threw `ArgumentException`. `Image.Load` still accepts such a stream ([#429](https://github.com/PinataLabs/ImagePastel/issues/429)).

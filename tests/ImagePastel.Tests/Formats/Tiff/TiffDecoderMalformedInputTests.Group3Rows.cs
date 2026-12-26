@@ -61,6 +61,30 @@ public partial class TiffDecoderMalformedInputTests
     public void Decode_Group3DataEndsAfterARow_LeavesTheMissingRowsWhite(string bits)
         => AssertGroup3Rows(bits, HalfBlackRow, HalfBlackRow, WhiteRow, WhiteRow);
 
+    [Fact]
+    public void Decode_Group3LastByteIsPaddedWithOnes_LeavesTheMissingRowsWhite()
+    {
+        const string blackRow = Eol + White0 + Black16;
+
+        // The padding reads as a run of 7 white pixels.
+        AssertGroup3Rows(blackRow + blackRow + "1111", BlackRow, BlackRow, WhiteRow, WhiteRow);
+    }
+
+    // The makeup codes add up to 2^32, so in 32 bits the first run has 8 pixels.
+    [Theory]
+    [InlineData(TiffCompression.Ccitt1D)]
+    [InlineData(TiffCompression.CcittGroup3Fax)]
+    public void Decode_RunLengthAbove32Bits_ThrowsInvalidImageContentException(TiffCompression compression)
+    {
+        // Two codes for 2560 white pixels have 24 bits.
+        byte[] makeupCodes = Enumerable.Repeat(new byte[] { 0x01, 0xF0, 0x1F }, 838860).SelectMany(b => b).ToArray();
+        byte[] strip = makeupCodes.Concat(ToGroup3Bytes("000000011111" + "010011001" + HalfBlackCodes, 1)).ToArray();
+        TiffPage page = TiffPage.Create(16, 1, new ushort[] { 1 }, TiffPhotometricInterpretation.WhiteIsZero, false, 1, new[] { strip });
+        page.Compression = compression;
+
+        Assert.Throws<InvalidImageContentException>(() => Decode<L8>(BuildTiff(page)));
+    }
+
     [Theory]
     [InlineData(EolRow + Zeros20 + Eol + White4 + Zeros20 + Eol + White0 + Black16 + EolRow)]
     [InlineData(HalfBlackCodes + Eol + White4 + Zeros20 + Eol + White0 + Black16 + EolRow)]

@@ -79,7 +79,8 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
         {
             long start = bitReader.BitPosition;
             bool isFirstCode = start == 0;
-            if (isFirstCode || bitReader.HasMoreData)
+            bool isLastByte = !isFirstCode && !bitReader.HasMoreData;
+            if (!isLastByte)
             {
                 bitReader.ReadNextRun();
             }
@@ -92,6 +93,12 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
             // A row that is too long is cut at the width, and the next one starts after the next EOL.
             uint runLength = bitReader.RunLength;
             uint pixelsLeft = (uint)this.width - pixelWritten;
+            if (isLastByte && runLength > pixelsLeft)
+            {
+                // The padding can be 1 bits, which read as a run.
+                return;
+            }
+
             bool isRowTooLong = rowsEndAtEol && runLength > pixelsLeft;
             if (isRowTooLong)
             {
