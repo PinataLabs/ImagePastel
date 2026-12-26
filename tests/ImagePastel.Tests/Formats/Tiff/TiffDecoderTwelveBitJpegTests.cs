@@ -94,8 +94,11 @@ public class TiffDecoderTwelveBitJpegTests
 
         using Image<Rgb48> actual = Image.Load<Rgb48>(Build(Rgb, 12, expected.Width, expected.Height, expected.Height, false, jpeg));
 
-        Assert.Equal(Pixels(expected), Pixels(actual));
+        // The two decoders scale to 16 bits in single precision and can differ by one there, but not in the 12-bit samples.
+        Assert.Equal(Pixels(expected).Select(TwelveBitSamples), Pixels(actual).Select(TwelveBitSamples));
         Assert.True(Pixels(actual).Select(p => p.G).Distinct().Count() > 256);
+
+        static (double R, double G, double B) TwelveBitSamples(Rgb48 p) => (Math.Round(p.R * 4095D / 65535), Math.Round(p.G * 4095D / 65535), Math.Round(p.B * 4095D / 65535));
     }
 
     [Theory]

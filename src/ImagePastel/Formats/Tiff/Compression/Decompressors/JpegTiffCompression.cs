@@ -3,7 +3,6 @@
 
 using System;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg;
@@ -92,6 +91,11 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         this.hasYCbCrSubSampling = hasYCbCrSubSampling;
     }
 
+    /// <summary>
+    /// Gets the size (in bytes) of a row of the strip buffer.
+    /// </summary>
+    private long StripBytesPerRow => (((long)this.Width * this.samplesPerStrip * this.bitsPerSample) + 7) / 8;
+
     private bool IsGray => this.photometricInterpretation is TiffPhotometricInterpretation.BlackIsZero or TiffPhotometricInterpretation.WhiteIsZero;
 
     /// <summary>
@@ -153,13 +157,20 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     {
         // The samples in the strip give the output format. A plane of a color image holds one sample per pixel.
         // VerifyComponentCount refuses the counts other than 1 and 3.
-        if (this.samplesPerStrip == 1)
+        switch (this.samplesPerStrip)
         {
-            this.DecompressStrip<L8>(stream, stripHeight, buffer);
-        }
-        else
-        {
-            this.DecompressStrip<Rgb24>(stream, stripHeight, buffer);
+            case 1 when this.bitsPerSample == 12:
+                this.DecompressStrip<L16>(stream, stripHeight, buffer);
+                break;
+            case 1:
+                this.DecompressStrip<L8>(stream, stripHeight, buffer);
+                break;
+            case 3 when this.bitsPerSample == 12:
+                this.DecompressStrip<Rgb48>(stream, stripHeight, buffer);
+                break;
+            default:
+                this.DecompressStrip<Rgb24>(stream, stripHeight, buffer);
+                break;
         }
     }
 
@@ -187,7 +198,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     {
         // TODO: Should we pass through the CancellationToken from the tiff decoder?
         long start = stream.Position;
-        int maxRows = Math.Max(buffer.Length / (this.Width * Unsafe.SizeOf<TPixel>()), stripHeight);
+        int maxRows = Math.Max((int)(buffer.Length / this.StripBytesPerRow), stripHeight);
         int SelectRows(JpegFrame header) => this.SelectRows(header, stripHeight, maxRows);
 
         using TiffJpegSpectralConverter<TPixel> converter = this.CreateConverter<TPixel>();
@@ -252,11 +263,17 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     }
 
     /// <summary>
-    /// Checks the width of a frame, and selects the rows to decode. Rows past the end of the strip are ignored, but the
-    /// frame header can claim 65,535 of them.
+    /// Checks the precision and the width of a frame, and selects the rows to decode. Rows past the end of the
+    /// strip are ignored, but the frame header can claim 65,535 of them.
     /// </summary>
     private int SelectRows(JpegFrame header, int stripHeight, int maxRows)
     {
+        // The samples of a 12-bit frame can be rounded to the 8 bits of the image.
+        if (header.Precision != this.bitsPerSample && !(header.Precision == 12 && this.bitsPerSample == 8))
+        {
+            this.ThrowUnsupportedPrecision(header);
+        }
+
         if (header.PixelWidth != this.Width)
         {
             if (this.MustFillTheStrip(header))
@@ -282,7 +299,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     {
         if (this.bitsPerSample != 8 || frame.Precision != 8)
         {
-            TiffThrowHelper.ThrowNotSupported($"A TIFF image with {this.bitsPerSample} bits per sample and JPEG strips of {frame.Precision} bits is not supported.");
+            this.ThrowUnsupportedPrecision(frame);
         }
 
         if (frame.PixelWidth == this.Width && frame.PixelHeight >= stripHeight)
@@ -302,21 +319,49 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip is {frame.PixelWidth} pixels wide and {frame.PixelHeight} pixels high, but needs {this.Width} by {stripHeight} pixels.");
     }
 
+    private void ThrowUnsupportedPrecision(JpegFrame frame)
+        => TiffThrowHelper.ThrowNotSupported($"A TIFF image with {this.bitsPerSample} bits per sample and JPEG strips of {frame.Precision} bits is not supported.");
+
     private void CopyImageBytesToBuffer<TPixel>(Span<byte> buffer, Buffer2D<TPixel> pixelBuffer)
         where TPixel : unmanaged
     {
         // Rows past the end of the strip are ignored, as LZW ignores data past the end of the strip.
-        int offset = 0;
-        for (int y = 0; y < pixelBuffer.Height; y++)
+        int rows = (int)Math.Min(pixelBuffer.Height, buffer.Length / this.StripBytesPerRow);
+        for (int y = 0; y < rows; y++)
         {
-            Span<byte> row = MemoryMarshal.AsBytes(pixelBuffer.DangerousGetRowSpan(y));
-            if (row.Length > buffer.Length - offset)
+            Span<TPixel> row = pixelBuffer.DangerousGetRowSpan(y);
+            Span<byte> destination = buffer.Slice((int)(y * this.StripBytesPerRow));
+            if (this.bitsPerSample == 12)
             {
-                break;
+                Pack12BitSamples(MemoryMarshal.Cast<TPixel, ushort>(row), destination);
             }
+            else
+            {
+                MemoryMarshal.AsBytes(row).CopyTo(destination);
+            }
+        }
+    }
 
-            row.CopyTo(buffer.Slice(offset));
-            offset += row.Length;
+    /// <summary>
+    /// Writes samples of 16 bits as samples of 12 bits, two in three bytes. This gives back the 12-bit samples that the
+    /// JPEG decoder scaled to 16 bits.
+    /// </summary>
+    private static void Pack12BitSamples(ReadOnlySpan<ushort> samples, Span<byte> destination)
+    {
+        int offset = 0;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            uint sample = ((samples[i] * 4095U) + 32767) / 65535;
+            if (i % 2 == 0)
+            {
+                destination[offset++] = (byte)(sample >> 4);
+                destination[offset] = (byte)(sample << 4);
+            }
+            else
+            {
+                destination[offset++] |= (byte)(sample >> 8);
+                destination[offset++] = (byte)sample;
+            }
         }
     }
 
