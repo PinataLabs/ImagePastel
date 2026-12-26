@@ -260,7 +260,7 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
 
             // Execute the bulk pixel format conversion for the current row
             Span<TPixel> sourceRow = this.sourcePixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, span);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, span, PixelConversionModifiers.Scale);
 
             ref Vector4 sourceBase = ref MemoryMarshal.GetReference(span);
             ref ComplexVector4 targetStart = ref MemoryMarshal.GetReference(targetBuffer);
@@ -320,7 +320,11 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
         public void Invoke(int y, Span<Vector4> span)
         {
             Span<TPixel> targetRowSpan = this.targetPixels.DangerousGetRowSpan(y).Slice(this.bounds.X);
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, targetRowSpan.Slice(0, span.Length), span);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, targetRowSpan.Slice(0, span.Length), span, PixelConversionModifiers.Scale);
+
+            // Some formats can hold colors below 0, which have no root.
+            Numerics.Clamp(MemoryMarshal.Cast<Vector4, float>(span), 0, float.PositiveInfinity);
+
             ref Vector4 baseRef = ref MemoryMarshal.GetReference(span);
 
             for (int x = 0; x < this.bounds.Width; x++)
@@ -332,7 +336,7 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
             }
 
             Numerics.Premultiply(span);
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, span, targetRowSpan);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, span, targetRowSpan, PixelConversionModifiers.Scale);
         }
     }
 
@@ -362,12 +366,15 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
         {
             Span<TPixel> targetRowSpan = this.targetPixels.DangerousGetRowSpan(y).Slice(this.bounds.X);
 
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, targetRowSpan.Slice(0, span.Length), span);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, targetRowSpan.Slice(0, span.Length), span, PixelConversionModifiers.Scale);
+
+            // Some formats can hold colors below 0, which have no root.
+            Numerics.Clamp(MemoryMarshal.Cast<Vector4, float>(span), 0, float.PositiveInfinity);
 
             Numerics.CubePowOnXYZ(span);
             Numerics.Premultiply(span);
 
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, span, targetRowSpan);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, span, targetRowSpan, PixelConversionModifiers.Scale);
         }
     }
 
@@ -416,7 +423,7 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
                 v.Z = MathF.Pow(v.Z, this.inverseGamma);
             }
 
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, sourceRowSpan, targetPixelSpan);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, sourceRowSpan, targetPixelSpan, PixelConversionModifiers.Scale);
         }
     }
 
@@ -454,7 +461,7 @@ internal class BokehBlurProcessor<TPixel> : ImageProcessor<TPixel>
 
             Span<TPixel> targetPixelSpan = this.targetPixels.DangerousGetRowSpan(y).Slice(this.bounds.X);
 
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, sourceRowSpan, targetPixelSpan);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, sourceRowSpan, targetPixelSpan, PixelConversionModifiers.Scale);
         }
     }
 }
