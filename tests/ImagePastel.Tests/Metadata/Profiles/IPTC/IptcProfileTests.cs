@@ -181,6 +181,93 @@ public class IptcProfileTests
         ContainsIptcValue(iptcValues, IptcTag.Caption, expectedCaption);
     }
 
+    // 32,767 bytes is the most that a standard DataSet holds. At 65,536 bytes a 16-bit size wraps to 0.
+    [Theory]
+    [InlineData(32767)]
+    [InlineData(32768)]
+    [InlineData(65535)]
+    [InlineData(65536)]
+    [InlineData(100000)]
+    public void IptcProfile_WithLongValue_KeepsItAndTheValuesAfterIt(int length)
+    {
+        var profile = new IptcProfile();
+        profile.SetValue(IptcTag.Caption, new string('a', length), strict: false);
+        profile.SetValue(IptcTag.City, "after");
+
+        profile.UpdateData();
+        var actual = new IptcProfile(profile.Data);
+
+        Assert.Equal(profile.Values, actual.Values);
+    }
+
+    [Fact]
+    public void IptcProfile_WithLongValue_TiffRoundTrip_KeepsAllValues()
+    {
+        using var image = new Image<Rgba32>(1, 1);
+        var profile = new IptcProfile();
+        profile.SetValue(IptcTag.Caption, new string('a', 40000), strict: false);
+        profile.SetValue(IptcTag.City, "after");
+        image.Frames.RootFrame.Metadata.IptcProfile = profile;
+
+        using var stream = new MemoryStream();
+        image.SaveAsTiff(stream);
+        stream.Position = 0;
+        using var output = Image.Load<Rgba32>(stream);
+
+        Assert.Equal(profile.Values, output.Frames.RootFrame.Metadata.IptcProfile.Values);
+    }
+
+    // IIM 4.2, section 1.5 (c): the top bit of the size marks an extended DataSet, and the other bits hold
+    // the length of the size that follows.
+    [Fact]
+    public void IptcProfile_WithLongValue_WritesExtendedDataSet()
+    {
+        var profile = new IptcProfile();
+        profile.SetValue(IptcTag.Caption, new string('a', 32768), strict: false);
+
+        profile.UpdateData();
+
+        byte[] expected = { 0x1C, 0x02, (byte)IptcTag.Caption, 0x80, 0x04, 0x00, 0x00, 0x80, 0x00, (byte)'a' };
+        Assert.Equal(expected, profile.Data.AsSpan(0, expected.Length).ToArray());
+        Assert.Equal(9 + 32768, profile.Data.Length);
+    }
+
+    // Other writers can use a shorter or longer size field, also for a value that a standard DataSet can hold.
+    [Theory]
+    [InlineData(new byte[] { 0x80, 0x01, 0x02 })]
+    [InlineData(new byte[] { 0x80, 0x02, 0x00, 0x02 })]
+    [InlineData(new byte[] { 0x80, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02 })]
+    public void IptcProfile_ReadsExtendedDataSet(byte[] size)
+    {
+        byte[] data = new byte[] { 0x1C, 0x02, (byte)IptcTag.Caption }
+            .Concat(size)
+            .Concat(new byte[] { (byte)'h', (byte)'i', 0x1C, 0x02, (byte)IptcTag.City, 0x00, 0x01, (byte)'x' })
+            .ToArray();
+
+        var profile = new IptcProfile(data);
+
+        Assert.Equal(new[] { "hi", "x" }, profile.Values.Select(v => v.Value));
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x80, 0x00 })]
+    [InlineData(new byte[] { 0x80, 0x04, 0x00, 0x00 })]
+    [InlineData(new byte[] { 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01 })]
+    [InlineData(new byte[] { 0x80, 0x04, 0x00, 0x00, 0x00, 0x09, (byte)'a' })]
+    [InlineData(new byte[] { 0x80, 0x04, 0x7F, 0xFF, 0xFF, 0xFF, (byte)'a' })]
+    [InlineData(new byte[] { 0x80, 0x04, 0xFF, 0xFF, 0xFF, 0xFF, (byte)'a' })]
+    [InlineData(new byte[] { 0x80, 0x09, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, (byte)'a' })]
+    public void IptcProfile_WithCorruptExtendedDataSet_KeepsTheValuesBeforeIt(byte[] sizeAndData)
+    {
+        byte[] data = new byte[] { 0x1C, 0x02, (byte)IptcTag.City, 0x00, 0x01, (byte)'x', 0x1C, 0x02, (byte)IptcTag.Caption }
+            .Concat(sizeAndData)
+            .ToArray();
+
+        var profile = new IptcProfile(data);
+
+        Assert.Equal("x", Assert.Single(profile.Values).Value);
+    }
+
     [Fact]
     public void IptcProfile_WithUtf8Data_WritesEnvelopeRecord_Works()
     {

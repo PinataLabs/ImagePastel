@@ -23,6 +23,8 @@
 
 - **Transparent pixels of float images no longer become NaN.** Rotating, skewing, transforming, resizing or blurring an `RgbaVector` image divided 0 by 0 where the result is transparent. Those pixels are now 0. For the same reason, some of these operations threw `OverflowException` for `Short4`, `NormalizedShort4` and `NormalizedByte4` images, and gave `HalfVector4` pixels wrong colors ([#528](https://github.com/PinataLabs/ImagePastel/issues/528)).
 
+- **An IPTC value over 32,767 bytes is kept.** Such a value, set with `strict: false`, was lost when a saved TIFF was loaded, with every value after it. Saving it as JPEG threw `ImageFormatException`. These values are now written as extended DataSets, as IPTC IIM 4.2 defines, and extended DataSets from other programs are read ([#478](https://github.com/PinataLabs/ImagePastel/issues/478)).
+
 - **A Group 4 fax TIFF with fewer rows than declared loads.** If the data of a strip ended after a complete row, with or without the end marker (EOFB), the file threw `InvalidImageContentException`. The missing rows are now white runs, as TIFF 6.0 says and as Pillow and ImageMagick show them. In a `BlackIsZero` file, that color is black. A strip whose data ends inside a row still throws ([#501](https://github.com/PinataLabs/ImagePastel/issues/501)).
 
 - **A damaged row in a Group 3 fax TIFF no longer shifts the rows after it.** If a row had too few pixels, or none, the rows after it started at the wrong place, without an exception. The next row now starts in its place, and the rest of the short row is a white run. If the last row of a strip was short, the file could throw `InvalidImageContentException`. It now loads ([#502](https://github.com/PinataLabs/ImagePastel/issues/502)).
