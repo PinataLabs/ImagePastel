@@ -225,7 +225,8 @@ internal sealed class TgaEncoderCore : IImageEncoderInternals
     }
 
     /// <summary>
-    /// Finds consecutive pixels which have the same value.
+    /// Finds consecutive pixels which have the same value. The search ends at the end of the row,
+    /// because the specification does not allow packets that cross rows.
     /// </summary>
     /// <typeparam name="TPixel">The pixel type.</typeparam>
     /// <param name="pixels">The pixels of the image.</param>
@@ -236,29 +237,19 @@ internal sealed class TgaEncoderCore : IImageEncoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         byte equalPixelCount = 0;
-        bool firstRow = true;
         TPixel startPixel = pixels[xStart, yStart];
-        for (int y = yStart; y < pixels.Height; y++)
+        for (int x = xStart + 1; x < pixels.Width; x++)
         {
-            for (int x = firstRow ? xStart + 1 : 0; x < pixels.Width; x++)
+            if (!startPixel.Equals(pixels[x, yStart]))
             {
-                TPixel nextPixel = pixels[x, y];
-                if (startPixel.Equals(nextPixel))
-                {
-                    equalPixelCount++;
-                }
-                else
-                {
-                    return equalPixelCount;
-                }
-
-                if (equalPixelCount >= 127)
-                {
-                    return equalPixelCount;
-                }
+                return equalPixelCount;
             }
 
-            firstRow = false;
+            equalPixelCount++;
+            if (equalPixelCount >= 127)
+            {
+                return equalPixelCount;
+            }
         }
 
         return equalPixelCount;
