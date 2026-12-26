@@ -33,6 +33,11 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
     public long ExcessByteCount { get; protected set; }
 
     /// <summary>
+    /// Gets or sets the number of bytes of the output buffer that the last strip held. Only PackBits, LZW and Deflate report it.
+    /// </summary>
+    public int DecompressedByteCount { get; protected set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether <see cref="ExcessByteCount"/> must be exact. Otherwise, it can be up to the
     /// byte count of the strip.
     /// </summary>
@@ -72,6 +77,7 @@ internal abstract class TiffBaseDecompressor : TiffBaseCompression
         int byteCount = (int)Math.Min(stripByteCount, streamLength - stripStart);
 
         this.ExcessByteCount = 0;
+        this.DecompressedByteCount = 0;
 
         // The strips of an image share the buffer. Rows that this strip does not hold must be 0, not rows of the strip before.
         if (!this.ClearsMissingSamples)

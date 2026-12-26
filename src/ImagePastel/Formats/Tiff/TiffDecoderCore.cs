@@ -38,6 +38,16 @@ internal class TiffDecoderCore : IImageDecoderInternals
     private const long DirectoryValueBudgetBase = 64L << 20;
 
     /// <summary>
+    /// The default of both YCbCrSubsampling values (TIFF 6.0, section 21).
+    /// </summary>
+    private const ushort DefaultYcbcrSubsampling = 2;
+
+    /// <summary>
+    /// The number of strips that are measured to find out whether YCbCr data is subsampled.
+    /// </summary>
+    private const int MaxMeasuredStrips = 4;
+
+    /// <summary>
     /// Used for allocating memory during processing operations.
     /// </summary>
     private readonly MemoryAllocator memoryAllocator;
@@ -71,6 +81,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
     /// The stream to decode from.
     /// </summary>
     private BufferedReadStream inputStream;
+
+    /// <summary>
+    /// The input stream with the bits of each byte reversed, or null until a strip needs it.
+    /// </summary>
+    private BufferedReadStream bitReversedStream;
 
     /// <summary>
     /// The limit of the bytes that do not explain the time to decode the strips, over all pages.
@@ -252,6 +267,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
 
             throw;
         }
+        finally
+        {
+            this.bitReversedStream?.Dispose();
+            this.bitReversedStream = null;
+        }
     }
 
     /// <inheritdoc/>
@@ -309,6 +329,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         TiffDecoderOptionsParser.VerifyLayout(tags);
+        TiffDecoderOptionsParser.VerifySampleSize(tags);
         TiffFrameMetadata tiffFrameMetaData = imageFrameMetaData.GetTiffMetadata();
         TiffFrameMetadata.Parse(tiffFrameMetaData, tags);
 
@@ -346,6 +367,15 @@ internal class TiffDecoderCore : IImageDecoderInternals
 
         try
         {
+            // JPEG data has its own subsampling.
+            if (this.ColorType is TiffColorType.YCbCr or TiffColorType.YCbCrPlanar
+                && this.YcbcrSubSampling is null
+                && this.CompressionType != TiffDecoderCompressionType.Jpeg
+                && !this.IsStoredWithoutSubsampling(width, height, rowsPerStrip, stripOffsets.Span, stripByteCounts.Span))
+            {
+                this.YcbcrSubSampling = new[] { DefaultYcbcrSubsampling, DefaultYcbcrSubsampling };
+            }
+
             if (this.PlanarConfiguration == TiffPlanarConfiguration.Planar)
             {
                 this.DecodeStripsPlanar(
@@ -523,6 +553,114 @@ internal class TiffDecoderCore : IImageDecoderInternals
     }
 
     /// <summary>
+    /// Gets a value indicating whether YCbCr data without a YCbCrSubsampling entry is not subsampled. That breaks TIFF 6.0,
+    /// but some files are so. The size of the strips, or of those of the Cb plane, shows it. Damage makes strips smaller, so
+    /// one strip that holds a sample for each pixel is enough.
+    /// </summary>
+    private bool IsStoredWithoutSubsampling(int width, int height, int rowsPerStrip, ReadOnlySpan<ulong> stripOffsets, ReadOnlySpan<ulong> stripByteCounts)
+    {
+        // TIFF 6.0 does not allow subsampled data in strips that do not hold a whole block.
+        if (width < DefaultYcbcrSubsampling || rowsPerStrip < DefaultYcbcrSubsampling)
+        {
+            return true;
+        }
+
+        int firstStrip = this.ColorType == TiffColorType.YCbCrPlanar ? stripOffsets.Length / this.BitsPerSample.Channels : 0;
+        ulong fileLength = (ulong)this.inputStream.Length;
+        int cutStrip = -1;
+        int measured = 0;
+        int top = 0;
+        for (int i = firstStrip; i < stripOffsets.Length && top < height && measured < MaxMeasuredStrips; i++)
+        {
+            int rows = Math.Min(rowsPerStrip, height - top);
+            top += rows;
+            if (stripByteCounts[i] == 0)
+            {
+                continue;
+            }
+
+            if (stripByteCounts[i] > fileLength || stripOffsets[i] > fileLength - stripByteCounts[i])
+            {
+                cutStrip = cutStrip < 0 ? i : cutStrip;
+                continue;
+            }
+
+            // The last strip can have fewer rows than the others, but the data of all of them. Use it only if it must do.
+            if (rows < rowsPerStrip && (measured > 0 || rows < DefaultYcbcrSubsampling))
+            {
+                break;
+            }
+
+            if (this.HoldsASampleForEachPixel(width, rows, stripOffsets[i], stripByteCounts[i], isCut: false))
+            {
+                return true;
+            }
+
+            measured++;
+        }
+
+        if (measured > 0 || cutStrip < 0)
+        {
+            return measured == 0;
+        }
+
+        int cutRows = (int)Math.Min(rowsPerStrip, height - ((long)(cutStrip - firstStrip) * rowsPerStrip));
+        return cutRows < DefaultYcbcrSubsampling || this.HoldsASampleForEachPixel(width, cutRows, stripOffsets[cutStrip], stripByteCounts[cutStrip], isCut: true);
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the size of a strip of YCbCr data, or of a strip of the Cb plane, is the one of data
+    /// that is not subsampled. The strip does not count towards the <see cref="StripReadLimit"/>, because it is decoded again
+    /// for its pixels and counts then.
+    /// </summary>
+    private bool HoldsASampleForEachPixel(int width, int rows, ulong stripOffset, ulong stripByteCount, bool isCut)
+    {
+        bool planar = this.ColorType == TiffColorType.YCbCrPlanar;
+        long bytesPerRow = this.CalculateBytesPerRow(width, planar ? 1 : -1);
+        long fullBytes = bytesPerRow * rows;
+        long blocks = (long)Numerics.DivideCeil((uint)width, DefaultYcbcrSubsampling) * Numerics.DivideCeil((uint)rows, DefaultYcbcrSubsampling);
+        long subsampledBytes = planar ? blocks : blocks * ((DefaultYcbcrSubsampling * DefaultYcbcrSubsampling) + 2);
+        if (this.CompressionType is not (TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.Lzw or TiffDecoderCompressionType.Deflate))
+        {
+            return IsNearestToFull((long)Math.Min(stripByteCount, long.MaxValue));
+        }
+
+        this.CalculateRowsPerBand(width, rows, bytesPerRow);
+        using IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>((int)fullBytes);
+        using TiffBaseDecompressor decompressor = TiffDecompressorsFactory.Create(
+            this.Configuration,
+            this.CompressionType,
+            this.memoryAllocator,
+            this.PhotometricInterpretation,
+            width,
+            this.BitsPerPixel,
+            this.ColorType,
+            TiffPredictor.None,
+            this.FaxCompressionOptions,
+            this.JpegTables,
+            this.BitsPerSample.Channels,
+            this.BitsPerSample.Channel0,
+            this.YcbcrSubSampling,
+            this.FillOrder,
+            this.byteOrder);
+
+        Span<byte> data = buffer.GetSpan();
+        decompressor.Decompress(this.GetStripStream(), stripOffset, stripByteCount, rows, data);
+        if (!isCut)
+        {
+            return IsNearestToFull(decompressor.DecompressedByteCount);
+        }
+
+        // An error in a strip that is cut by the end of the file is ignored. The decompressor then reports too few bytes, but
+        // the ones that it wrote are in the buffer, and the others are 0.
+        Span<byte> rest = data.Slice((int)subsampledBytes);
+        return decompressor.DecompressedByteCount > subsampledBytes || rest[0] != 0 || !rest.Slice(1).SequenceEqual(rest.Slice(0, rest.Length - 1));
+
+        // A strip can be a little short, or have bytes after its rows.
+        bool IsNearestToFull(long bytes) => Math.Abs(bytes - fullBytes) <= Math.Abs(bytes - subsampledBytes);
+    }
+
+    /// <summary>
     /// Gets a value indicating whether the data is subsampled YCbCr, which is stored in blocks of several rows.
     /// </summary>
     private bool IsSubsampled()
@@ -567,6 +705,28 @@ internal class TiffDecoderCore : IImageDecoderInternals
         && this.PhotometricInterpretation != TiffPhotometricInterpretation.YCbCr;
 
     /// <summary>
+    /// Gets the stream to read the strips from. It undoes FillOrder 2, except for the CCITT decompressors, which do that
+    /// themselves, and for JPEG data, whose bits other readers do not reverse either.
+    /// </summary>
+    private BufferedReadStream GetStripStream()
+    {
+        if (this.FillOrder != TiffFillOrder.LeastSignificantBitFirst
+            || this.CompressionType is not (TiffDecoderCompressionType.None or TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.Lzw or TiffDecoderCompressionType.Deflate))
+        {
+            return this.inputStream;
+        }
+
+        if (this.bitReversedStream is null)
+        {
+            // BufferedReadStream cannot start at a position above int.MaxValue.
+            this.inputStream.Position = 0;
+            this.bitReversedStream = new BufferedReadStream(this.Configuration, new BitReversedStream(this.inputStream));
+        }
+
+        return this.bitReversedStream;
+    }
+
+    /// <summary>
     /// Decompresses a band of rows of a strip into the buffer.
     /// </summary>
     /// <param name="decompressor">The decompressor.</param>
@@ -609,7 +769,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         decompressor.MeasureExactly = this.stripReadLimit.CountsMoreThanTheFile;
-        decompressor.Decompress(this.inputStream, stripOffset, stripByteCount, bandHeight, buffer);
+        decompressor.Decompress(this.GetStripStream(), stripOffset, stripByteCount, bandHeight, buffer);
         this.stripReadLimit.Add(decompressor.ExcessByteCount);
     }
 

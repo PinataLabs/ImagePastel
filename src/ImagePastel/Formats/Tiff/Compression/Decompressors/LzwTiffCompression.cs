@@ -42,7 +42,7 @@ internal sealed class LzwTiffCompression : TiffBaseDecompressor
     /// <inheritdoc/>
     protected override void Decompress(BufferedReadStream stream, int byteCount, int stripHeight, Span<byte> buffer)
     {
-        this.decoder.DecodePixels(stream, buffer);
+        this.DecompressedByteCount = this.decoder.DecodePixels(stream, buffer);
 
         if (this.Predictor == TiffPredictor.Horizontal)
         {
