@@ -154,6 +154,56 @@ public class TiffDecoderSubsamplingTests
         }
     }
 
+    // The bytes after a row must not make it look like a block, and the end of a strip without an end code is not an error.
+    [Theory]
+    [InlineData(TiffCompression.None, 3, 0)]
+    [InlineData(TiffCompression.PackBits, 3, 0)]
+    [InlineData(TiffCompression.Lzw, 3, 0)]
+    [InlineData(TiffCompression.Deflate, 3, 0)]
+    [InlineData(TiffCompression.Lzw, 0, 1)]
+    public void Decode_OneRowStripsWithOtherByteCounts_AreNotSubsampled(TiffCompression compression, int padding, int uncounted)
+    {
+        var layout = new Layout(15, 8, 1, compression, false, 1) { Padding = padding, Uncounted = uncounted };
+
+        using Image<Rgb24> expected = CreateExpected(layout);
+        using Image<Rgb24> actual = Image.Load<Rgb24>(CreateTiff(layout, hasEntry: false));
+
+        ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    // The end of the file cuts the strip, so the bad codes before it are not an error.
+    [Theory]
+    [InlineData(TiffCompression.PackBits)]
+    [InlineData(TiffCompression.Lzw)]
+    [InlineData(TiffCompression.Deflate)]
+    public void Decode_StripCutByTheEndOfTheFileAfterBadCodes_KeepsTheRowsBeforeThem(TiffCompression compression)
+    {
+        var layout = new Layout(64, 64, 64, compression, false, 1);
+        byte[] strip = Encode(CreateRows(layout, 0, 0, layout.Height), compression);
+        strip.AsSpan(strip.Length - 12, 3).Fill(0xFF);
+
+        using Image<Rgb24> expected = CreateExpected(layout);
+        using Image<Rgb24> actual = Image.Load<Rgb24>(CreateTiffThatEndsInAStrip(layout, new[] { strip }, 0, strip.Length - 1));
+
+        AssertRowsEqual(expected, actual, 0, 50);
+    }
+
+    [Theory]
+    [MemberData(nameof(Layouts))]
+    public void Decode_FirstStripCutByTheEndOfTheFile_KeepsTheOtherStrips(TiffCompression compression, bool planar, int subsampling)
+    {
+        var layout = new Layout(16, 16, 8, compression, planar, subsampling);
+        byte[][] strips = Enumerable.Range(0, planar ? 6 : 2)
+            .Select(i => Encode(CreateRows(layout, i / 2, (i % 2) * 8, 8), compression)).ToArray();
+
+        // The first strip, or the first one of the Cb plane, is the last one in the file.
+        int cut = planar ? 2 : 0;
+        using Image<Rgb24> expected = CreateExpected(layout);
+        using Image<Rgb24> actual = Image.Load<Rgb24>(CreateTiffThatEndsInAStrip(layout, strips, cut, strips[cut].Length / 4));
+
+        AssertRowsEqual(expected, actual, 8, 16);
+    }
+
     [Theory]
     [MemberData(nameof(Layouts))]
     public void Decode_DamagedStripsWithoutSubsamplingEntry_LoadsOrThrowsInvalidImageContentException(TiffCompression compression, bool planar, int subsampling)
@@ -234,6 +284,56 @@ public class TiffDecoderSubsamplingTests
         return stream.ToArray();
     }
 
+    private static byte[] CreateTiffThatEndsInAStrip(Layout layout, byte[][] strips, int lastStrip, int lastStripBytes)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        (ushort Tag, ushort Type, uint[] Values)[] entries =
+        {
+            (256, 4, new[] { (uint)layout.Width }),
+            (257, 4, new[] { (uint)layout.Height }),
+            (258, 3, new uint[] { 8, 8, 8 }),
+            (259, 3, new[] { (uint)layout.Compression }),
+            (262, 3, new uint[] { 6 }),
+            (273, 4, new uint[strips.Length]),
+            (277, 3, new uint[] { 3 }),
+            (278, 4, new[] { (uint)layout.RowsPerStrip }),
+            (279, 4, strips.Select(s => (uint)s.Length).ToArray()),
+            (284, 3, new[] { layout.Planar ? 2U : 1U }),
+        };
+        int SizeOf((ushort Tag, ushort Type, uint[] Values) entry) => entry.Values.Length * (entry.Type == 3 ? 2 : 4);
+        int valuesOffset = 8 + 2 + (entries.Length * 12) + 4;
+        int offset = valuesOffset + entries.Select(SizeOf).Where(s => s > 4).Sum();
+        int[] order = Enumerable.Range(0, strips.Length).Where(i => i != lastStrip).Append(lastStrip).ToArray();
+        foreach (int i in order)
+        {
+            entries[5].Values[i] = (uint)offset;
+            offset += strips[i].Length;
+        }
+
+        writer.Write(new byte[] { 0x49, 0x49, 42, 0, 8, 0, 0, 0 });
+        writer.Write((ushort)entries.Length);
+        var values = new List<byte>();
+        foreach ((ushort Tag, ushort Type, uint[] Values) entry in entries)
+        {
+            byte[] bytes = entry.Values.SelectMany(v => BitConverter.GetBytes(v).Take(entry.Type == 3 ? 2 : 4)).ToArray();
+            writer.Write(entry.Tag);
+            writer.Write(entry.Type);
+            writer.Write(entry.Values.Length);
+            writer.Write(bytes.Length > 4 ? BitConverter.GetBytes(valuesOffset + values.Count) : bytes.Concat(new byte[4]).Take(4).ToArray());
+            values.AddRange(bytes.Length > 4 ? bytes : Array.Empty<byte>());
+        }
+
+        writer.Write(0);
+        writer.Write(values.ToArray());
+        foreach (int i in order)
+        {
+            writer.Write(strips[i], 0, i == lastStrip ? lastStripBytes : strips[i].Length);
+        }
+
+        return stream.ToArray();
+    }
+
     // Each 2x2 block has one color, so that both layouts give the same pixels.
     private static byte[] ColorAt(int x, int y)
     {
@@ -270,7 +370,8 @@ public class TiffDecoderSubsamplingTests
                 byte[] rows = CreateRows(layout, plane, top, Math.Min(layout.RowsPerStrip, layout.Height - top));
                 byte[] data = rows.Take(rows.Length - (int)Math.Ceiling(rows.Length * layout.Missing)).Concat(new byte[layout.Padding]).ToArray();
                 bool isEmpty = layout.HasEmptyFirstStrip && top == 0 && (!layout.Planar || plane == 1);
-                strips.Add(isEmpty ? Array.Empty<byte>() : Encode(data, layout.Compression));
+                byte[] encoded = Encode(data, layout.Compression);
+                strips.Add(isEmpty ? Array.Empty<byte>() : encoded.Take(encoded.Length - layout.Uncounted).ToArray());
             }
         }
 
@@ -363,6 +464,9 @@ public class TiffDecoderSubsamplingTests
 
         // The part of the bytes that is missing at the end of each strip.
         public double Missing { get; init; }
+
+        // The number of encoded bytes that are missing at the end of each strip.
+        public int Uncounted { get; init; }
 
         // Whether the first strip, or the first one of the Cb plane, has no bytes.
         public bool HasEmptyFirstStrip { get; init; }
