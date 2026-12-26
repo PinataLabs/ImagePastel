@@ -95,9 +95,9 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
                 bitReader.EmptyBits += bitReader.BitPosition - start;
             }
 
-            // The row can have too few pixels, or none. EOLs before the first pixel are not rows. The six EOLs at the end of
-            // a page count as rows, but like the rows that are missing there they stay white.
-            if (bitReader.IsEndOfScanLine && bitsWritten > 0)
+            // The row can have too few pixels, or none. The bit reader skips the EOL before the first row. The six EOLs at the
+            // end of a page count as rows, but like the rows that are missing there they stay white.
+            if (bitReader.IsEndOfScanLine)
             {
                 bitsWritten += bitsPerRow - pixelWritten;
                 pixelWritten = 0;
