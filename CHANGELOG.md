@@ -15,11 +15,15 @@
 
 - **The alpha type of a TIFF page no longer applies to the pages after it.** A page with four samples and no `ExtraSamples` entry, after a page with alpha, was loaded with the alpha type of that page, so its pixels could be wrong ([#512](https://github.com/PinataLabs/ImagePastel/issues/512)).
 
+- **A Group 4 fax TIFF with fewer rows than declared loads.** If the data of a strip ended after a complete row, with or without the end marker (EOFB), the file threw `InvalidImageContentException`. The missing rows are now white runs, as TIFF 6.0 says and as Pillow and ImageMagick show them. In a `BlackIsZero` file, that color is black. A strip whose data ends inside a row still throws ([#501](https://github.com/PinataLabs/ImagePastel/issues/501)).
+
+- **A damaged row in a Group 3 fax TIFF no longer shifts the rows after it.** If a row had too few pixels, or none, the rows after it started at the wrong place, without an exception. The next row now starts in its place, and the rest of the short row is a white run. If the last row of a strip was short, the file could throw `InvalidImageContentException`. It now loads ([#502](https://github.com/PinataLabs/ImagePastel/issues/502)).
+
 - **A bilevel TIFF with `FillOrder` 2 loads with every compression.** Only the CCITT compressions used the entry. An uncompressed file got wrong pixels without an exception, and PackBits, LZW and Deflate files got wrong pixels or threw `InvalidImageContentException` ([#503](https://github.com/PinataLabs/ImagePastel/issues/503)).
 
 - **32-bit float RGB in separate planes loads with the right pixels.** The decoder read the samples of such a TIFF as integers, for RGB and RGBA. Other samples that it took for 32-bit float or for integers now throw `NotSupportedException` instead of giving wrong pixels: 16-bit, 24-bit and 64-bit float, 64-bit integers, and float and integer samples in one image ([#509](https://github.com/PinataLabs/ImagePastel/issues/509)).
 
-- **A subsampled YCbCr TIFF without the `YCbCrSubsampling` entry loads with the right pixels.** TIFF 6.0 gives the entry the default 2, 2, but the decoder read such a file as not subsampled. Files without the entry whose data is not subsampled still load. The decoder recognizes them by the number of bytes in the first strip with data, after decompression: the layout whose size is nearest counts, so a strip can also be a little short ([#510](https://github.com/PinataLabs/ImagePastel/issues/510)).
+- **A subsampled YCbCr TIFF without the `YCbCrSubsampling` entry loads with the right pixels.** TIFF 6.0 gives the entry the default 2, 2, but the decoder read such a file as not subsampled. Files without the entry whose data is not subsampled still load. The decoder recognizes them by the number of bytes in a strip, after decompression. If the end of the file cuts the only strip so short that its size does not show the layout, the decoder uses 2, 2 ([#510](https://github.com/PinataLabs/ImagePastel/issues/510)).
 
 ## v3.1.0 - 2026-12-25
 
