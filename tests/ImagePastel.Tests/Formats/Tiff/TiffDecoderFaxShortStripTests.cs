@@ -116,9 +116,15 @@ public class TiffDecoderFaxShortStripTests
     public void Decode_Group3StripsWithShortRows_StartsEachRowInItsPlace()
         => AssertRows(TiffCompression.CcittGroup3Fax, new[] { EndOfLine + White4 + Group3Row, EndOfLine + White2 + Black2 + Group3Row }, 2, White, HalfBlack, "0011000000000000", HalfBlack);
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(White0)]
+    public void Decode_Group3FirstRowIsEmpty_StartsTheNextRowInItsPlace(string codes)
+        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { EndOfLine + codes + Group3Row + Group3Row }, 3, White, HalfBlack, HalfBlack);
+
     [Fact]
-    public void Decode_Group3EndOfLinesAroundTheRows_AddNoRows()
-        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { EndOfLine + Group3Row + Group3Row + string.Concat(Enumerable.Repeat(EndOfLine, 6)) }, 4, HalfBlack, HalfBlack, White, White);
+    public void Decode_Group3EndOfLinesAfterTheRows_AddNoRows()
+        => AssertRows(TiffCompression.CcittGroup3Fax, new[] { Group3Row + Group3Row + string.Concat(Enumerable.Repeat(EndOfLine, 6)) }, 4, HalfBlack, HalfBlack, White, White);
 
     // T4Options bit 2: fill bits before each EOL make it end on a byte boundary.
     [Fact]
