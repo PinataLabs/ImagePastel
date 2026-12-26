@@ -45,7 +45,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
     private readonly int bitsPerSample;
 
-    private readonly TiffPhotometricInterpretation photometricInterpretation;
+    private readonly TiffPhotometricInterpretation? photometricInterpretation;
 
     private readonly TiffColorType colorType;
 
@@ -66,7 +66,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     /// <param name="jpegTables">The JPEG tables containing the quantization and/or Huffman tables.</param>
     /// <param name="samplesPerStrip">The number of samples per pixel in a strip, which a JPEG frame holds as components.</param>
     /// <param name="bitsPerSample">The bits per sample of the image.</param>
-    /// <param name="photometricInterpretation">The photometric interpretation.</param>
+    /// <param name="photometricInterpretation">The photometric interpretation, or null if the image does not have the entry.</param>
     /// <param name="colorType">The color type that the strip is decoded to, which is RGB when the JPEG decoder converts YCbCr.</param>
     /// <param name="hasYCbCrSubSampling">Whether the image has a YCbCrSubsampling entry that applies to the strip.</param>
     public JpegTiffCompression(
@@ -77,7 +77,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         byte[] jpegTables,
         int samplesPerStrip,
         int bitsPerSample,
-        TiffPhotometricInterpretation photometricInterpretation,
+        TiffPhotometricInterpretation? photometricInterpretation,
         TiffColorType colorType,
         bool hasYCbCrSubSampling)
         : base(memoryAllocator, width, bitsPerPixel)
@@ -185,9 +185,12 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
             ? JpegColorSpace.Grayscale
             : this.colorType == TiffColorType.Rgb ? JpegColorSpace.YCbCr : JpegColorSpace.RGB;
 
+        // Without JPEGTables, a strip is a complete JPEG file, whose markers tell the color space if the image does not.
         // Subsampled components are not RGB, whatever the PhotometricInterpretation says.
-        bool useMarkersWhenSubsampled = this.photometricInterpretation == TiffPhotometricInterpretation.Rgb && this.jpegTables is null;
-        return new TiffJpegSpectralConverter<TPixel>(this.configuration, colorSpace, useMarkersWhenSubsampled);
+        bool isCompleteFile = this.samplesPerStrip == 3 && this.jpegTables is null;
+        bool useMarkers = isCompleteFile && this.photometricInterpretation is null;
+        bool useMarkersWhenSubsampled = isCompleteFile && this.photometricInterpretation == TiffPhotometricInterpretation.Rgb;
+        return new TiffJpegSpectralConverter<TPixel>(this.configuration, colorSpace, useMarkers, useMarkersWhenSubsampled);
     }
 
     /// <summary>

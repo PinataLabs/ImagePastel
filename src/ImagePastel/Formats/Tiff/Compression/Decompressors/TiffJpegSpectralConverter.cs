@@ -18,6 +18,8 @@ internal sealed class TiffJpegSpectralConverter<TPixel> : SpectralConverter<TPix
 {
     private readonly JpegColorSpace colorSpace;
 
+    private readonly bool useMarkers;
+
     private readonly bool useMarkersWhenSubsampled;
 
     /// <summary>
@@ -25,19 +27,21 @@ internal sealed class TiffJpegSpectralConverter<TPixel> : SpectralConverter<TPix
     /// </summary>
     /// <param name="configuration">The configuration.</param>
     /// <param name="colorSpace">The color space to convert from. RGB passes the components through.</param>
+    /// <param name="useMarkers">Whether the JPEG markers give the color space of every frame.</param>
     /// <param name="useMarkersWhenSubsampled">Whether the JPEG markers give the color space of a frame with subsampled components.</param>
-    public TiffJpegSpectralConverter(Configuration configuration, JpegColorSpace colorSpace, bool useMarkersWhenSubsampled)
+    public TiffJpegSpectralConverter(Configuration configuration, JpegColorSpace colorSpace, bool useMarkers, bool useMarkersWhenSubsampled)
         : base(configuration)
     {
         this.colorSpace = colorSpace;
+        this.useMarkers = useMarkers;
         this.useMarkersWhenSubsampled = useMarkersWhenSubsampled;
     }
 
     /// <inheritdoc/>
     protected override JpegColorConverterBase GetColorConverter(JpegFrame frame, IRawJpegData jpegData)
     {
-        bool useMarkers = this.useMarkersWhenSubsampled
-            && Array.Exists(frame.Components, c => c.SamplingFactors != frame.Components[0].SamplingFactors);
-        return JpegColorConverterBase.GetConverter(useMarkers ? jpegData.ColorSpace : this.colorSpace, frame.Precision);
+        bool followMarkers = this.useMarkers
+            || (this.useMarkersWhenSubsampled && Array.Exists(frame.Components, c => c.SamplingFactors != frame.Components[0].SamplingFactors));
+        return JpegColorConverterBase.GetConverter(followMarkers ? jpegData.ColorSpace : this.colorSpace, frame.Precision);
     }
 }
