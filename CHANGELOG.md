@@ -19,6 +19,10 @@
 
 - **A damaged row in a Group 3 fax TIFF no longer shifts the rows after it.** If a row had too few pixels, or none, the rows after it started at the wrong place, without an exception. The next row now starts in its place, and the rest of the short row is a white run. If the last row of a strip was short, the file could throw `InvalidImageContentException`. It now loads ([#502](https://github.com/PinataLabs/ImagePastel/issues/502)).
 
+- **JPEG strips in a TIFF take their colors from the TIFF.** In an RGB file without `JPEGTables`, strips with a JFIF marker, an Adobe marker that says YCbCr, or no marker were converted as YCbCr. In a YCbCr file, strips with an Adobe marker that says RGB, or with the component ids `R`, `G` and `B`, were not converted. The colors were wrong without an exception. The `PhotometricInterpretation` now decides, as in ImageMagick and Pillow. A file whose `PhotometricInterpretation` contradicts its JPEG data can change: it loads with other colors than before, the same as in those two. Two kinds of file that they refuse still follow the markers, if there are no `JPEGTables`: a file without a `PhotometricInterpretation`, and an RGB file whose strips have subsampled components ([#479](https://github.com/PinataLabs/ImagePastel/issues/479)).
+
+- **12-bit JPEG strips in a TIFF decode to the right pixels.** Gray and RGB files with 12 bits per sample and JPEG compression got wrong pixels without an exception. They now decode, and 16-bit pixel formats keep the 12 bits. A file whose `BitsPerSample` does not match the precision of its JPEG strips now throws `NotSupportedException`, except that 12-bit strips in an 8-bit file are still rounded to 8 bits. 12-bit YCbCr, planar and palette files with JPEG compression still throw `NotSupportedException` ([#480](https://github.com/PinataLabs/ImagePastel/issues/480)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features

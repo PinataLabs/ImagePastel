@@ -223,6 +223,7 @@ internal static class TiffDecoderOptionsParser
 
         options.Predictor = frameMetadata.Predictor ?? TiffPredictor.None;
         options.PhotometricInterpretation = frameMetadata.PhotometricInterpretation ?? TiffPhotometricInterpretation.Rgb;
+        options.HasPhotometricInterpretation = frameMetadata.PhotometricInterpretation is not null;
         options.SampleFormat = sampleFormat ?? TiffSampleFormat.UnsignedInteger;
         options.BitsPerPixel = frameMetadata.BitsPerPixel != null ? (int)frameMetadata.BitsPerPixel.Value : (int)TiffBitsPerPixel.Bit24;
         options.BitsPerSample = frameMetadata.BitsPerSample ?? new TiffBitsPerSample(0, 0, 0);
