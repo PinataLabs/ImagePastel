@@ -21,15 +21,20 @@ public class DemosaicKodakTests
 {
     // The published figure for DLMMSE on the Kodak PhotoCD set: Li, Gunturk and Zhang, "Image Demosaicing: A
     // Systematic Survey", Table 1. It is a mean over the survey's 12 Kodak images and three channels, for a peak
-    // of 255, and it leaves out the 10 pixels at each border. The survey's copies of the images are smoother
-    // than the ones we fetch: its image 1 scores 47.56 dB in green where none of our 24 passes 46.57 dB, so the
-    // match is on the protocol and the image count, not on image for image. The first 12 are our assumption.
+    // of 255, and it leaves out the 10 pixels at each border. The survey used images of 512x768, the size of ours,
+    // but not our first 12: its Figure 4 shows kodim23, 06, 07, 08, 09, 11, 16, 19, 20, 21, 22 and 24. So the match
+    // is on the protocol and the image count, not on image for image.
     private const double PublishedDlmmseDb = 41.89;
     private const int PublishedBorder = 10;
     private const int PublishedImages = 12;
 
-    // The measured mean over the first 12 is 41.34 dB, 0.55 dB under the published figure.
+    // The measured mean over the first 12 is 41.34 dB, 0.55 dB under the published figure. Over the images
+    // of Figure 4 it is 40.84 dB, 1.05 dB under. The gap has no known cause.
     private const double PublishedToleranceDb = 0.6;
+
+    // The measured gain in green over all 24 images is 4.50 dB, from 38.23 to 42.73 dB. The DLMMSE paper, section VI,
+    // reports 4.74 dB over its own 18 images.
+    private const double LeastGreenGainOverHamiltonAdamsDb = 4;
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -62,6 +67,8 @@ public class DemosaicKodakTests
         }
 
         Assert.True(quality.Whole().Overall > fast.Whole().Overall, "DLMMSE should beat Hamilton-Adams.");
+        double greenGain = quality.Published(KodakSet.Images.Count).Green - fast.Published(KodakSet.Images.Count).Green;
+        Assert.True(greenGain >= LeastGreenGainOverHamiltonAdamsDb, $"DLMMSE beats Hamilton-Adams in green by {greenGain:F2} dB, less than {LeastGreenGainOverHamiltonAdamsDb} dB.");
         Assert.True(fast.Whole().Overall > bilinear.Whole().Overall + 2, "Hamilton-Adams should beat bilinear by a clear margin.");
         Assert.InRange(quality.Published(PublishedImages).ChannelMean, PublishedDlmmseDb - PublishedToleranceDb, PublishedDlmmseDb + PublishedToleranceDb);
         Assert.True(quality.Published(KodakSet.Images.Count).ChannelMean > 40.3, "DLMMSE over all 24 images has fallen below its measured 40.6 dB.");
