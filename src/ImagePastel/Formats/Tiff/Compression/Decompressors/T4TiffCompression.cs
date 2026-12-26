@@ -68,6 +68,9 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
     {
         uint bitsWritten = 0;
         uint pixelWritten = 0;
+
+        // Each row starts on a byte boundary.
+        uint bitsPerRow = ((uint)this.width + 7) & ~7u;
         while (bitReader.HasMoreData)
         {
             long start = bitReader.BitPosition;
@@ -92,23 +95,17 @@ internal sealed class T4TiffCompression : TiffBaseDecompressor
                 bitReader.EmptyBits += bitReader.BitPosition - start;
             }
 
-            if (bitReader.IsEndOfScanLine)
+            // The row can have too few pixels, or none. EOLs before the first pixel are not rows. The six EOLs at the end of
+            // a page count as rows, but like the rows that are missing there they stay white.
+            if (bitReader.IsEndOfScanLine && bitsWritten > 0)
             {
-                // Each row starts on a byte boundary.
-                bitsWritten = (bitsWritten + 7) & ~7u;
+                bitsWritten += bitsPerRow - pixelWritten;
                 pixelWritten = 0;
+                if (bitsWritten >= buffer.Length * 8L)
+                {
+                    return;
+                }
             }
-        }
-
-        // Edge case for when we are at the last byte, but there are still some unwritten pixels left.
-        if (pixelWritten > 0 && pixelWritten < this.width)
-        {
-            bitReader.ReadNextRun();
-            ModifiedHuffmanTiffCompression.CheckRun(buffer, bitsWritten, pixelWritten, bitReader.RunLength, this.width);
-            ModifiedHuffmanTiffCompression.WriteRun(buffer, bitsWritten, bitReader);
-
-            bitsWritten += bitReader.RunLength;
-            pixelWritten += bitReader.RunLength;
         }
 
         ModifiedHuffmanTiffCompression.DecodeLastByte(buffer, bitsWritten, pixelWritten, bitReader, this.width);
