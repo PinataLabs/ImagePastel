@@ -726,7 +726,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         Span<byte> cmd = stackalloc byte[2];
         int uncompressedPixels = 0;
 
-        while (uncompressedPixels < buffer.Length)
+        while (uncompressedPixels < buffer.Length / 3)
         {
             if (this.stream.Read(cmd, 0, cmd.Length) != 2)
             {
