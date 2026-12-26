@@ -154,6 +154,35 @@ public class TiffDecoderSubsamplingTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(Layouts))]
+    public void Decode_FirstStripWithHalfOfItsRows_KeepsTheOtherStrips(TiffCompression compression, bool planar, int subsampling)
+    {
+        var layout = new Layout(16, 32, 8, compression, planar, subsampling);
+        byte[][] strips = Enumerable.Range(0, planar ? 12 : 4)
+            .Select(i => Encode(CreateRows(layout, i / 4, (i % 4) * 8, i == (planar ? 4 : 0) ? 4 : 8), compression)).ToArray();
+
+        using Image<Rgb24> expected = CreateExpected(layout);
+        using Image<Rgb24> actual = Image.Load<Rgb24>(CreateTiffThatEndsInAStrip(layout, strips, strips.Length - 1, strips[^1].Length));
+
+        AssertRowsEqual(expected, actual, 8, 32);
+    }
+
+    // Some writers fill the last strip up to RowsPerStrip. It then holds enough bytes for its rows without subsampling.
+    [Theory]
+    [MemberData(nameof(Layouts))]
+    public void Decode_LastStripWithMoreRowsThanTheImage_IgnoresThem(TiffCompression compression, bool planar, int subsampling)
+    {
+        var layout = new Layout(16, 18, 8, compression, planar, subsampling);
+        byte[][] strips = Enumerable.Range(0, planar ? 9 : 3)
+            .Select(i => Encode(CreateRows(layout, i / 3, (i % 3) * 8, 8), compression)).ToArray();
+
+        using Image<Rgb24> expected = CreateExpected(layout);
+        using Image<Rgb24> actual = Image.Load<Rgb24>(CreateTiffThatEndsInAStrip(layout, strips, strips.Length - 1, strips[^1].Length));
+
+        AssertRowsEqual(expected, actual, 0, 18);
+    }
+
     // The bytes after a row must not make it look like a block, and the end of a strip without an end code is not an error.
     [Theory]
     [InlineData(TiffCompression.None, 3, 0)]
