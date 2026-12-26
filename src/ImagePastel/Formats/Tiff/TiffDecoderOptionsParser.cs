@@ -143,6 +143,7 @@ internal static class TiffDecoderOptionsParser
             TiffThrowHelper.ThrowNotSupported("Tiled images are not supported.");
         }
 
+        options.ExtraSamplesType = null;
         IExifValue extraSamplesExifValue = exifProfile.GetValueInternal(ExifTag.ExtraSamples);
         if (extraSamplesExifValue is not null)
         {
