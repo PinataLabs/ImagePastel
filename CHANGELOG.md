@@ -19,6 +19,8 @@
 
 - **Rotating or skewing an image 1 pixel wide or high no longer gives a blank image.** Affine and projective transforms skipped every pixel of such an image without an exception, with every sampler except `NearestNeighbor`. The same happened with a source rectangle 1 pixel wide or high. Other transforms give the same pixels as before ([#516](https://github.com/PinataLabs/ImagePastel/issues/516)).
 
+- **Lossless JPEG XL encoding with `JxlEffort.Thorough` is faster for large images.** The encoder copied all samples collected so far for each channel of each group. A 4096x4096 noise image took 89 to 104 seconds, and now takes 69 to 75 seconds. The files do not change ([#481](https://github.com/PinataLabs/ImagePastel/issues/481)).
+
 - **Rotating an image with a side over 16,777,216 pixels by a right angle keeps every pixel.** A rotation by 90 or 270 degrees could lose a row or column, and a rotation by 180 degrees could throw `AggregateException`, because the new size was calculated in `float` ([#517](https://github.com/PinataLabs/ImagePastel/issues/517)).
 
 - **Transparent pixels of float images no longer become NaN.** Rotating, skewing, transforming, resizing or blurring an `RgbaVector` image divided 0 by 0 where the result is transparent. Those pixels are now 0. For the same reason, some of these operations threw `OverflowException` for `Short4`, `NormalizedShort4` and `NormalizedByte4` images, and gave `HalfVector4` pixels wrong colors ([#528](https://github.com/PinataLabs/ImagePastel/issues/528)).
