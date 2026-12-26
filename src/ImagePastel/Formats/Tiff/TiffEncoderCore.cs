@@ -146,7 +146,7 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
 
         this.configuration = image.GetConfiguration();
 
-        TiffFrameMetadata rootFrameTiffMetaData = image.Frames.RootFrame.Metadata.GetTiffMetadata();
+        TiffFrameMetadata rootFrameTiffMetaData = GetTiffMetadata(image.Frames.RootFrame);
 
         using var writer = new TiffStreamWriter(stream);
         long ifdMarker = this.WriteHeader(writer);
@@ -158,7 +158,7 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
 
             var subfileType = (TiffNewSubfileType)(frame.Metadata.ExifProfile?.GetValue(ExifTag.SubfileType)?.Value ?? (int)TiffNewSubfileType.FullImage);
 
-            this.SetFrameEncoderOptions(frame.Metadata.GetTiffMetadata(), rootFrameTiffMetaData, image.PixelType.BitsPerPixel);
+            this.SetFrameEncoderOptions(GetTiffMetadata(frame), rootFrameTiffMetaData, image.PixelType.BitsPerPixel);
             ifdMarker = this.WriteFrame(writer, frame, image.Metadata, isRootFrame, ifdMarker);
             isRootFrame = false;
         }
@@ -333,6 +333,9 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
 
         return nextIfdMarker;
     }
+
+    private static TiffFrameMetadata GetTiffMetadata(ImageFrame frame)
+        => frame.Metadata.GetFormatMetadataOrNull(TiffFormat.Instance) ?? new TiffFrameMetadata();
 
     /// <summary>
     /// Determines the values to encode a frame with: EncoderOptions > Metadata of the frame > Default.

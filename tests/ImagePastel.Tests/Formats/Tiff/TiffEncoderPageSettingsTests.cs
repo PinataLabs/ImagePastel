@@ -193,6 +193,21 @@ public class TiffEncoderPageSettingsTests
         Assert.Equal(first, stream.ToArray());
     }
 
+    // Several threads can save an image at the same time, so a save must not add metadata to it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Save_FramesWithoutTiffMetadata_DoesNotChangeTheMetadata(bool loaded)
+    {
+        using Image<Rgb24> image = loaded ? CreatePages(PageKind.Color) : new Image<Rgb24>(Width, Height);
+        image.Frames.CreateFrame();
+
+        Save(image, new TiffEncoder());
+
+        Assert.Equal(loaded, image.Frames.RootFrame.Metadata.GetFormatMetadataOrNull(TiffFormat.Instance) is not null);
+        Assert.Null(image.Frames[1].Metadata.GetFormatMetadataOrNull(TiffFormat.Instance));
+    }
+
     private static void VerifyKeepsPages(params PageKind[] kinds)
     {
         using Image<Rgb24> source = CreatePages(kinds);
