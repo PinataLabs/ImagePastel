@@ -877,7 +877,7 @@ public class TgaDecoderTests
             colorMapType: (byte)(hasPalette ? 1 : 0),
             imageType,
             cMapStart: 0,
-            cMapLength: (short)(hasPalette ? 1 : 0),
+            cMapLength: (ushort)(hasPalette ? 1 : 0),
             cMapDepth: (byte)(hasPalette ? 24 : 0),
             xOffset: 0,
             yOffset: 0,

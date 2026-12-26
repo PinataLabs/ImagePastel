@@ -107,9 +107,14 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
             image = new Image<TPixel>(this.Configuration, this.fileHeader.Width, this.fileHeader.Height, this.metadata);
             Buffer2D<TPixel> pixels = image.GetRootFramePixelBuffer();
 
-            if (this.fileHeader.ColorMapType == 1)
+            // The number of bits per entry is rounded up to whole bytes.
+            int colorMapPixelSizeInBytes = (this.fileHeader.CMapDepth + 7) / 8;
+
+            // A true-color image can have a color map too, but does not use it.
+            bool isTrueColor = this.fileHeader.ImageType is TgaImageType.TrueColor or TgaImageType.RleTrueColor;
+            if (this.fileHeader.ColorMapType == 1 && !isTrueColor)
             {
-                if (this.fileHeader.CMapLength <= 0)
+                if (this.fileHeader.CMapLength == 0)
                 {
                     TgaThrowHelper.ThrowInvalidImageContentException("Missing tga color map length");
                 }
@@ -119,12 +124,27 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
                     TgaThrowHelper.ThrowInvalidImageContentException("Missing tga color map depth");
                 }
 
-                int colorMapPixelSizeInBytes = this.fileHeader.CMapDepth / 8;
+                if (this.fileHeader.CMapDepth is not (8 or 15 or 16 or 24 or 32))
+                {
+                    TgaThrowHelper.ThrowNotSupportedException($"A tga color map with {this.fileHeader.CMapDepth} bits per entry is not supported.");
+                }
+
+                // The file has no entries for the indices before the start of the color map.
+                int colorMapStartInBytes = this.fileHeader.CMapStart * colorMapPixelSizeInBytes;
                 int colorMapSizeInBytes = this.fileHeader.CMapLength * colorMapPixelSizeInBytes;
-                using (IMemoryOwner<byte> palette = this.memoryAllocator.Allocate<byte>(colorMapSizeInBytes, AllocationOptions.Clean))
+                using (IMemoryOwner<byte> palette = this.memoryAllocator.Allocate<byte>(colorMapStartInBytes + colorMapSizeInBytes, AllocationOptions.Clean))
                 {
                     Span<byte> paletteSpan = palette.GetSpan();
-                    this.currentStream.Read(paletteSpan, this.fileHeader.CMapStart, colorMapSizeInBytes);
+                    this.currentStream.Read(paletteSpan, colorMapStartInBytes, colorMapSizeInBytes);
+
+                    if (this.fileHeader.CMapDepth == 15)
+                    {
+                        // 15-bit entries have no alpha bit, so make them opaque 16-bit entries.
+                        for (int i = 1; i < paletteSpan.Length; i += 2)
+                        {
+                            paletteSpan[i] |= 1 << 7;
+                        }
+                    }
 
                     if (this.fileHeader.ImageType == TgaImageType.RleColorMapped)
                     {
@@ -154,7 +174,6 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
             // Even if the image type indicates it is not a paletted image, it can still contain a palette. Skip those bytes.
             if (this.fileHeader.CMapLength > 0)
             {
-                int colorMapPixelSizeInBytes = this.fileHeader.CMapDepth / 8;
                 this.currentStream.Skip(this.fileHeader.CMapLength * colorMapPixelSizeInBytes);
             }
 
@@ -251,6 +270,24 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
 
             switch (colorMapPixelSizeInBytes)
             {
+                case 1:
+                    if (invertX)
+                    {
+                        for (int x = width - 1; x >= 0; x--)
+                        {
+                            this.ReadPalettedL8Pixel(palette, x, color, pixelRow);
+                        }
+                    }
+                    else
+                    {
+                        for (int x = 0; x < width; x++)
+                        {
+                            this.ReadPalettedL8Pixel(palette, x, color, pixelRow);
+                        }
+                    }
+
+                    break;
+
                 case 2:
                     if (invertX)
                     {
@@ -790,6 +827,15 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         this.currentStream.Read(row);
         Span<TPixel> pixelSpan = pixels.DangerousGetRowSpan(y);
         PixelOperations<TPixel>.Instance.FromBgra32Bytes(this.Configuration, row, pixelSpan, width);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ReadPalettedL8Pixel<TPixel>(Span<byte> palette, int x, TPixel color, Span<TPixel> pixelRow)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        int colorIndex = this.currentStream.ReadByte();
+        color.FromL8(Unsafe.As<byte, L8>(ref palette[colorIndex]));
+        pixelRow[x] = color;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
