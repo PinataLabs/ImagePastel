@@ -9,6 +9,7 @@ using PinataLabs.ImagePastel.Formats.Bmp;
 using PinataLabs.ImagePastel.Formats.Gif;
 using PinataLabs.ImagePastel.Formats.Tga;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Memory;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats;
@@ -56,6 +57,33 @@ public class EncoderSizeLimitTests
             stream.Position = 0;
             Assert.Equal(image.Size(), Image.Identify(stream).Size());
         }
+    }
+
+    // A few bytes must not make the decoder allocate a very large image.
+    [Theory]
+    [InlineData(2, 24, 40000, 2, 239_999)]
+    [InlineData(2, 24, 65535, 65535, 0)]
+    [InlineData(3, 8, 2, 40000, 79_999)]
+    [InlineData(10, 24, 40000, 2, 2499)]
+    [InlineData(10, 24, 65535, 65535, 0)]
+    [InlineData(11, 8, 65535, 65535, 1000)]
+    public void TgaDecoder_SideOver32767WithoutTheData_ThrowsBeforeAllocating(byte imageType, byte pixelDepth, int width, int height, int dataLength)
+    {
+        byte[] data = new byte[18 + dataLength];
+        data[2] = imageType;
+        data[12] = (byte)width;
+        data[13] = (byte)(width >> 8);
+        data[14] = (byte)height;
+        data[15] = (byte)(height >> 8);
+        data[16] = pixelDepth;
+        data[17] = 0x20;
+        var allocator = new TestMemoryAllocator();
+        allocator.EnableNonThreadSafeLogging();
+        Configuration configuration = Configuration.CreateDefaultInstance();
+        configuration.MemoryAllocator = allocator;
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(configuration, data));
+        Assert.DoesNotContain(allocator.AllocationLog, x => x.Length >= Math.Max(width, height));
     }
 
     // The rows of these images have more than 2^24 bytes.

@@ -108,6 +108,19 @@ public class TgaColorMapTests
         Assert.Equal(new Rgba32(40, 50, 60), image[1, 0]);
     }
 
+    // Some files have the wrong type. With 8 bits, the pixels of a file with a color map are indices.
+    [Fact]
+    public void Decode_TrueColorTypeWith8BitPixels_UsesColorMap()
+    {
+        byte[] colorMap = [30, 20, 10, 60, 50, 40];
+        byte[] data = [.. CreateHeader(TgaImageType.TrueColor, 0, 2, 24, 2, 1, 8, 0x20), .. colorMap, 1, 0];
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(data);
+
+        Assert.Equal(new Rgba32(40, 50, 60), image[0, 0]);
+        Assert.Equal(new Rgba32(10, 20, 30), image[1, 0]);
+    }
+
     private static TheoryData<byte, byte, bool> CreateLayouts()
     {
         TheoryData<byte, byte, bool> layouts = new();
