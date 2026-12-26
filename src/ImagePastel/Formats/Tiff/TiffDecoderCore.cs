@@ -544,48 +544,68 @@ internal class TiffDecoderCore : IImageDecoderInternals
 
     /// <summary>
     /// Gets a value indicating whether YCbCr data without a YCbCrSubsampling entry is not subsampled. That breaks TIFF 6.0,
-    /// but some files are so. The size of the first strip with data, or of the first one of the Cb plane, shows it. A strip
-    /// can be cut or have bytes after its rows, so the nearest size counts. The sizes are equal only where whole blocks do
-    /// not fit in the strip, which TIFF 6.0 does not allow for subsampled data.
+    /// but some files are so. The size of a strip, or of one of the Cb plane, shows it.
     /// </summary>
     private bool IsStoredWithoutSubsampling(int width, int height, int rowsPerStrip, ReadOnlySpan<ulong> stripOffsets, ReadOnlySpan<ulong> stripByteCounts)
     {
         bool planar = this.ColorType == TiffColorType.YCbCrPlanar;
-        int strip = planar ? stripOffsets.Length / this.BitsPerSample.Channels : 0;
-        int rowsLeft = height;
-        while (rowsLeft > 0 && strip < stripOffsets.Length && stripByteCounts[strip] == 0)
+        int firstStrip = planar ? stripOffsets.Length / this.BitsPerSample.Channels : 0;
+        ulong fileLength = (ulong)this.inputStream.Length;
+
+        // The first strip that is whole, or else the first one that has data.
+        int strip = -1;
+        int rows = 0;
+        bool isCut = false;
+        int top = 0;
+        for (int i = firstStrip; i < stripOffsets.Length && top < height; i++)
         {
-            strip++;
-            rowsLeft -= rowsPerStrip;
+            ulong byteCount = stripByteCounts[i];
+            bool isWhole = byteCount <= fileLength && stripOffsets[i] <= fileLength - byteCount;
+            if (byteCount > 0 && (isWhole || strip < 0))
+            {
+                strip = i;
+                rows = Math.Min(rowsPerStrip, height - top);
+                isCut = !isWhole;
+                if (isWhole)
+                {
+                    break;
+                }
+            }
+
+            top += Math.Min(rowsPerStrip, height - top);
         }
 
-        if (rowsLeft <= 0 || strip >= stripOffsets.Length)
+        // TIFF 6.0 does not allow subsampled data in strips that do not hold a whole block.
+        if (strip < 0 || width < DefaultYcbcrSubsampling || rows < DefaultYcbcrSubsampling)
         {
             return true;
         }
 
-        int rows = Math.Min(rowsPerStrip, rowsLeft);
-        long bytesPerRow = this.CalculateBytesPerRow(width, planar ? 1 : -1);
-        long fullBytes = bytesPerRow * rows;
+        long fullBytes = this.CalculateBytesPerRow(width, planar ? 1 : -1) * rows;
         long blocks = (long)Numerics.DivideCeil((uint)width, DefaultYcbcrSubsampling) * Numerics.DivideCeil((uint)rows, DefaultYcbcrSubsampling);
         long subsampledBytes = planar ? blocks : blocks * ((DefaultYcbcrSubsampling * DefaultYcbcrSubsampling) + 2);
-        long storedBytes = (long)Math.Min(stripByteCounts[strip], long.MaxValue);
-        if (this.CompressionType is TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.Lzw or TiffDecoderCompressionType.Deflate)
+        if (this.CompressionType is not (TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.Lzw or TiffDecoderCompressionType.Deflate))
         {
-            storedBytes = this.GetDecompressedByteCount(width, rows, Math.Max(fullBytes, subsampledBytes), stripOffsets[strip], stripByteCounts[strip]);
+            return IsNearestToFull((long)Math.Min(stripByteCounts[strip], long.MaxValue));
         }
 
-        return Math.Abs(storedBytes - fullBytes) <= Math.Abs(storedBytes - subsampledBytes);
+        long decompressedBytes = this.GetDecompressedByteCount(width, rows, stripOffsets[strip], stripByteCounts[strip]);
+        return isCut ? decompressedBytes > subsampledBytes : IsNearestToFull(decompressedBytes);
+
+        // A strip can be a little short, or have bytes after its rows.
+        bool IsNearestToFull(long bytes) => Math.Abs(bytes - fullBytes) <= Math.Abs(bytes - subsampledBytes);
     }
 
     /// <summary>
-    /// Gets the number of bytes that a strip holds after decompression, up to a limit. The strip does not count towards the
-    /// <see cref="StripReadLimit"/>, because it is decoded again for its pixels and counts then.
+    /// Gets the number of bytes that a strip, or a strip of the Cb plane, holds after decompression, up to the size of its
+    /// rows without subsampling. The strip does not count towards the <see cref="StripReadLimit"/>, because it is
+    /// decoded again for its pixels and counts then.
     /// </summary>
-    private int GetDecompressedByteCount(int width, int rows, long maxBytes, ulong stripOffset, ulong stripByteCount)
+    private int GetDecompressedByteCount(int width, int rows, ulong stripOffset, ulong stripByteCount)
     {
-        this.CalculateRowsPerBand(width, rows, (maxBytes + rows - 1) / rows);
-        using IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>((int)maxBytes);
+        long bytesPerRow = this.CalculateBytesPerRow(width, this.ColorType == TiffColorType.YCbCrPlanar ? 1 : -1);
+        this.CalculateRowsPerBand(width, rows, bytesPerRow);
+        using IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>((int)(bytesPerRow * rows));
         using TiffBaseDecompressor decompressor = TiffDecompressorsFactory.Create(
             this.Configuration,
             this.CompressionType,
@@ -603,8 +623,18 @@ internal class TiffDecoderCore : IImageDecoderInternals
             this.FillOrder,
             this.byteOrder);
 
-        decompressor.Decompress(this.GetStripStream(), stripOffset, stripByteCount, rows, buffer.GetSpan());
-        return decompressor.DecompressedByteCount;
+        Span<byte> data = buffer.GetSpan();
+        decompressor.Decompress(this.GetStripStream(), stripOffset, stripByteCount, rows, data);
+
+        // If the end of the file cuts the strip, an error in its data is ignored. The decompressor then reports too few bytes,
+        // but the ones that it wrote are in the buffer, and the others are 0.
+        int byteCount = data.Length;
+        while (byteCount > decompressor.DecompressedByteCount && data[byteCount - 1] == 0)
+        {
+            byteCount--;
+        }
+
+        return byteCount;
     }
 
     /// <summary>
