@@ -215,7 +215,8 @@ internal static class RawDeveloper
                 throw new InvalidImageContentException(message);
             }
 
-            throw new ArgumentException(message, nameof(options));
+            // The camera matrix gives the daylight multipliers.
+            throw new ArgumentException(message, options.WhiteBalance == RawWhiteBalance.Custom ? nameof(options) : nameof(parameters));
         }
 
         // The lowest ratio is 1, so these are positive finite numbers only if the exposure is one too.
