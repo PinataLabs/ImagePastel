@@ -15,6 +15,10 @@
 
 - **The alpha type of a TIFF page no longer applies to the pages after it.** A page with four samples and no `ExtraSamples` entry, after a page with alpha, was loaded with the alpha type of that page, so its pixels could be wrong ([#512](https://github.com/PinataLabs/ImagePastel/issues/512)).
 
+- **Rotating or skewing an image 1 pixel wide or high no longer gives a blank image.** Affine and projective transforms skipped every pixel of such an image without an exception, with every sampler except `NearestNeighbor`. The same happened with a source rectangle 1 pixel wide or high. Other transforms give the same pixels as before ([#516](https://github.com/PinataLabs/ImagePastel/issues/516)).
+
+- **Rotating an image with a side over 16,777,216 pixels by a right angle keeps every pixel.** A rotation by 90 or 270 degrees could lose a row or column, and a rotation by 180 degrees could throw `AggregateException`, because the new size was calculated in `float` ([#517](https://github.com/PinataLabs/ImagePastel/issues/517)).
+
 - **A Group 4 fax TIFF with fewer rows than declared loads.** If the data of a strip ended after a complete row, with or without the end marker (EOFB), the file threw `InvalidImageContentException`. The missing rows are now white runs, as TIFF 6.0 says and as Pillow and ImageMagick show them. In a `BlackIsZero` file, that color is black. A strip whose data ends inside a row still throws ([#501](https://github.com/PinataLabs/ImagePastel/issues/501)).
 
 - **A damaged row in a Group 3 fax TIFF no longer shifts the rows after it.** If a row had too few pixels, or none, the rows after it started at the wrong place, without an exception. The next row now starts in its place, and the rest of the short row is a white run. If the last row of a strip was short, the file could throw `InvalidImageContentException`. It now loads ([#502](https://github.com/PinataLabs/ImagePastel/issues/502)).

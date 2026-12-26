@@ -57,7 +57,13 @@ public sealed class RotateProcessor : AffineTransformProcessor
     /// <param name="rightAngle">The right angle to compare with: 0, 90, 180 or 270.</param>
     /// <returns>The <see cref="bool"/>.</returns>
     internal static bool IsRightAngle(float degrees, int rightAngle)
-        => MathF.Abs(WrapDegrees(degrees) - rightAngle) < Constants.Epsilon;
+    {
+        float wrapped = WrapDegrees(degrees);
+
+        // A tiny negative angle wraps to just below 360.
+        return MathF.Abs(wrapped - rightAngle) < Constants.Epsilon
+            || (rightAngle == 0 && 360 - wrapped < Constants.Epsilon);
+    }
 
     /// <summary>
     /// Wraps a given angle in degrees so that it falls withing the 0-360 degree range

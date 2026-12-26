@@ -78,8 +78,9 @@ internal static class LinearTransformUtility
         }
 
         // The range in a source of one pixel is always that pixel. Longer sources are drawn up to
-        // radius - 1 from the edge, so use the same distance. Farther out, the negative lobes of a
-        // sampler would draw a halo. The negated comparison also rejects NaN.
+        // radius - 1 from the edge, so use the same distance, but at least 1, or a sampler with a
+        // radius of 1 would draw nothing. Farther out, the negative lobes of a sampler would draw a
+        // halo. The negated comparison also rejects NaN.
         return !(MathF.Abs(center - min) < MathF.Max(radius - 1F, 1F));
     }
 }
