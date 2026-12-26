@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using PinataLabs.ImagePastel.Memory;
@@ -86,9 +85,12 @@ public class Jpeg2000CodestreamDecoderTests
     }
 
     [Fact]
-    public void Decode_ManyTilesOfManyComponents_ThrowsQuickly()
+    public void Decode_ManyTilesOfManyComponents_ThrowsAfterBoundedWork()
     {
         const int Components = 16384;
+
+        // The budget runs out long before the last of these. Without it, the decode ends without an exception.
+        const int TileParts = 1000;
         byte[] size = Jpeg2000CodestreamBuilder.StartAndSize(255, 257, Components, 1, 1);
         for (int c = 0; c < Components; c++)
         {
@@ -97,16 +99,18 @@ public class Jpeg2000CodestreamDecoderTests
         }
 
         List<byte> codestream = [.. size, .. SingleResolutionCodingStyle(precinctSize: 0xFF), .. Quantization()];
-        for (int tile = 0; tile < 65535; tile++)
+        for (int tile = 0; tile < TileParts; tile++)
         {
             codestream.AddRange([0xFF, 0x90, 0, 10, (byte)(tile >> 8), (byte)tile, 0, 0, 0, 15, 0, 1, 0xFF, 0x93, 0x00]);
         }
 
         Jpeg2000RawDecoderOptions options = new() { MaxMemoryBytes = 256L * 1024 * 1024 };
-        Stopwatch stopwatch = Stopwatch.StartNew();
-        Assert.Throws<InvalidMemoryOperationException>(() => Jpeg2000RawDecoder.DecodeCodestream(codestream.ToArray(), options, TestContext.Current.CancellationToken));
+        byte[] data = codestream.ToArray();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<InvalidMemoryOperationException>(() => Jpeg2000RawDecoder.DecodeCodestream(data, options, TestContext.Current.CancellationToken));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"The decode took {stopwatch.Elapsed}.");
+        Assert.True(allocated < options.MaxMemoryBytes, $"The decoder allocated {allocated} bytes before it rejected the tiles.");
     }
 
     [Fact]

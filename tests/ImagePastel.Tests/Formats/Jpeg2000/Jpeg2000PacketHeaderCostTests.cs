@@ -2,21 +2,53 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
-using System.Diagnostics;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
+using PinataLabs.ImagePastel.Formats.Jpeg2000.Codestream;
+using PinataLabs.ImagePastel.Formats.Jpeg2000.Tier2;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Jpeg2000;
 
-/// <summary>The time that packet headers may cost, with hand-built packets that OpenJPEG does not write.</summary>
+/// <summary>The work that packet headers may cost, with hand-built packets that OpenJPEG does not write.</summary>
 [Trait("Format", "Jpeg2000")]
 public class Jpeg2000PacketHeaderCostTests
 {
     private const int MaxLayers = 65535;
 
+    // The precinct holds no code-blocks, only room for them, so a reader that looks at one fails. A reader that
+    // visits the nodes of the tag tree under the root queues them, which allocates.
     [Fact]
-    public void Decode_PacketsThatIncludeNoBlockOfAHugePrecinct_CostTimeInProportionToTheirBytes()
+    public void TryRead_PacketsThatIncludeNoBlockOfAHugePrecinct_ReadOnlyTheRootOfTheTagTree()
+    {
+        const int Packets = 4096;
+        const int BlocksWide = 1024;
+        byte[] packets = new byte[Packets];
+        packets.AsSpan().Fill(0x80);
+        Precinct precinct = new([new PrecinctBand(null, new CodeBlock[BlocksWide * BlocksWide], BlocksWide)]);
+        CodestreamLayout layout = ReadLayout([.. Jpeg2000CodestreamBuilder.StartAndSize(1, 1, 1, 1, 1), .. CodingStyle(codeBlockExponent: 2), .. Quantization()]);
+        PacketReader reader = new(packets, default, false, layout.Main.Style, new MemoryBudget(0));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int layer = 0; layer < Packets; layer++)
+        {
+            if (!reader.TryRead(precinct, layer, default, keepData: true))
+            {
+                Assert.Fail($"The data ended in packet {layer}.");
+            }
+
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated != 0)
+            {
+                Assert.Fail($"The reader had allocated {allocated} bytes after packet {layer}.");
+            }
+        }
+
+        Assert.False(reader.TryRead(precinct, Packets, default, keepData: true));
+    }
+
+    [Fact]
+    public void Decode_PacketsThatIncludeNoBlockOfAHugePrecinct_DecodesNoSamples()
     {
         // One precinct of 1024 x 1024 code-blocks. Each packet is the byte 0x80: it is not empty, and its second
         // bit raises the root of the inclusion tag tree above the layer, so the packet includes no code-block.
@@ -31,9 +63,7 @@ public class Jpeg2000PacketHeaderCostTests
             .. TilePart(packets),
         ];
 
-        Stopwatch stopwatch = Stopwatch.StartNew();
         Jpeg2000RawImage image = Jpeg2000RawDecoder.DecodeCodestream(codestream, cancellationToken: TestContext.Current.CancellationToken);
-        TimeSpan elapsed = stopwatch.Elapsed;
 
         Assert.Equal(4096 * 4096, image.Components[0].Samples.Length);
         foreach (int sample in image.Components[0].Samples.Span)
@@ -43,12 +73,10 @@ public class Jpeg2000PacketHeaderCostTests
                 Assert.Fail($"A sample is {sample}.");
             }
         }
-
-        Assert.True(elapsed < TimeSpan.FromSeconds(5), $"The decode took {elapsed}.");
     }
 
     [Fact]
-    public void Decode_TokenCancelledWhilePacketsAreRead_ThrowsBeforeTheLastPacket()
+    public void Decode_TokenCancelledBeforePacketsAreRead_ThrowsBeforeTheLastPacket()
     {
         const int Components = 64;
         const int Packets = (Components * MaxLayers) - 1;
@@ -62,18 +90,29 @@ public class Jpeg2000PacketHeaderCostTests
             .. TilePart(packets),
         ];
 
-        Assert.Throws<InvalidImageContentException>(() => Jpeg2000RawDecoder.DecodeCodestream(codestream, cancellationToken: TestContext.Current.CancellationToken));
+        // The last packet is invalid, so a decode that reads it throws for that and not for the token. The tile
+        // decoder is called directly, as the calls that lead to it check the token too, before any packet.
+        Assert.Throws<InvalidImageContentException>(() => DecodeFirstTile(codestream, TestContext.Current.CancellationToken));
+        Assert.Throws<OperationCanceledException>(() => DecodeFirstTile(codestream, new CancellationToken(canceled: true)));
+    }
 
-        // A thread of its own cancels, because a timer's callback waits for a free thread pool thread.
-        using CancellationTokenSource cancellation = new();
-        Thread canceller = new(() =>
+    private static void DecodeFirstTile(byte[] codestream, CancellationToken cancellationToken)
+    {
+        CodestreamLayout layout = ReadLayout(codestream);
+        int[][] samples = new int[layout.Size.Components.Length][];
+        for (int c = 0; c < samples.Length; c++)
         {
-            Thread.Sleep(1);
-            cancellation.Cancel();
-        });
-        canceller.Start();
-        Assert.Throws<OperationCanceledException>(() => Jpeg2000RawDecoder.DecodeCodestream(codestream, cancellationToken: cancellation.Token));
-        canceller.Join();
+            samples[c] = new int[1];
+        }
+
+        new TileDecoder(layout, 0, new MemoryBudget(1 << 30), cancellationToken).Decode(codestream, 0, samples);
+    }
+
+    private static CodestreamLayout ReadLayout(byte[] codestream)
+    {
+        BigEndianReader reader = new(codestream);
+        ImageSize size = CodestreamLayout.ReadImageSize(ref reader);
+        return CodestreamLayout.Read(ref reader, size);
     }
 
     /// <summary>Builds a COD segment: L-R-C-P, 65535 layers, no decomposition, square code-blocks, the 5-3 filter and one precinct.</summary>
