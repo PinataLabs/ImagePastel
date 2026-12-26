@@ -79,6 +79,11 @@ internal sealed class TgaEncoderCore : IImageEncoderInternals
         ImageMetadata metadata = image.Metadata;
         TgaMetadata tgaMetadata = metadata.GetTgaMetadata();
         this.bitsPerPixel = this.bitsPerPixel ?? tgaMetadata.BitsPerPixel;
+        if ((byte)this.bitsPerPixel.Value == 15)
+        {
+            // The metadata of a 15-bit file. The encoder writes the same colors with 16 bits.
+            this.bitsPerPixel = TgaBitsPerPixel.Pixel16;
+        }
 
         TgaImageType imageType = this.compression is TgaCompression.RunLength ? TgaImageType.RleTrueColor : TgaImageType.TrueColor;
         if (this.bitsPerPixel == TgaBitsPerPixel.Pixel8)

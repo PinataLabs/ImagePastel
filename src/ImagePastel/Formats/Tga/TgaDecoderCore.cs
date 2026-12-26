@@ -155,7 +155,7 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
                         }
                     }
 
-                    if (this.fileHeader.ImageType == TgaImageType.RleColorMapped)
+                    if (this.fileHeader.ImageType.IsRunLengthEncoded())
                     {
                         this.ReadPalettedRle(
                             this.fileHeader.Width,

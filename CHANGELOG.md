@@ -37,6 +37,12 @@
 
 - **TGA files with 8-bit and 15-bit color maps load.** Without run-length compression, such a file gave a blank image without an exception. With it, 15-bit color maps threw `InvalidImageContentException`. 8-bit entries are now read as gray, and 15-bit entries as opaque colors. A color map with entries of another size than 8, 15, 16, 24 or 32 bits now throws `NotSupportedException`. A color map whose first index is not 0 threw `ArgumentOutOfRangeException`, and now loads. A true-color file with more than 8 bits per pixel that also has a color map was read as if its pixels were indices. The color map is now skipped, as the TGA specification says ([#484](https://github.com/PinataLabs/ImagePastel/issues/484)).
 
+- **Run-length compressed TGA files open in Pillow.** The encoder wrote packets that went past the end of a row, which the TGA specification does not allow. Each packet now ends in its row. The files can be a little larger: seven of nine test images grew by less than 1%, and the other two by 3% to 5%. A narrow image with rows of one color can grow much more. Files from earlier versions still load ([#531](https://github.com/PinataLabs/ImagePastel/issues/531)).
+
+- **TGA files with 16-bit color map indices load with the right pixels.** The decoder read one byte for each index, so such a file got wrong pixels without an exception. Indices of 15 and 16 bits are now read as two bytes, so all 65,535 entries of a color map can be used. If the data ends early, the file throws `ImageFormatException`. A color-mapped file with another index size than 8, 15 or 16 bits now throws `NotSupportedException` ([#532](https://github.com/PinataLabs/ImagePastel/issues/532)).
+
+- **An image from a 15-bit TGA can be saved as a TGA again.** Without `BitsPerPixel` in the encoder, the new file had a header but no pixels, without an exception. It is now saved with 16 bits per pixel.
+
 - **RLE24 bitmaps with an end of line after the last row load.** Such a file is valid, but it threw `ImageFormatException`. The decoder now stops after the last pixel, as it does for RLE4 and RLE8, so a file without an end-of-bitmap command loads too ([#483](https://github.com/PinataLabs/ImagePastel/issues/483)).
 
 - **A bilevel TIFF with `FillOrder` 2 loads with every compression.** Only the CCITT compressions used the entry. An uncompressed file got wrong pixels without an exception, and PackBits, LZW and Deflate files got wrong pixels or threw `InvalidImageContentException` ([#503](https://github.com/PinataLabs/ImagePastel/issues/503)).

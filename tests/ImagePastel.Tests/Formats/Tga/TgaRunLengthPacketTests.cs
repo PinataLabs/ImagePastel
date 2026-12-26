@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using PinataLabs.ImagePastel.Formats.Tga;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Tga;
@@ -22,6 +23,36 @@ public class TgaRunLengthPacketTests
     public static readonly TheoryData<TgaBitsPerPixel, int> DepthsAndWidths = new MatrixTheoryData<TgaBitsPerPixel, int>(
         [TgaBitsPerPixel.Pixel8, TgaBitsPerPixel.Pixel16, TgaBitsPerPixel.Pixel24, TgaBitsPerPixel.Pixel32],
         [1, 20, 128, 129, 200]);
+
+    [Theory]
+    [InlineData(TestImages.Tga.Bit15, TgaCompression.None)]
+    [InlineData(TestImages.Tga.Bit15, TgaCompression.RunLength)]
+    [InlineData(TestImages.Tga.Bit15Rle, TgaCompression.None)]
+    [InlineData(TestImages.Tga.Bit15Rle, TgaCompression.RunLength)]
+    public void Encode_ImageFrom15BitFile_KeepsPixels(string file, TgaCompression compression)
+    {
+        using Image<Rgba32> expected = Image.Load<Rgba32>(TestFile.Create(file).Bytes);
+        using MemoryStream stream = new();
+        expected.SaveAsTga(stream, new TgaEncoder { Compression = compression });
+
+        using Image<Rgba32> actual = Image.Load<Rgba32>(stream.ToArray());
+        ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    // The image types are run-length encoded true color and gray. Both are read as indices here.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public void Decode_RunLengthIndicesWithAnotherImageType_GivesColorsOfEntries(byte imageType)
+    {
+        byte[] data = [0, 1, imageType, 0, 0, 2, 0, 24, 0, 0, 0, 0, 3, 0, 1, 0, 8, 0x20, 1, 2, 3, 4, 5, 6, 0x81, 1, 0x00, 0];
+
+        using Image<Rgb24> image = Image.Load<Rgb24>(data);
+
+        Assert.Equal(new Rgb24(6, 5, 4), image[0, 0]);
+        Assert.Equal(new Rgb24(6, 5, 4), image[1, 0]);
+        Assert.Equal(new Rgb24(3, 2, 1), image[2, 0]);
+    }
 
     [Theory]
     [MemberData(nameof(DepthsAndWidths))]
