@@ -152,40 +152,37 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     private void DecompressJpeg(BufferedReadStream stream, int stripHeight, Span<byte> buffer)
     {
         // The samples in the strip give the output format. A plane of a color image holds one sample per pixel.
-        switch (this.samplesPerStrip)
+        // VerifyComponentCount refuses the counts other than 1 and 3.
+        if (this.samplesPerStrip == 1)
         {
-            case 1:
-            {
-                using var converter = new GrayJpegSpectralConverter<L8>(this.configuration);
-                this.DecompressStrip(stream, converter, stripHeight, buffer);
-                break;
-            }
-
-            // Without JPEGTables, the markers and component ids of a DCT strip give its color space, and it is converted to RGB here.
-            case 3 when this.jpegTables is null && this.colorType != TiffColorType.YCbCr:
-            {
-                using var converter = new SpectralConverter<Rgb24>(this.configuration);
-                this.DecompressStrip(stream, converter, stripHeight, buffer);
-                break;
-            }
-
-            // The PhotometricInterpretation, not the JPEG stream, gives the color space of the JPEG data, so the components
-            // are passed through unconverted. Such streams usually have neither an APP14 marker nor RGB componentId's.
-            // YCbCr is converted to RGB later on by the TIFF color decoder. VerifyComponentCount refuses the counts other than 1 and 3.
-            default:
-            {
-                using var converter = new RgbJpegSpectralConverter<Rgb24>(this.configuration);
-                this.DecompressStrip(stream, converter, stripHeight, buffer);
-                break;
-            }
+            this.DecompressStrip<L8>(stream, stripHeight, buffer);
+        }
+        else
+        {
+            this.DecompressStrip<Rgb24>(stream, stripHeight, buffer);
         }
     }
 
     /// <summary>
-    /// Decodes a strip, with the JPEGTables if there are any. The converter gives the colors of a DCT strip. The components
-    /// of a lossless strip are passed through unconverted.
+    /// Creates the converter for the colors of a DCT strip. The PhotometricInterpretation, not the JPEG stream, gives its
+    /// color space. YCbCr is converted here if the color type is RGB, and otherwise later on by the TIFF color decoder.
     /// </summary>
-    private void DecompressStrip<TPixel>(BufferedReadStream stream, SpectralConverter<TPixel> converter, int stripHeight, Span<byte> buffer)
+    private TiffJpegSpectralConverter<TPixel> CreateConverter<TPixel>()
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        JpegColorSpace colorSpace = this.samplesPerStrip == 1
+            ? JpegColorSpace.Grayscale
+            : this.colorType == TiffColorType.Rgb ? JpegColorSpace.YCbCr : JpegColorSpace.RGB;
+
+        // Subsampled components are not RGB, whatever the PhotometricInterpretation says.
+        bool useMarkersWhenSubsampled = this.photometricInterpretation == TiffPhotometricInterpretation.Rgb && this.jpegTables is null;
+        return new TiffJpegSpectralConverter<TPixel>(this.configuration, colorSpace, useMarkersWhenSubsampled);
+    }
+
+    /// <summary>
+    /// Decodes a strip, with the JPEGTables if there are any. The components of a lossless strip are passed through unconverted.
+    /// </summary>
+    private void DecompressStrip<TPixel>(BufferedReadStream stream, int stripHeight, Span<byte> buffer)
         where TPixel : unmanaged, IPixel<TPixel>
     {
         // TODO: Should we pass through the CancellationToken from the tiff decoder?
@@ -193,6 +190,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         int maxRows = Math.Max(buffer.Length / (this.Width * Unsafe.SizeOf<TPixel>()), stripHeight);
         int SelectRows(JpegFrame header) => this.SelectRows(header, stripHeight, maxRows);
 
+        using TiffJpegSpectralConverter<TPixel> converter = this.CreateConverter<TPixel>();
         using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder { IgnoreMetadata = true })
         {
             ComponentCountRead = this.VerifyComponentCount,

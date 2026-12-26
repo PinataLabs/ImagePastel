@@ -9,6 +9,10 @@
 
 ## Unreleased
 
+### 🐛 Bug Fixes
+
+- **JPEG strips in a TIFF take their colors from the TIFF.** In an RGB file without `JPEGTables`, strips with a JFIF marker, an Adobe marker that says YCbCr, or no marker were converted as YCbCr. In a YCbCr file, strips with an Adobe marker that says RGB, or with the component ids `R`, `G` and `B`, were not converted. The colors were wrong without an exception. The `PhotometricInterpretation` now decides, as in ImageMagick and Pillow. An RGB file whose strips have subsampled components, which those two refuse, still follows the markers ([#479](https://github.com/PinataLabs/ImagePastel/issues/479)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
