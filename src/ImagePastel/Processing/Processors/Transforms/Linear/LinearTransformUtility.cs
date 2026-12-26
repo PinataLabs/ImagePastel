@@ -58,4 +58,29 @@ internal static class LinearTransformUtility
     [MethodImpl(InliningOptions.ShortMethod)]
     public static int GetRangeEnd(float radius, float center, int min, int max)
         => Numerics.Clamp((int)MathF.Floor(center + radius), min, max);
+
+    /// <summary>
+    /// Returns whether a center position is too far from the source for its sampling range to be drawn.
+    /// </summary>
+    /// <param name="radius">The radius.</param>
+    /// <param name="center">The center position.</param>
+    /// <param name="start">The start of the sampling range (inclusive).</param>
+    /// <param name="end">The end of the sampling range (inclusive).</param>
+    /// <param name="min">The min allowed amount.</param>
+    /// <param name="max">The max allowed amount.</param>
+    /// <returns>The <see cref="bool"/>.</returns>
+    [MethodImpl(InliningOptions.ShortMethod)]
+    public static bool IsOutOfReach(float radius, float center, int start, int end, int min, int max)
+    {
+        if (min != max)
+        {
+            return end <= start;
+        }
+
+        // The range in a source of one pixel is always that pixel. Longer sources are drawn up to
+        // radius - 1 from the edge, so use the same distance, but at least 1, or a sampler with a
+        // radius of 1 would draw nothing. Farther out, the negative lobes of a sampler would draw a
+        // halo. The negated comparison also rejects NaN.
+        return !(MathF.Abs(center - min) < MathF.Max(radius - 1F, 1F));
+    }
 }
