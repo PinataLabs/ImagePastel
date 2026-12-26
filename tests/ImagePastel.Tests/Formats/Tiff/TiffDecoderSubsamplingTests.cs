@@ -106,8 +106,16 @@ public class TiffDecoderSubsamplingTests
         }
     }
 
+    // An empty LZW or Deflate strip is an error, with the entry too.
     [Theory]
-    [MemberData(nameof(Layouts))]
+    [InlineData(TiffCompression.None, false, 1)]
+    [InlineData(TiffCompression.None, false, 2)]
+    [InlineData(TiffCompression.None, true, 1)]
+    [InlineData(TiffCompression.None, true, 2)]
+    [InlineData(TiffCompression.PackBits, false, 1)]
+    [InlineData(TiffCompression.PackBits, false, 2)]
+    [InlineData(TiffCompression.PackBits, true, 1)]
+    [InlineData(TiffCompression.PackBits, true, 2)]
     public void Decode_FirstStripWithoutData_KeepsTheRowsOfTheOthers(TiffCompression compression, bool planar, int subsampling)
     {
         foreach (int height in new[] { 16, 6 })

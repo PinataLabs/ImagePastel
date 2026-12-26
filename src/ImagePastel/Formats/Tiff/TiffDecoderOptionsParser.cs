@@ -286,7 +286,8 @@ internal static class TiffDecoderOptionsParser
     private static void VerifySampleFormat(TiffSampleFormat[] sampleFormats, TiffBitsPerSample bitsPerSample)
     {
         // Floating point samples have at least 16 bits. A file with fewer holds integers, whatever its SampleFormat is.
-        if (bitsPerSample.Channel0 < 16 || sampleFormats?.Contains(TiffSampleFormat.Float) != true)
+        TiffSampleFormat[] formats = sampleFormats?.Take(bitsPerSample.Channels).ToArray();
+        if (bitsPerSample.Channel0 < 16 || formats?.Contains(TiffSampleFormat.Float) != true)
         {
             return;
         }
@@ -296,7 +297,7 @@ internal static class TiffDecoderOptionsParser
             TiffThrowHelper.ThrowNotSupported($"Floating point samples with {bitsPerSample.Channel0} bits are not supported.");
         }
 
-        if (sampleFormats.Take(bitsPerSample.Channels).Distinct().Count() > 1)
+        if (formats.Distinct().Count() > 1)
         {
             TiffThrowHelper.ThrowNotSupported("Integer and floating point samples in one image are not supported.");
         }

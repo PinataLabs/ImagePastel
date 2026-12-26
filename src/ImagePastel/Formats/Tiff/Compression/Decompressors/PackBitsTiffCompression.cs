@@ -114,6 +114,7 @@ internal sealed class PackBitsTiffCompression : TiffBaseDecompressor
         while (true)
         {
             DecodeCodes(compressedData.Slice(0, byteCount), buffer, ref compressedOffset, ref decompressedOffset);
+            this.DecompressedByteCount = decompressedOffset;
             if (decompressedOffset >= buffer.Length)
             {
                 break;
@@ -145,7 +146,6 @@ internal sealed class PackBitsTiffCompression : TiffBaseDecompressor
             compressedOffset = 0;
         }
 
-        this.FilledTheBuffer = decompressedOffset >= buffer.Length;
         return Math.Max(0, byteCount - compressedOffset);
     }
 
