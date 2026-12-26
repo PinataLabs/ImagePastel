@@ -104,14 +104,17 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
                 throw new UnknownImageFormatException("Width or height cannot be 0");
             }
 
+            // The number of bits per entry is rounded up to whole bytes.
+            int colorMapPixelSizeInBytes = (this.fileHeader.CMapDepth + 7) / 8;
+            this.VerifyDataLengthOfLargeImage(colorMapPixelSizeInBytes);
+
             image = new Image<TPixel>(this.Configuration, this.fileHeader.Width, this.fileHeader.Height, this.metadata);
             Buffer2D<TPixel> pixels = image.GetRootFramePixelBuffer();
 
-            // The number of bits per entry is rounded up to whole bytes.
-            int colorMapPixelSizeInBytes = (this.fileHeader.CMapDepth + 7) / 8;
-
-            // A true-color image can have a color map too, but does not use it.
-            bool isTrueColor = this.fileHeader.ImageType is TgaImageType.TrueColor or TgaImageType.RleTrueColor;
+            // A true-color image can have a color map too, but does not use it. If its pixels have 8 bits, the type is wrong,
+            // and they are indices.
+            bool isTrueColor = this.fileHeader.ImageType is TgaImageType.TrueColor or TgaImageType.RleTrueColor
+                && this.fileHeader.PixelDepth > 8;
             if (this.fileHeader.ColorMapType == 1 && !isTrueColor)
             {
                 if (this.fileHeader.CMapLength == 0)
@@ -244,6 +247,30 @@ internal sealed class TgaDecoderCore : IImageDecoderInternals
         {
             image?.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Checks that the stream can hold all pixels of an image with a side over 32767 pixels, before memory is allocated for it.
+    /// Smaller images with missing pixels are decoded as far as possible.
+    /// </summary>
+    private void VerifyDataLengthOfLargeImage(int colorMapPixelSizeInBytes)
+    {
+        if (Math.Max(this.fileHeader.Width, this.fileHeader.Height) <= short.MaxValue)
+        {
+            return;
+        }
+
+        long pixelCount = (long)this.fileHeader.Width * this.fileHeader.Height;
+        int bytesPerPixel = (this.fileHeader.PixelDepth + 7) / 8;
+
+        // A run-length packet has a header, at least one pixel, and at most 128 pixels.
+        long pixelBytes = this.fileHeader.ImageType.IsRunLengthEncoded()
+            ? (pixelCount + 127) / 128 * (1 + bytesPerPixel)
+            : pixelCount * bytesPerPixel;
+        if (this.currentStream.RemainingBytes < pixelBytes + (this.fileHeader.CMapLength * colorMapPixelSizeInBytes))
+        {
+            TgaThrowHelper.ThrowInvalidImageContentException($"The tga data is too short for an image of {this.fileHeader.Width}x{this.fileHeader.Height} pixels.");
         }
     }
 
