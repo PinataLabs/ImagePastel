@@ -50,7 +50,7 @@ internal class RotateProcessor<TPixel> : AffineTransformProcessor<TPixel>
             return;
         }
 
-        if (MathF.Abs(WrapDegrees(this.degrees)) < Constants.Epsilon)
+        if (RotateProcessor.IsRightAngle(this.degrees, 0))
         {
             // No need to do anything so return.
             return;
@@ -59,23 +59,6 @@ internal class RotateProcessor<TPixel> : AffineTransformProcessor<TPixel>
         profile.RemoveValue(ExifTag.Orientation);
 
         base.AfterImageApply(destination);
-    }
-
-    /// <summary>
-    /// Wraps a given angle in degrees so that it falls withing the 0-360 degree range
-    /// </summary>
-    /// <param name="degrees">The angle of rotation in degrees.</param>
-    /// <returns>The <see cref="float"/>.</returns>
-    private static float WrapDegrees(float degrees)
-    {
-        degrees %= 360;
-
-        while (degrees < 0)
-        {
-            degrees += 360;
-        }
-
-        return degrees;
     }
 
     /// <summary>
@@ -92,29 +75,26 @@ internal class RotateProcessor<TPixel> : AffineTransformProcessor<TPixel>
         ImageFrame<TPixel> destination,
         Configuration configuration)
     {
-        // Wrap the degrees to keep within 0-360 so we can apply optimizations when possible.
-        float degrees = WrapDegrees(this.degrees);
-
-        if (MathF.Abs(degrees) < Constants.Epsilon)
+        if (RotateProcessor.IsRightAngle(this.degrees, 0))
         {
             // The destination will be blank here so copy all the pixel data over
             source.GetPixelMemoryGroup().CopyTo(destination.GetPixelMemoryGroup());
             return true;
         }
 
-        if (MathF.Abs(degrees - 90) < Constants.Epsilon)
+        if (RotateProcessor.IsRightAngle(this.degrees, 90))
         {
             this.Rotate90(source, destination, configuration);
             return true;
         }
 
-        if (MathF.Abs(degrees - 180) < Constants.Epsilon)
+        if (RotateProcessor.IsRightAngle(this.degrees, 180))
         {
             this.Rotate180(source, destination, configuration);
             return true;
         }
 
-        if (MathF.Abs(degrees - 270) < Constants.Epsilon)
+        if (RotateProcessor.IsRightAngle(this.degrees, 270))
         {
             this.Rotate270(source, destination, configuration);
             return true;
