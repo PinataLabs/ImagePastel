@@ -13,6 +13,8 @@
 
 - **A bilevel TIFF with `FillOrder` 2 loads with every compression.** Only the CCITT compressions used the entry. An uncompressed file got wrong pixels without an exception, and PackBits, LZW and Deflate files got wrong pixels or threw `InvalidImageContentException` ([#503](https://github.com/PinataLabs/ImagePastel/issues/503)).
 
+- **32-bit float RGB in separate planes loads with the right pixels.** The decoder read the samples of such a TIFF as integers, for RGB and RGBA. Other samples that it took for 32-bit float or for integers now throw `NotSupportedException` instead of giving wrong pixels: 16-bit, 24-bit and 64-bit float, 64-bit integers, and float and integer samples in one image ([#509](https://github.com/PinataLabs/ImagePastel/issues/509)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features

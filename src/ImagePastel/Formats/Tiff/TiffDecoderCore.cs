@@ -314,6 +314,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         TiffDecoderOptionsParser.VerifyLayout(tags);
+        TiffDecoderOptionsParser.VerifySampleSize(tags);
         TiffFrameMetadata tiffFrameMetaData = imageFrameMetaData.GetTiffMetadata();
         TiffFrameMetadata.Parse(tiffFrameMetaData, tags);
 

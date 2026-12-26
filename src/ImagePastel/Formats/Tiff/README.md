@@ -60,7 +60,8 @@ Unsupported, so `NotSupportedException`:
 - Group 3 2D coding, and Group 4 uncompressed mode when `T6Options` allows it.
 - A `PhotometricInterpretation` other than white-is-zero, black-is-zero, RGB, palette, CMYK and YCbCr, and a separated image with an `InkSet` other than CMYK or other than 4 inks.
 - `SampleFormat` signed integer or undefined, and float CMYK.
-- Bits per sample that the color decoders do not handle, unequal bits per channel, YCbCr other than 8 bits per channel, and CMYK other than 8 or 16 bits.
+- Float samples of 16 bits or more that are not 32-bit, such as 16-bit float, and float samples together with integer samples. Below 16 bits there are no float samples, so they are read as integers.
+- More than 32 bits per sample, bits per sample that the color decoders do not handle, unequal bits per channel, YCbCr other than 8 bits per channel, and CMYK other than 8 or 16 bits.
 - More than one extra sample, an extra sample of unspecified data, and a grey or palette image with an extra sample.
 - The floating-point predictor on floating point samples, variable-sized strips (`StripRowCounts`), `FillOrder` 2 with more than 1 bit per pixel, and JPEG compression of a separated image.
 - A JPEG strip that uses a JPEG feature that the JPEG decoder does not implement, such as arithmetic coding.
