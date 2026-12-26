@@ -67,6 +67,16 @@ public class TiffDecoderJpegColorSpaceTests
     public void Decode_RgbImageWithSubsampledStrips_UsesTheMarkers(string markers)
         => AssertColor(new Rgb24(200, 100, 50), Build(TiffPhotometricInterpretation.Rgb, Strip(markers, "123", JpegColorType.YCbCrRatio420), jpegTables: false));
 
+    // TIFF 6.0 requires the entry. ImageMagick and Pillow refuse a file without it.
+    [Theory]
+    [InlineData("J", "123", JpegColorType.YCbCrRatio444)]
+    [InlineData("J", "123", JpegColorType.YCbCrRatio420)]
+    [InlineData("1", "123", JpegColorType.YCbCrRatio444)]
+    [InlineData("0", "123", JpegColorType.Rgb)]
+    [InlineData("", "RGB", JpegColorType.Rgb)]
+    public void Decode_NoPhotometricInterpretation_UsesTheMarkers(string markers, string ids, JpegColorType colorType)
+        => AssertColor(new Rgb24(200, 100, 50), Build(null, Strip(markers, ids, colorType), jpegTables: false));
+
     private static void AssertColor(Rgb24 expected, byte[] tiff)
     {
         using Image<Rgb24> image = Image.Load<Rgb24>(tiff);
@@ -127,7 +137,7 @@ public class TiffDecoderJpegColorSpaceTests
         return strip.ToArray();
     }
 
-    private static byte[] Build(TiffPhotometricInterpretation photometric, byte[] strip, bool jpegTables)
+    private static byte[] Build(TiffPhotometricInterpretation? photometric, byte[] strip, bool jpegTables)
     {
         TiffTestFileBuilder builder = new TiffTestFileBuilder()
             .AddPage(jpegTables ? JpegSegments.RemoveTables(strip) : strip)
@@ -135,9 +145,13 @@ public class TiffDecoderJpegColorSpaceTests
             .AddLong(ExifTagValue.ImageLength, Size)
             .AddShort(ExifTagValue.BitsPerSample, 8, 8, 8)
             .AddShort(ExifTagValue.Compression, (ushort)TiffCompression.Jpeg)
-            .AddShort(ExifTagValue.PhotometricInterpretation, (ushort)photometric)
             .AddShort(ExifTagValue.SamplesPerPixel, 3)
             .AddLong(ExifTagValue.RowsPerStrip, Size);
+        if (photometric is not null)
+        {
+            builder.AddShort(ExifTagValue.PhotometricInterpretation, (ushort)photometric);
+        }
+
         if (jpegTables)
         {
             byte[] tables = JpegSegments.GetTables(strip);
