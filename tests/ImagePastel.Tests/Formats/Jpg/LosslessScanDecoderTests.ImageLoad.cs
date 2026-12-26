@@ -291,6 +291,8 @@ public partial class LosslessScanDecoderTests
     // Image.Load picks the decoder from the first bytes. A file cut or damaged there never reaches the JPEG decoder.
     private const int FormatDetectionBytes = 16;
 
+    // A changed byte can turn the frame marker into one that the decoder does not support, such as SOF7. The decoder
+    // cannot tell that from a file that uses the feature, so NotSupportedException is right for both (#387, #429).
     private static bool IsAllowed(Exception exception, int position)
         => exception is null
             or InvalidImageContentException

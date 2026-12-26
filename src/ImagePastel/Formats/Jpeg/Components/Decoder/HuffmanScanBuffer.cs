@@ -146,7 +146,9 @@ internal struct HuffmanScanBuffer
             return h.LookaheadValue[index];
         }
 
-        ulong x = this.data << (JpegConstants.Huffman.RegisterSize - this.remainingBits);
+        // MaxCode is 0 for a length that has no codes, and all-zero bits must not match it. The lowest bit is not part
+        // of a code, and it is set in MaxCode for every length that has codes, so setting it changes no other match.
+        ulong x = (this.data << (JpegConstants.Huffman.RegisterSize - this.remainingBits)) | 1;
         while (x > h.MaxCode[size])
         {
             size++;
