@@ -12,7 +12,7 @@ using Xunit;
 namespace PinataLabs.ImagePastel.Tests.Formats.Jpg;
 
 /// <summary>
-/// With three components, the transform of an Adobe marker is RGB if it is 0 and YCbCr if not, whatever the component
+/// With three components in a DCT frame, the transform of an Adobe marker is RGB if it is 0 and YCbCr if not, whatever the component
 /// ids and the JFIF marker say. ImageMagick 7.1.2 and Pillow 13.0 decode the files here to the same colors, except those
 /// with transform 0 and a JFIF marker: there they follow the JFIF marker, and this decoder follows the Adobe marker.
 /// </summary>
