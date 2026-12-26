@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using Xunit;
 
@@ -14,9 +15,6 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Png;
 
 public partial class PngDecoderTests
 {
-    // Images this small decode in milliseconds, so a test that runs this long has hung.
-    private const int InterlaceTimeoutMilliseconds = 30_000;
-
     [Theory]
     [InlineData(5, 9, 1)]
     [InlineData(9, 9, 1)]
@@ -98,7 +96,7 @@ public partial class PngDecoderTests
     }
 
     // Each case covers every size, so a decoder that hangs ties up one thread per format rather than one per size.
-    [Theory(Timeout = InterlaceTimeoutMilliseconds)]
+    [Theory]
     [InlineData(PngColorType.Grayscale, 1)]
     [InlineData(PngColorType.Grayscale, 2)]
     [InlineData(PngColorType.Grayscale, 4)]
@@ -108,7 +106,7 @@ public partial class PngDecoderTests
     [InlineData(PngColorType.RgbWithAlpha, 16)]
     public async Task Decode_InterlacedSmallImages_MatchNonInterlaced(PngColorType colorType, int bitDepth)
     {
-        await Task.Run(
+        await HangGuard.WaitAsync(Task.Run(
             () =>
             {
                 int samplesPerPixel = colorType == PngColorType.RgbWithAlpha ? 4 : 1;
@@ -141,10 +139,10 @@ public partial class PngDecoderTests
 
                 Assert.Empty(failures);
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
     }
 
-    [Theory(Timeout = InterlaceTimeoutMilliseconds)]
+    [Theory]
     [InlineData(1, 1, 1)]
     [InlineData(3, 2, 1)]
     [InlineData(4, 4, 1)]
@@ -155,7 +153,7 @@ public partial class PngDecoderTests
     [InlineData(16, 16, 8)]
     public async Task Decode_InterlacedImageDataEndsEarly_KeepsCompleteRows(int width, int height, int bitDepth)
     {
-        await Task.Run(
+        await HangGuard.WaitAsync(Task.Run(
             () =>
             {
                 int Sample(int x, int y, int c) => InterlaceTestSample(x, y, c, bitDepth);
@@ -176,15 +174,15 @@ public partial class PngDecoderTests
                     }
                 }
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
     }
 
-    [Theory(Timeout = InterlaceTimeoutMilliseconds)]
+    [Theory]
     [InlineData(1)]
     [InlineData(8)]
     public async Task Decode_InterlacedImageDataEndsEarly_IgnoresLaterDataChunk(int bitDepth)
     {
-        await Task.Run(
+        await HangGuard.WaitAsync(Task.Run(
             () =>
             {
                 const int size = 9;
@@ -218,17 +216,17 @@ public partial class PngDecoderTests
 
                 Assert.Empty(failures);
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
     }
 
-    [Theory(Timeout = InterlaceTimeoutMilliseconds)]
+    [Theory]
     [InlineData(1, 1, 1)]
     [InlineData(4, 4, 1)]
     [InlineData(9, 9, 8)]
     [InlineData(16, 16, 8)]
     public async Task Decode_InterlacedCompressedDataEndsEarly_DoesNotHang(int width, int height, int bitDepth)
     {
-        await Task.Run(
+        await HangGuard.WaitAsync(Task.Run(
             () =>
             {
                 int Sample(int x, int y, int c) => InterlaceTestSample(x, y, c, bitDepth);
@@ -251,7 +249,7 @@ public partial class PngDecoderTests
                     }
                 }
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
     }
 
     /// <summary>

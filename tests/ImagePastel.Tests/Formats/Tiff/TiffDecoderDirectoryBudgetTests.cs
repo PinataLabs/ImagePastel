@@ -11,6 +11,7 @@ using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.Formats.Tiff.Utils;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
@@ -26,13 +27,9 @@ public class TiffDecoderDirectoryBudgetTests
     // charges.
     private const long MaxAllocatedBytes = 512L << 20;
 
-    // The allocation bound detects a regression. The timeout only guards against a hang: these tests take
-    // well under a second, and a loaded machine can make them take many times longer.
-    private const int HangTimeout = 30_000;
-
     // A thousand GPS directories that each start 12 bytes after the one before declare about 65 million
     // entries. Before #430 Identify took about 55 s and allocated about 27 GB.
-    [Theory(Timeout = HangTimeout)]
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ThousandOverlappingSubDirectories_ThrowsWithBoundedMemory(bool decode)
@@ -47,7 +44,7 @@ public class TiffDecoderDirectoryBudgetTests
 
     // A thousand directories in the chain that each point at one shared directory of 65,534 entries. Each
     // directory reads the shared one again. Before #430 Identify took about 55 s and allocated about 26 GB.
-    [Theory(Timeout = HangTimeout)]
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ThousandDirectoriesSharingOneSubDirectory_ThrowsWithBoundedMemory(bool decode)
@@ -78,7 +75,7 @@ public class TiffDecoderDirectoryBudgetTests
     // 1,000 directories in the chain that each start one entry after the one before and declare 60,000
     // entries: 60 million entries from a file of about 61,000. Before #430 Identify took about 55 s and
     // allocated about 24 GB.
-    [Theory(Timeout = HangTimeout)]
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -133,7 +130,7 @@ public class TiffDecoderDirectoryBudgetTests
 
     private static async Task AssertThrowsWithBoundedMemory(byte[] tiff, bool decode, CancellationToken cancellationToken, bool reportHugeLength = false)
     {
-        long allocated = await Task.Run(
+        long allocated = await HangGuard.WaitAsync(Task.Run(
             () =>
             {
                 long before = GC.GetAllocatedBytesForCurrentThread();
@@ -152,7 +149,7 @@ public class TiffDecoderDirectoryBudgetTests
 
                 return GC.GetAllocatedBytesForCurrentThread() - before;
             },
-            cancellationToken);
+            cancellationToken));
 
         Assert.True(allocated < MaxAllocatedBytes, $"Allocated {allocated} bytes.");
     }

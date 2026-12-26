@@ -258,7 +258,7 @@ public partial class PngEncoderTests
 
     // Each case covers every size, so an encoder or decoder that hangs ties up one thread per format rather than one per size.
     // The palette case quantizes 162 images; with the default quantizer it took over 120 s on the coverage runner.
-    [Theory(Timeout = 120_000)]
+    [Theory]
     [InlineData(PngColorType.Grayscale, PngBitDepth.Bit1)]
     [InlineData(PngColorType.Grayscale, PngBitDepth.Bit2)]
     [InlineData(PngColorType.Grayscale, PngBitDepth.Bit4)]
@@ -269,7 +269,7 @@ public partial class PngEncoderTests
     [InlineData(PngColorType.Palette, PngBitDepth.Bit8)]
     public async Task Encode_InterlacedSmallImages_WriteEveryPassAndMatchNonInterlaced(PngColorType colorType, PngBitDepth bitDepth)
     {
-        await Task.Run(
+        await HangGuard.WaitAsync(Task.Run(
             () =>
             {
                 var failures = new List<string>();
@@ -287,7 +287,7 @@ public partial class PngEncoderTests
 
                 Assert.Empty(failures);
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
     }
 
     /// <summary>

@@ -16,6 +16,7 @@ using PinataLabs.ImagePastel.Formats.Jxl.Fields;
 using PinataLabs.ImagePastel.Formats.Jxl.Icc;
 using PinataLabs.ImagePastel.Formats.Jxl.Modular;
 using PinataLabs.ImagePastel.Formats.Jxl.Modular.Transforms;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Jxl;
@@ -168,17 +169,13 @@ public class JxlResourceCapsTests
         // test does not time it, as a time limit can fail at random in a parallel run.
         byte[] codestream = MetaSqueezeCodestream(int.MaxValue);
 
-        // Run aside, so that a decoder without the cap fails the test instead of hanging the run. The
-        // limit is a hang guard only: the decode takes about 0.3 s in Debug.
         Task<Exception> decode = Task.Run(() =>
         {
             using MemoryStream stream = new(codestream);
             return Record.Exception(() => new JxlDecoder().Decode(Configuration.Default, stream, CancellationToken.None).Dispose());
         });
 
-        Task finished = await Task.WhenAny(decode, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
-        Assert.True(finished == decode, "The decode did not finish in 30 s");
-        InvalidImageContentException ex = Assert.IsType<InvalidImageContentException>(await decode);
+        InvalidImageContentException ex = Assert.IsType<InvalidImageContentException>(await HangGuard.WaitAsync(decode));
         Assert.Contains("Too many Modular channels", ex.Message);
     }
 

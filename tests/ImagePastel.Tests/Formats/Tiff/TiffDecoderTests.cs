@@ -9,6 +9,7 @@ using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using PinataLabs.ImagePastel.Tests.TestUtilities.ReferenceCodecs;
 using Xunit;
@@ -747,7 +748,7 @@ public class TiffDecoderTests : TiffDecoderBaseTester
         image.CompareToOriginalMultiFrame(provider, ImageComparer.Exact, ReferenceDecoder);
     }
 
-    [Theory(Timeout = 30000)]
+    [Theory]
     [InlineData(SampleMetadata)]
     [InlineData(MultiframeLzwPredictor)]
     [InlineData(MultiframeDeflateWithPreview)]
@@ -761,51 +762,61 @@ public class TiffDecoderTests : TiffDecoderBaseTester
     [InlineData(TestImages.BigTiff.Indexed8_LZW)]
     public async Task TiffDecoder_AtNonZeroStreamPosition_MatchesDecodingAtPositionZero(string imagePath)
     {
-        byte[] tiff = TestFile.Create(imagePath).Bytes;
-        using Image<Rgba32> expected = Image.Load<Rgba32>(tiff);
+        await HangGuard.WaitAsync(Task.Run(
+            async () =>
+            {
+                byte[] tiff = TestFile.Create(imagePath).Bytes;
+                using Image<Rgba32> expected = Image.Load<Rgba32>(tiff);
 
-        using (MemoryStream stream = CreatePrefixedStream(tiff))
-        {
-            using Image<Rgba32> actual = Image.Load<Rgba32>(stream);
-            AssertSameImage(expected, actual);
-        }
+                using (MemoryStream stream = CreatePrefixedStream(tiff))
+                {
+                    using Image<Rgba32> actual = Image.Load<Rgba32>(stream);
+                    AssertSameImage(expected, actual);
+                }
 
-        using (MemoryStream stream = CreatePrefixedStream(tiff))
-        {
-            using Image<Rgba32> actual = await Image.LoadAsync<Rgba32>(stream, TestContext.Current.CancellationToken);
-            AssertSameImage(expected, actual);
-        }
+                using (MemoryStream stream = CreatePrefixedStream(tiff))
+                {
+                    using Image<Rgba32> actual = await Image.LoadAsync<Rgba32>(stream, TestContext.Current.CancellationToken);
+                    AssertSameImage(expected, actual);
+                }
 
-        using (MemoryStream stream = CreatePrefixedStream(tiff))
-        {
-            IImageInfo info = Image.Identify(stream);
-            AssertSameInfo(expected, info);
-        }
+                using (MemoryStream stream = CreatePrefixedStream(tiff))
+                {
+                    IImageInfo info = Image.Identify(stream);
+                    AssertSameInfo(expected, info);
+                }
 
-        using (MemoryStream stream = CreatePrefixedStream(tiff))
-        {
-            IImageInfo info = await Image.IdentifyAsync(stream, TestContext.Current.CancellationToken);
-            AssertSameInfo(expected, info);
-        }
+                using (MemoryStream stream = CreatePrefixedStream(tiff))
+                {
+                    IImageInfo info = await Image.IdentifyAsync(stream, TestContext.Current.CancellationToken);
+                    AssertSameInfo(expected, info);
+                }
+            },
+            TestContext.Current.CancellationToken));
     }
 
-    [Theory(Timeout = 30000)]
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TiffDecoder_LoadsTiffSavedAfterOtherDataInSameStream(bool async)
     {
-        using Image<Rgba32> expected = Image.Load<Rgba32>(TestFile.Create(MultiframeLzwPredictor).Bytes);
-        using var stream = new MemoryStream();
-        stream.Write(StreamPrefix);
-        expected.Save(stream, new TiffEncoder());
-        stream.Position = StreamPrefix.Length;
+        await HangGuard.WaitAsync(Task.Run(
+            async () =>
+            {
+                using Image<Rgba32> expected = Image.Load<Rgba32>(TestFile.Create(MultiframeLzwPredictor).Bytes);
+                using var stream = new MemoryStream();
+                stream.Write(StreamPrefix);
+                expected.Save(stream, new TiffEncoder());
+                stream.Position = StreamPrefix.Length;
 
-        using Image<Rgba32> actual = async
-            ? await Image.LoadAsync<Rgba32>(stream, TestContext.Current.CancellationToken)
-            : Image.Load<Rgba32>(stream);
+                using Image<Rgba32> actual = async
+                    ? await Image.LoadAsync<Rgba32>(stream, TestContext.Current.CancellationToken)
+                    : Image.Load<Rgba32>(stream);
 
-        Assert.True(actual.Frames.Count > 1);
-        ImageComparer.Exact.VerifySimilarity(expected, actual);
+                Assert.True(actual.Frames.Count > 1);
+                ImageComparer.Exact.VerifySimilarity(expected, actual);
+            },
+            TestContext.Current.CancellationToken));
     }
 
     /// <summary>
