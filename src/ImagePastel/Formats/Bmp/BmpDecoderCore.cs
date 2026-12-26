@@ -261,14 +261,16 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     /// </summary>
     private void VerifyUncompressedPixelDataLength()
     {
-        if (this.infoHeader.Compression is not (BmpCompression.RGB or BmpCompression.BitFields or BmpCompression.BI_ALPHABITFIELDS))
+        if (!this.infoHeader.IsUncompressed)
         {
             return;
         }
 
         long rowBits = (long)this.infoHeader.Width * this.infoHeader.BitsPerPixel;
         long stride = (rowBits + 31) / 32 * 4;
-        long requiredLength = (stride * (this.infoHeader.Height - 1)) + ((rowBits + 7) / 8);
+
+        // A row can have 2^33 bytes, and there can be 2^31 rows.
+        decimal requiredLength = ((decimal)stride * (this.infoHeader.Height - 1)) + ((rowBits + 7) / 8);
         long remainingLength = this.stream.Length - this.stream.Position;
         if (requiredLength > remainingLength)
         {
@@ -724,7 +726,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         Span<byte> cmd = stackalloc byte[2];
         int uncompressedPixels = 0;
 
-        while (uncompressedPixels < buffer.Length)
+        while (uncompressedPixels < buffer.Length / 3)
         {
             if (this.stream.Read(cmd, 0, cmd.Length) != 2)
             {
@@ -996,7 +998,6 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         int padding = CalculatePadding(width, 2);
-        int stride = (width * 2) + padding;
         TPixel color = default;
 
         int rightShiftRedMask = CalculateRightShift((uint)redMask);
@@ -1008,7 +1009,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         int maxValueGreen = (greenMask & 0xFFFF) >> rightShiftGreenMask;
         int maxValueBlue = (blueMask & 0xFFFF) >> rightShiftBlueMask;
 
-        using IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>(stride);
+        using IMemoryOwner<byte> buffer = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 2, padding);
         Span<byte> bufferSpan = buffer.GetSpan();
 
         for (int y = 0; y < height; y++)
@@ -1235,7 +1236,6 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     {
         TPixel color = default;
         int padding = CalculatePadding(width, 4);
-        int stride = (width * 4) + padding;
 
         int rightShiftRedMask = CalculateRightShift((uint)redMask);
         int rightShiftGreenMask = CalculateRightShift((uint)greenMask);
@@ -1258,7 +1258,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
             || !Is8BitMask(blueMask, rightShiftBlueMask)
             || (alphaMask != 0 && !Is8BitMask(alphaMask, rightShiftAlphaMask));
 
-        using IMemoryOwner<byte> buffer = this.memoryAllocator.Allocate<byte>(stride);
+        using IMemoryOwner<byte> buffer = this.memoryAllocator.AllocatePaddedPixelRowBuffer(width, 4, padding);
         Span<byte> bufferSpan = buffer.GetSpan();
 
         for (int y = 0; y < height; y++)
@@ -1681,6 +1681,12 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         if (skipAmount > 0)
         {
             this.stream.Skip(skipAmount);
+        }
+
+        // The header of a broken file can declare any size, so Identify also needs the pixel data of a very large bitmap.
+        if (Math.Max(this.infoHeader.Width, this.infoHeader.Height) > BmpInfoHeader.MaxCompressedDimension)
+        {
+            this.VerifyUncompressedPixelDataLength();
         }
 
         return bytesPerColorMapEntry;

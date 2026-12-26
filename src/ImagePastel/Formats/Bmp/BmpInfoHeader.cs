@@ -65,6 +65,11 @@ internal struct BmpInfoHeader
     /// </summary>
     public const int HeaderSizeSize = 4;
 
+    /// <summary>
+    /// The largest width and height of a bitmap that is not uncompressed.
+    /// </summary>
+    public const int MaxCompressedDimension = 65535;
+
     public BmpInfoHeader(
         int headerSize,
         int width,
@@ -163,6 +168,11 @@ internal struct BmpInfoHeader
     /// See the next table for a list of possible values.
     /// </summary>
     public BmpCompression Compression { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether every pixel of the bitmap has the same number of bits in the file.
+    /// </summary>
+    public readonly bool IsUncompressed => this.Compression is BmpCompression.RGB or BmpCompression.BitFields or BmpCompression.BI_ALPHABITFIELDS;
 
     /// <summary>
     /// Gets or sets the image size. This is the size of the raw bitmap data (see below),
@@ -522,18 +532,19 @@ internal struct BmpInfoHeader
     }
 
     /// <summary>
-    /// Checks that the width and the height are each between 1 and 65535.
+    /// Checks that the width and the height are at least 1, and at most <see cref="MaxCompressedDimension"/>
+    /// unless the bitmap is uncompressed.
     /// The height must already be made positive for top-down bitmaps.
     /// </summary>
     internal void VerifyDimensions()
     {
-        const int MaximumBmpDimension = 65535;
+        int maximumDimension = this.IsUncompressed ? int.MaxValue : MaxCompressedDimension;
 
-        if (this.Width is <= 0 or > MaximumBmpDimension || this.Height is <= 0 or > MaximumBmpDimension)
+        if (this.Width <= 0 || this.Width > maximumDimension || this.Height <= 0 || this.Height > maximumDimension)
         {
             BmpThrowHelper.ThrowInvalidImageContentException(
                 $"The input bmp '{this.Width}x{this.Height}' has invalid dimensions. "
-                + $"Width and height must be between 1 and {MaximumBmpDimension}.");
+                + $"Width and height must be between 1 and {maximumDimension}.");
         }
     }
 }

@@ -35,4 +35,8 @@ internal static class GifThrowHelper
     [DoesNotReturn]
     [MethodImpl(InliningOptions.ColdPath)]
     public static void ThrowNoData() => throw new InvalidImageContentException("Unable to read Gif image data");
+
+    [DoesNotReturn]
+    [MethodImpl(InliningOptions.ColdPath)]
+    public static void ThrowDimensionsTooLarge(int width, int height) => throw new ImageFormatException($"Image is too large to encode at {width}x{height} for GIF format.");
 }

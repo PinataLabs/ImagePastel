@@ -70,6 +70,11 @@ internal sealed class TgaEncoderCore : IImageEncoderInternals
         Guard.NotNull(image, nameof(image));
         Guard.NotNull(stream, nameof(stream));
 
+        if (image.Width > ushort.MaxValue || image.Height > ushort.MaxValue)
+        {
+            TgaThrowHelper.ThrowDimensionsTooLarge(image.Width, image.Height);
+        }
+
         this.configuration = image.GetConfiguration();
         ImageMetadata metadata = image.Metadata;
         TgaMetadata tgaMetadata = metadata.GetTgaMetadata();
@@ -109,8 +114,8 @@ internal sealed class TgaEncoderCore : IImageEncoderInternals
             cMapDepth: 0,
             xOffset: 0,
             yOffset: this.compression is TgaCompression.RunLength ? (short)image.Height : (short)0, // When run length encoding is used, the origin should be top left instead of the default bottom left.
-            width: (short)image.Width,
-            height: (short)image.Height,
+            width: (ushort)image.Width,
+            height: (ushort)image.Height,
             pixelDepth: (byte)this.bitsPerPixel.Value,
             imageDescriptor: imageDescriptor);
 
@@ -174,12 +179,12 @@ internal sealed class TgaEncoderCore : IImageEncoderInternals
     {
         Rgba32 color = default;
         Buffer2D<TPixel> pixels = image.PixelBuffer;
-        int totalPixels = image.Width * image.Height;
-        int encodedPixels = 0;
+        long totalPixels = (long)image.Width * image.Height;
+        long encodedPixels = 0;
         while (encodedPixels < totalPixels)
         {
-            int x = encodedPixels % pixels.Width;
-            int y = encodedPixels / pixels.Width;
+            int x = (int)(encodedPixels % pixels.Width);
+            int y = (int)(encodedPixels / pixels.Width);
             TPixel currentPixel = pixels[x, y];
             currentPixel.ToRgba32(ref color);
             byte equalPixelCount = this.FindEqualPixels(pixels, x, y);
