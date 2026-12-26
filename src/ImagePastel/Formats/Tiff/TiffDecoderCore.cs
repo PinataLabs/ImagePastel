@@ -73,6 +73,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
     private BufferedReadStream inputStream;
 
     /// <summary>
+    /// The input stream with the bits of each byte reversed, or null until a strip needs it.
+    /// </summary>
+    private BufferedReadStream bitReversedStream;
+
+    /// <summary>
     /// The limit of the bytes that do not explain the time to decode the strips, over all pages.
     /// </summary>
     private StripReadLimit stripReadLimit;
@@ -246,6 +251,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
             }
 
             throw;
+        }
+        finally
+        {
+            this.bitReversedStream?.Dispose();
+            this.bitReversedStream = null;
         }
     }
 
@@ -562,6 +572,28 @@ internal class TiffDecoderCore : IImageDecoderInternals
         && this.PhotometricInterpretation != TiffPhotometricInterpretation.YCbCr;
 
     /// <summary>
+    /// Gets the stream to read the strips from. It undoes FillOrder 2, except for the CCITT decompressors, which do that
+    /// themselves, and for JPEG data, whose bits other readers do not reverse either.
+    /// </summary>
+    private BufferedReadStream GetStripStream()
+    {
+        if (this.FillOrder != TiffFillOrder.LeastSignificantBitFirst
+            || this.CompressionType is not (TiffDecoderCompressionType.None or TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.Lzw or TiffDecoderCompressionType.Deflate))
+        {
+            return this.inputStream;
+        }
+
+        if (this.bitReversedStream is null)
+        {
+            // BufferedReadStream cannot start at a position above int.MaxValue.
+            this.inputStream.Position = 0;
+            this.bitReversedStream = new BufferedReadStream(this.Configuration, new BitReversedStream(this.inputStream));
+        }
+
+        return this.bitReversedStream;
+    }
+
+    /// <summary>
     /// Decompresses a band of rows of a strip into the buffer.
     /// </summary>
     /// <param name="decompressor">The decompressor.</param>
@@ -604,7 +636,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         decompressor.MeasureExactly = this.stripReadLimit.CountsMoreThanTheFile;
-        decompressor.Decompress(this.inputStream, stripOffset, stripByteCount, bandHeight, buffer);
+        decompressor.Decompress(this.GetStripStream(), stripOffset, stripByteCount, bandHeight, buffer);
         this.stripReadLimit.Add(decompressor.ExcessByteCount);
     }
 

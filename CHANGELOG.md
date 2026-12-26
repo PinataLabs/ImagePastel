@@ -9,6 +9,10 @@
 
 ## Unreleased
 
+### 🐛 Bug Fixes
+
+- **A bilevel TIFF with `FillOrder` 2 loads with every compression.** Only the CCITT compressions used the entry. An uncompressed file got wrong pixels without an exception, and PackBits, LZW and Deflate files got wrong pixels or threw `InvalidImageContentException` ([#503](https://github.com/PinataLabs/ImagePastel/issues/503)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
