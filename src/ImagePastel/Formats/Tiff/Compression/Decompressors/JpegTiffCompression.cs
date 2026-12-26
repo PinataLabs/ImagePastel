@@ -3,7 +3,6 @@
 
 using System;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg;
@@ -46,7 +45,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
 
     private readonly int bitsPerSample;
 
-    private readonly TiffPhotometricInterpretation photometricInterpretation;
+    private readonly TiffPhotometricInterpretation? photometricInterpretation;
 
     private readonly TiffColorType colorType;
 
@@ -67,7 +66,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     /// <param name="jpegTables">The JPEG tables containing the quantization and/or Huffman tables.</param>
     /// <param name="samplesPerStrip">The number of samples per pixel in a strip, which a JPEG frame holds as components.</param>
     /// <param name="bitsPerSample">The bits per sample of the image.</param>
-    /// <param name="photometricInterpretation">The photometric interpretation.</param>
+    /// <param name="photometricInterpretation">The photometric interpretation, or null if the image does not have the entry.</param>
     /// <param name="colorType">The color type that the strip is decoded to, which is RGB when the JPEG decoder converts YCbCr.</param>
     /// <param name="hasYCbCrSubSampling">Whether the image has a YCbCrSubsampling entry that applies to the strip.</param>
     public JpegTiffCompression(
@@ -78,7 +77,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         byte[] jpegTables,
         int samplesPerStrip,
         int bitsPerSample,
-        TiffPhotometricInterpretation photometricInterpretation,
+        TiffPhotometricInterpretation? photometricInterpretation,
         TiffColorType colorType,
         bool hasYCbCrSubSampling)
         : base(memoryAllocator, width, bitsPerPixel)
@@ -91,6 +90,11 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         this.colorType = colorType;
         this.hasYCbCrSubSampling = hasYCbCrSubSampling;
     }
+
+    /// <summary>
+    /// Gets the size (in bytes) of a row of the strip buffer.
+    /// </summary>
+    private long StripBytesPerRow => (((long)this.Width * this.samplesPerStrip * this.bitsPerSample) + 7) / 8;
 
     private bool IsGray => this.photometricInterpretation is TiffPhotometricInterpretation.BlackIsZero or TiffPhotometricInterpretation.WhiteIsZero;
 
@@ -152,47 +156,55 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     private void DecompressJpeg(BufferedReadStream stream, int stripHeight, Span<byte> buffer)
     {
         // The samples in the strip give the output format. A plane of a color image holds one sample per pixel.
+        // VerifyComponentCount refuses the counts other than 1 and 3.
         switch (this.samplesPerStrip)
         {
+            case 1 when this.bitsPerSample == 12:
+                this.DecompressStrip<L16>(stream, stripHeight, buffer);
+                break;
             case 1:
-            {
-                using var converter = new GrayJpegSpectralConverter<L8>(this.configuration);
-                this.DecompressStrip(stream, converter, stripHeight, buffer);
+                this.DecompressStrip<L8>(stream, stripHeight, buffer);
                 break;
-            }
-
-            // Without JPEGTables, the markers and component ids of a DCT strip give its color space, and it is converted to RGB here.
-            case 3 when this.jpegTables is null && this.colorType != TiffColorType.YCbCr:
-            {
-                using var converter = new SpectralConverter<Rgb24>(this.configuration);
-                this.DecompressStrip(stream, converter, stripHeight, buffer);
+            case 3 when this.bitsPerSample == 12:
+                this.DecompressStrip<Rgb48>(stream, stripHeight, buffer);
                 break;
-            }
-
-            // The PhotometricInterpretation, not the JPEG stream, gives the color space of the JPEG data, so the components
-            // are passed through unconverted. Such streams usually have neither an APP14 marker nor RGB componentId's.
-            // YCbCr is converted to RGB later on by the TIFF color decoder. VerifyComponentCount refuses the counts other than 1 and 3.
             default:
-            {
-                using var converter = new RgbJpegSpectralConverter<Rgb24>(this.configuration);
-                this.DecompressStrip(stream, converter, stripHeight, buffer);
+                this.DecompressStrip<Rgb24>(stream, stripHeight, buffer);
                 break;
-            }
         }
     }
 
     /// <summary>
-    /// Decodes a strip, with the JPEGTables if there are any. The converter gives the colors of a DCT strip. The components
-    /// of a lossless strip are passed through unconverted.
+    /// Creates the converter for the colors of a DCT strip. The PhotometricInterpretation, not the JPEG stream, gives its
+    /// color space. YCbCr is converted here if the color type is RGB, and otherwise later on by the TIFF color decoder.
     /// </summary>
-    private void DecompressStrip<TPixel>(BufferedReadStream stream, SpectralConverter<TPixel> converter, int stripHeight, Span<byte> buffer)
+    private TiffJpegSpectralConverter<TPixel> CreateConverter<TPixel>()
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        JpegColorSpace colorSpace = this.samplesPerStrip == 1
+            ? JpegColorSpace.Grayscale
+            : this.colorType == TiffColorType.Rgb ? JpegColorSpace.YCbCr : JpegColorSpace.RGB;
+
+        // Without JPEGTables, a strip is a complete JPEG file, whose markers tell the color space if the image does not.
+        // Subsampled components are not RGB, whatever the PhotometricInterpretation says.
+        bool isCompleteFile = this.samplesPerStrip == 3 && this.jpegTables is null;
+        bool useMarkers = isCompleteFile && this.photometricInterpretation is null;
+        bool useMarkersWhenSubsampled = isCompleteFile && this.photometricInterpretation == TiffPhotometricInterpretation.Rgb;
+        return new TiffJpegSpectralConverter<TPixel>(this.configuration, colorSpace, useMarkers, useMarkersWhenSubsampled);
+    }
+
+    /// <summary>
+    /// Decodes a strip, with the JPEGTables if there are any. The components of a lossless strip are passed through unconverted.
+    /// </summary>
+    private void DecompressStrip<TPixel>(BufferedReadStream stream, int stripHeight, Span<byte> buffer)
         where TPixel : unmanaged, IPixel<TPixel>
     {
         // TODO: Should we pass through the CancellationToken from the tiff decoder?
         long start = stream.Position;
-        int maxRows = Math.Max(buffer.Length / (this.Width * Unsafe.SizeOf<TPixel>()), stripHeight);
+        int maxRows = Math.Max((int)(buffer.Length / this.StripBytesPerRow), stripHeight);
         int SelectRows(JpegFrame header) => this.SelectRows(header, stripHeight, maxRows);
 
+        using TiffJpegSpectralConverter<TPixel> converter = this.CreateConverter<TPixel>();
         using var jpegDecoder = new JpegDecoderCore(this.configuration, new JpegDecoder { IgnoreMetadata = true })
         {
             ComponentCountRead = this.VerifyComponentCount,
@@ -254,11 +266,17 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     }
 
     /// <summary>
-    /// Checks the width of a frame, and selects the rows to decode. Rows past the end of the strip are ignored, but the
-    /// frame header can claim 65,535 of them.
+    /// Checks the precision and the width of a frame, and selects the rows to decode. Rows past the end of the
+    /// strip are ignored, but the frame header can claim 65,535 of them.
     /// </summary>
     private int SelectRows(JpegFrame header, int stripHeight, int maxRows)
     {
+        // The samples of a 12-bit frame can be rounded to the 8 bits of the image.
+        if (header.Precision != this.bitsPerSample && !(header.Precision == 12 && this.bitsPerSample == 8))
+        {
+            this.ThrowUnsupportedPrecision(header);
+        }
+
         if (header.PixelWidth != this.Width)
         {
             if (this.MustFillTheStrip(header))
@@ -284,7 +302,7 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
     {
         if (this.bitsPerSample != 8 || frame.Precision != 8)
         {
-            TiffThrowHelper.ThrowNotSupported($"A TIFF image with {this.bitsPerSample} bits per sample and JPEG strips of {frame.Precision} bits is not supported.");
+            this.ThrowUnsupportedPrecision(frame);
         }
 
         if (frame.PixelWidth == this.Width && frame.PixelHeight >= stripHeight)
@@ -304,21 +322,49 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         TiffThrowHelper.ThrowInvalidImageContentException($"TIFF JPEG strip is {frame.PixelWidth} pixels wide and {frame.PixelHeight} pixels high, but needs {this.Width} by {stripHeight} pixels.");
     }
 
+    private void ThrowUnsupportedPrecision(JpegFrame frame)
+        => TiffThrowHelper.ThrowNotSupported($"A TIFF image with {this.bitsPerSample} bits per sample and JPEG strips of {frame.Precision} bits is not supported.");
+
     private void CopyImageBytesToBuffer<TPixel>(Span<byte> buffer, Buffer2D<TPixel> pixelBuffer)
         where TPixel : unmanaged
     {
         // Rows past the end of the strip are ignored, as LZW ignores data past the end of the strip.
-        int offset = 0;
-        for (int y = 0; y < pixelBuffer.Height; y++)
+        int rows = (int)Math.Min(pixelBuffer.Height, buffer.Length / this.StripBytesPerRow);
+        for (int y = 0; y < rows; y++)
         {
-            Span<byte> row = MemoryMarshal.AsBytes(pixelBuffer.DangerousGetRowSpan(y));
-            if (row.Length > buffer.Length - offset)
+            Span<TPixel> row = pixelBuffer.DangerousGetRowSpan(y);
+            Span<byte> destination = buffer.Slice((int)(y * this.StripBytesPerRow));
+            if (this.bitsPerSample == 12)
             {
-                break;
+                Pack12BitSamples(MemoryMarshal.Cast<TPixel, ushort>(row), destination);
             }
+            else
+            {
+                MemoryMarshal.AsBytes(row).CopyTo(destination);
+            }
+        }
+    }
 
-            row.CopyTo(buffer.Slice(offset));
-            offset += row.Length;
+    /// <summary>
+    /// Writes samples of 16 bits as samples of 12 bits, two in three bytes. This gives back the 12-bit samples that the
+    /// JPEG decoder scaled to 16 bits.
+    /// </summary>
+    private static void Pack12BitSamples(ReadOnlySpan<ushort> samples, Span<byte> destination)
+    {
+        int offset = 0;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            uint sample = ((samples[i] * 4095U) + 32767) / 65535;
+            if (i % 2 == 0)
+            {
+                destination[offset++] = (byte)(sample >> 4);
+                destination[offset] = (byte)(sample << 4);
+            }
+            else
+            {
+                destination[offset++] |= (byte)(sample >> 8);
+                destination[offset++] = (byte)sample;
+            }
         }
     }
 

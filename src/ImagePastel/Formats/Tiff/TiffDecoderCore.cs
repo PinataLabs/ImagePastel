@@ -190,6 +190,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
     public TiffPhotometricInterpretation PhotometricInterpretation { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the file has a PhotometricInterpretation entry. Without it, the property has the default RGB.
+    /// </summary>
+    public bool HasPhotometricInterpretation { get; set; }
+
+    /// <summary>
     /// Gets or sets the sample format.
     /// </summary>
     public TiffSampleFormat SampleFormat { get; set; }
@@ -817,7 +822,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
                 this.Configuration,
                 this.CompressionType,
                 this.memoryAllocator,
-                this.PhotometricInterpretation,
+                this.HasPhotometricInterpretation ? this.PhotometricInterpretation : null,
                 frame.Width,
                 bitsPerPixel,
                 this.ColorType,
@@ -939,7 +944,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
             this.Configuration,
             this.CompressionType,
             this.memoryAllocator,
-            this.PhotometricInterpretation,
+            this.HasPhotometricInterpretation ? this.PhotometricInterpretation : null,
             frame.Width,
             bitsPerPixel,
             this.ColorType,

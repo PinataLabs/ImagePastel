@@ -14,7 +14,7 @@ internal static class TiffDecompressorsFactory
         Configuration configuration,
         TiffDecoderCompressionType method,
         MemoryAllocator allocator,
-        TiffPhotometricInterpretation photometricInterpretation,
+        TiffPhotometricInterpretation? photometricInterpretation,
         int width,
         int bitsPerPixel,
         TiffColorType colorType,
