@@ -391,7 +391,7 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
 
         this.values = new Collection<IptcValue>();
 
-        if (this.Data == null || this.Data[0] != IptcTagMarkerByte)
+        if (this.Data == null || this.Data.Length == 0 || this.Data[0] != IptcTagMarkerByte)
         {
             return;
         }

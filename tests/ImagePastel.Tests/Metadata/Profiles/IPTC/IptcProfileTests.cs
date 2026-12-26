@@ -181,6 +181,15 @@ public class IptcProfileTests
         ContainsIptcValue(iptcValues, IptcTag.Caption, expectedCaption);
     }
 
+    [Fact]
+    public void IptcProfile_WithoutValues_ToAndFromByteArray_Works()
+    {
+        var profile = new IptcProfile();
+        profile.UpdateData();
+
+        Assert.Empty(new IptcProfile(profile.Data).Values);
+    }
+
     // 32,767 bytes is the most that a standard DataSet holds. At 65,536 bytes a 16-bit size wraps to 0.
     [Theory]
     [InlineData(32767)]
