@@ -91,4 +91,14 @@ public sealed class ImageFrameMetadata : IDeepCloneable<ImageFrameMetadata>
         this.formatMetadata[key] = newMeta;
         return newMeta;
     }
+
+    /// <summary>
+    /// Gets the metadata value associated with the specified key, or null if there is none. Unlike
+    /// <see cref="GetFormatMetadata{TFormatMetadata, TFormatFrameMetadata}"/>, this does not add a value, so encoders can
+    /// use it on an image that several threads save at the same time.
+    /// </summary>
+    internal TFormatFrameMetadata GetFormatMetadataOrNull<TFormatMetadata, TFormatFrameMetadata>(IImageFormat<TFormatMetadata, TFormatFrameMetadata> key)
+        where TFormatMetadata : class
+        where TFormatFrameMetadata : class, IDeepCloneable
+        => this.formatMetadata.TryGetValue(key, out IDeepCloneable meta) ? (TFormatFrameMetadata)meta : null;
 }

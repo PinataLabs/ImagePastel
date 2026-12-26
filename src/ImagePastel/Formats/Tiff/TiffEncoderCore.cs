@@ -54,6 +54,26 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
     private readonly DeflateCompressionLevel compressionLevel;
 
     /// <summary>
+    /// The bits per pixel from the encoder options, if set.
+    /// </summary>
+    private readonly TiffBitsPerPixel? bitsPerPixelOption;
+
+    /// <summary>
+    /// The photometric interpretation from the encoder options, if set.
+    /// </summary>
+    private readonly TiffPhotometricInterpretation? photometricInterpretationOption;
+
+    /// <summary>
+    /// The compression from the encoder options, if set.
+    /// </summary>
+    private readonly TiffCompression? compressionOption;
+
+    /// <summary>
+    /// The predictor from the encoder options, if set.
+    /// </summary>
+    private readonly TiffPredictor? predictorOption;
+
+    /// <summary>
     /// The default predictor is None.
     /// </summary>
     private const TiffPredictor DefaultPredictor = TiffPredictor.None;
@@ -83,31 +103,31 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
     public TiffEncoderCore(ITiffEncoderOptions options, MemoryAllocator memoryAllocator)
     {
         this.memoryAllocator = memoryAllocator;
-        this.PhotometricInterpretation = options.PhotometricInterpretation;
+        this.photometricInterpretationOption = options.PhotometricInterpretation;
         this.quantizer = options.Quantizer ?? KnownQuantizers.Octree;
-        this.BitsPerPixel = options.BitsPerPixel;
-        this.HorizontalPredictor = options.HorizontalPredictor;
-        this.CompressionType = options.Compression;
+        this.bitsPerPixelOption = options.BitsPerPixel;
+        this.predictorOption = options.HorizontalPredictor;
+        this.compressionOption = options.Compression;
         this.compressionLevel = options.CompressionLevel ?? DeflateCompressionLevel.DefaultCompression;
     }
 
     /// <summary>
-    /// Gets the photometric interpretation implementation to use when encoding the image.
+    /// Gets the photometric interpretation implementation to use when encoding the current frame.
     /// </summary>
     internal TiffPhotometricInterpretation? PhotometricInterpretation { get; private set; }
 
     /// <summary>
-    /// Gets or sets the compression implementation to use when encoding the image.
+    /// Gets the compression implementation to use when encoding the current frame.
     /// </summary>
-    internal TiffCompression? CompressionType { get; set; }
+    internal TiffCompression? CompressionType { get; private set; }
 
     /// <summary>
-    /// Gets or sets a value indicating which horizontal predictor to use. This can improve the compression ratio with deflate compression.
+    /// Gets a value indicating which horizontal predictor to use for the current frame. This can improve the compression ratio with deflate compression.
     /// </summary>
-    internal TiffPredictor? HorizontalPredictor { get; set; }
+    internal TiffPredictor? HorizontalPredictor { get; private set; }
 
     /// <summary>
-    /// Gets the bits per pixel.
+    /// Gets the bits per pixel of the current frame.
     /// </summary>
     internal TiffBitsPerPixel? BitsPerPixel { get; private set; }
 
@@ -126,27 +146,7 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
 
         this.configuration = image.GetConfiguration();
 
-        ImageFrameMetadata rootFrameMetaData = image.Frames.RootFrame.Metadata;
-        TiffFrameMetadata rootFrameTiffMetaData = rootFrameMetaData.GetTiffMetadata();
-
-        // Determine the correct values to encode with.
-        // EncoderOptions > Metadata > Default.
-        TiffBitsPerPixel? bitsPerPixel = this.BitsPerPixel ?? rootFrameTiffMetaData.BitsPerPixel;
-
-        TiffPhotometricInterpretation? photometricInterpretation = this.PhotometricInterpretation ?? rootFrameTiffMetaData.PhotometricInterpretation;
-
-        TiffPredictor predictor =
-            this.HorizontalPredictor
-            ?? rootFrameTiffMetaData.Predictor
-            ?? DefaultPredictor;
-
-        TiffCompression compression =
-            this.CompressionType
-            ?? rootFrameTiffMetaData.Compression
-            ?? DefaultCompression;
-
-        // Make sure, the Encoder options makes sense in combination with each other.
-        this.SanitizeAndSetEncoderOptions(bitsPerPixel, image.PixelType.BitsPerPixel, photometricInterpretation, compression, predictor);
+        TiffFrameMetadata rootFrameTiffMetaData = GetTiffMetadata(image.Frames.RootFrame);
 
         using var writer = new TiffStreamWriter(stream);
         long ifdMarker = this.WriteHeader(writer);
@@ -158,6 +158,7 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
 
             var subfileType = (TiffNewSubfileType)(frame.Metadata.ExifProfile?.GetValue(ExifTag.SubfileType)?.Value ?? (int)TiffNewSubfileType.FullImage);
 
+            this.SetFrameEncoderOptions(GetTiffMetadata(frame), rootFrameTiffMetaData, image.PixelType.BitsPerPixel);
             ifdMarker = this.WriteFrame(writer, frame, image.Metadata, isRootFrame, ifdMarker);
             isRootFrame = false;
         }
@@ -333,12 +334,45 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
         return nextIfdMarker;
     }
 
+    private static TiffFrameMetadata GetTiffMetadata(ImageFrame frame)
+        => frame.Metadata.GetFormatMetadataOrNull(TiffFormat.Instance) ?? new TiffFrameMetadata();
+
+    /// <summary>
+    /// Determines the values to encode a frame with: EncoderOptions > Metadata of the frame > Default.
+    /// </summary>
+    /// <param name="frameMetadata">The metadata of the frame.</param>
+    /// <param name="rootFrameMetadata">The metadata of the root frame.</param>
+    /// <param name="inputBitsPerPixel">The bits per pixel of the pixel format of the image.</param>
+    private void SetFrameEncoderOptions(TiffFrameMetadata frameMetadata, TiffFrameMetadata rootFrameMetadata, int inputBitsPerPixel)
+    {
+        TiffCompression? metadataCompression = frameMetadata.Compression;
+        TiffPredictor? metadataPredictor = frameMetadata.Predictor;
+
+        // A frame without TIFF metadata did not come from a TIFF file, so nothing says that its pixels fit the color type of the root frame.
+        // Only the compression and the predictor follow the root frame, unless the compression would reduce the pixels to bilevel data.
+        bool hasMetadata = frameMetadata.BitsPerPixel.HasValue || frameMetadata.PhotometricInterpretation.HasValue || metadataCompression.HasValue || metadataPredictor.HasValue;
+        if (!hasMetadata
+            && !(IsCcittCompression(rootFrameMetadata.Compression) && this.bitsPerPixelOption != TiffBitsPerPixel.Bit1))
+        {
+            metadataCompression = rootFrameMetadata.Compression;
+            metadataPredictor = rootFrameMetadata.Predictor;
+        }
+
+        // Make sure, the Encoder options makes sense in combination with each other.
+        this.SanitizeAndSetEncoderOptions(
+            this.bitsPerPixelOption ?? frameMetadata.BitsPerPixel,
+            inputBitsPerPixel,
+            this.photometricInterpretationOption ?? frameMetadata.PhotometricInterpretation,
+            this.compressionOption ?? metadataCompression ?? DefaultCompression,
+            this.predictorOption ?? metadataPredictor ?? DefaultPredictor);
+    }
+
     private void SanitizeAndSetEncoderOptions(TiffBitsPerPixel? bitsPerPixel, int inputBitsPerPixel, TiffPhotometricInterpretation? photometricInterpretation, TiffCompression compression, TiffPredictor predictor)
     {
         // CCITT compression can only encode bilevel data.
         if (IsCcittCompression(compression) && bitsPerPixel.HasValue && bitsPerPixel != TiffBitsPerPixel.Bit1)
         {
-            if (this.CompressionType.HasValue)
+            if (this.compressionOption.HasValue)
             {
                 // The compression was set in the encoder options, so the bit depth has to follow it.
                 bitsPerPixel = TiffBitsPerPixel.Bit1;
@@ -348,7 +382,7 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
                 // The compression comes from the metadata and does not fit the bit depth, so it is not used.
                 // A photometric interpretation from the metadata describes the CCITT data, so it is not used either.
                 compression = DefaultCompression;
-                photometricInterpretation = this.PhotometricInterpretation;
+                photometricInterpretation = this.photometricInterpretationOption;
             }
         }
 
@@ -356,7 +390,7 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
         bool isPalette = bitsPerPixel == TiffBitsPerPixel.Bit4 || photometricInterpretation == TiffPhotometricInterpretation.PaletteColor;
         if (compression == TiffCompression.Jpeg && (isPalette || bitsPerPixel == TiffBitsPerPixel.Bit1))
         {
-            if (this.CompressionType.HasValue)
+            if (this.compressionOption.HasValue)
             {
                 // The compression was set in the encoder options, so the data has to follow it: RGB for palette data, gray for bilevel data.
                 bitsPerPixel = isPalette ? TiffBitsPerPixel.Bit24 : TiffBitsPerPixel.Bit8;
@@ -457,7 +491,7 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
         this.SetEncoderOptions(DefaultBitsPerPixel, DefaultPhotometricInterpretation, compression, predictor);
     }
 
-    private static bool IsCcittCompression(TiffCompression compression)
+    private static bool IsCcittCompression(TiffCompression? compression)
         => compression is TiffCompression.Ccitt1D or TiffCompression.CcittGroup3Fax or TiffCompression.CcittGroup4Fax;
 
     private void SetEncoderOptions(TiffBitsPerPixel? bitsPerPixel, TiffPhotometricInterpretation? photometricInterpretation, TiffCompression compression, TiffPredictor predictor)

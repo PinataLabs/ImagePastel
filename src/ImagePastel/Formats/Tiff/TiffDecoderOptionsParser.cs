@@ -143,6 +143,7 @@ internal static class TiffDecoderOptionsParser
             TiffThrowHelper.ThrowNotSupported("Tiled images are not supported.");
         }
 
+        options.ExtraSamplesType = null;
         IExifValue extraSamplesExifValue = exifProfile.GetValueInternal(ExifTag.ExtraSamples);
         if (extraSamplesExifValue is not null)
         {
@@ -236,6 +237,7 @@ internal static class TiffDecoderOptionsParser
         options.ReferenceBlackAndWhite = exifProfile.GetValue(ExifTag.ReferenceBlackWhite)?.Value;
         options.YcbcrCoefficients = exifProfile.GetValue(ExifTag.YCbCrCoefficients)?.Value;
         options.YcbcrSubSampling = exifProfile.GetValue(ExifTag.YCbCrSubsampling)?.Value;
+        options.ColorMap = null;
         options.FillOrder = fillOrder;
         options.JpegTables = exifProfile.GetValue(ExifTag.JPEGTables)?.Value;
 
