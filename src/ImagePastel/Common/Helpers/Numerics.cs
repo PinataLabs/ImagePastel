@@ -489,14 +489,24 @@ internal static class Numerics
 
     /// <summary>
     /// Reverses the result of premultiplying a vector via <see cref="Premultiply(ref Vector4)"/>.
+    /// A color channel of 0 with an alpha of 0 stays 0.
     /// </summary>
     /// <param name="source">The <see cref="Vector4"/> to premultiply</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void UnPremultiply(ref Vector4 source)
     {
-        float w = source.W;
+        Vector4 premultiplied = source;
+        float w = premultiplied.W;
         source /= w;
         source.W = w;
+
+        if (w == 0)
+        {
+            // 0 / 0 is NaN.
+            source.X = premultiplied.X == 0 ? 0 : source.X;
+            source.Y = premultiplied.Y == 0 ? 0 : source.Y;
+            source.Z = premultiplied.Z == 0 ? 0 : source.Z;
+        }
     }
 
     /// <summary>
@@ -546,7 +556,7 @@ internal static class Numerics
     /// Bulk variant of <see cref="UnPremultiply(ref Vector4)"/>
     /// </summary>
     /// <param name="vectors">The span of vectors</param>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    // Not inlined: inside the loop of an affine transform, it made the JIT compile a rotation 2.7 times slower.
     public static void UnPremultiply(Span<Vector4> vectors)
     {
 #if NETCOREAPP3_0_OR_GREATER
@@ -559,8 +569,12 @@ internal static class Numerics
             while (Unsafe.IsAddressLessThan(ref vectorsBase, ref vectorsLast))
             {
                 Vector256<float> source = vectorsBase;
-                Vector256<float> multiply = Avx.Shuffle(source, source, ShuffleAlphaControl);
-                vectorsBase = Avx.Blend(Avx.Divide(source, multiply), source, BlendAlphaControl);
+                Vector256<float> alpha = Avx.Shuffle(source, source, ShuffleAlphaControl);
+
+                // 0 / 0 is NaN. The OR of two floats is 0 or -0 only if both are 0 or -0.
+                Vector256<float> bothZero = Avx.Compare(Avx.Or(source, alpha), Vector256<float>.Zero, FloatComparisonMode.OrderedEqualNonSignaling);
+                Vector256<float> result = Avx.AndNot(bothZero, Avx.Divide(source, alpha));
+                vectorsBase = Avx.Blend(result, source, BlendAlphaControl);
                 vectorsBase = ref Unsafe.Add(ref vectorsBase, 1);
             }
 
