@@ -269,6 +269,16 @@ internal enum TiffColorType
     Rgba32323232Planar,
 
     /// <summary>
+    /// RGB Full Color. Planar configuration of data. 32 Bit floating point per color channel.
+    /// </summary>
+    RgbFloat323232Planar,
+
+    /// <summary>
+    /// RGB Color with an alpha channel. Planar configuration of data. 32 Bit floating point per color channel.
+    /// </summary>
+    RgbaFloat32323232Planar,
+
+    /// <summary>
     /// The pixels are stored in YCbCr format.
     /// </summary>
     YCbCr,

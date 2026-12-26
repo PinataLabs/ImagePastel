@@ -112,6 +112,7 @@ internal sealed class DeflateTiffCompression : TiffBaseDecompressor
                 }
 
                 totalRead += bytesRead;
+                this.DecompressedByteCount = totalRead;
             }
 
             // At the end of the data, DeflateStream can leave a few bytes in the buffer after the ones that it reports.

@@ -456,6 +456,11 @@ internal static class TiffColorDecoderFactory<TPixel>
                 DebugGuard.IsTrue(colorMap == null, "colorMap");
                 return new Rgba32PlanarTiffColor<TPixel>(extraSampleType, byteOrder == ByteOrder.BigEndian);
 
+            case TiffColorType.RgbFloat323232Planar:
+            case TiffColorType.RgbaFloat32323232Planar:
+                DebugGuard.IsTrue(colorMap == null, "colorMap");
+                return new RgbFloat32PlanarTiffColor<TPixel>(extraSampleType, byteOrder == ByteOrder.BigEndian);
+
             default:
                 throw TiffThrowHelper.InvalidColorType(colorType.ToString());
         }
