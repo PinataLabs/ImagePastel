@@ -14,7 +14,10 @@ namespace PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 /// </summary>
 internal sealed class T6BitReader : T4BitReader
 {
-    private readonly int maxCodeLength = 12;
+    /// <summary>
+    /// The number of bits in an EOL.
+    /// </summary>
+    private const int EndOfLineLength = 12;
 
     private static readonly CcittTwoDimensionalCode None = new CcittTwoDimensionalCode(CcittTwoDimensionalCodeType.None, 0);
 
@@ -69,18 +72,22 @@ internal sealed class T6BitReader : T4BitReader
     /// </summary>
     public CcittTwoDimensionalCode Code { get; internal set; }
 
-    public bool ReadNextCodeWord()
+    private bool HasMoreBits => this.BitPosition < this.DataLength * 8L;
+
+    /// <summary>
+    /// Reads the next code word. Its type is <see cref="CcittTwoDimensionalCodeType.None"/>, if the strip has no bits left,
+    /// or only 0 bits that are too few for a code word.
+    /// </summary>
+    public void ReadNextCodeWord()
     {
         this.Code = None;
         this.Reset();
-        uint value = this.ReadValue(1);
+        uint value = 0;
 
-        do
+        // The codes of up to 7 bits include all values of 7 bits.
+        while (value != 0 || this.HasMoreBits)
         {
-            if (this.CurValueBitsRead > this.maxCodeLength)
-            {
-                TiffThrowHelper.ThrowInvalidImageContentException("ccitt compression parsing error: invalid code length read");
-            }
+            value = (value << 1) | this.ReadValue(1);
 
             switch (this.CurValueBitsRead)
             {
@@ -88,7 +95,7 @@ internal sealed class T6BitReader : T4BitReader
                     if (Len1Codes.ContainsKey(value))
                     {
                         this.Code = Len1Codes[value];
-                        return false;
+                        return;
                     }
 
                     break;
@@ -97,7 +104,7 @@ internal sealed class T6BitReader : T4BitReader
                     if (Len3Codes.ContainsKey(value))
                     {
                         this.Code = Len3Codes[value];
-                        return false;
+                        return;
                     }
 
                     break;
@@ -106,7 +113,7 @@ internal sealed class T6BitReader : T4BitReader
                     if (Len4Codes.ContainsKey(value))
                     {
                         this.Code = Len4Codes[value];
-                        return false;
+                        return;
                     }
 
                     break;
@@ -115,7 +122,7 @@ internal sealed class T6BitReader : T4BitReader
                     if (Len6Codes.ContainsKey(value))
                     {
                         this.Code = Len6Codes[value];
-                        return false;
+                        return;
                     }
 
                     break;
@@ -124,23 +131,37 @@ internal sealed class T6BitReader : T4BitReader
                     if (Len7Codes.ContainsKey(value))
                     {
                         this.Code = Len7Codes[value];
-                        return false;
+                        return;
                     }
 
                     break;
             }
-
-            uint currBit = this.ReadValue(1);
-            value = (value << 1) | currBit;
         }
-        while (!this.IsEndOfScanLine);
+    }
 
-        if (this.IsEndOfScanLine)
+    /// <summary>
+    /// Reads on after a code word at the start of a row, to find out if the data ends there. It does at an EOL, which starts
+    /// EOFB, and where the strip holds nothing but 0 bits. No code word starts with as many 0 bits as an EOL.
+    /// </summary>
+    /// <param name="start">The position of the first bit of the code word.</param>
+    /// <param name="needsEndOfLine">True, if only an EOL counts as the end.</param>
+    /// <returns>True, if the data ends.</returns>
+    public bool TryReadEndOfData(long start, bool needsEndOfLine)
+    {
+        if (this.Code.Type is not (CcittTwoDimensionalCodeType.None or CcittTwoDimensionalCodeType.Extensions1D))
         {
-            return true;
+            return false;
         }
 
-        return false;
+        uint bit = 0;
+        while (bit == 0 && this.HasMoreBits)
+        {
+            bit = this.ReadValue(1);
+        }
+
+        long length = this.BitPosition - start;
+        this.EmptyBits += length;
+        return bit == 1 ? length >= EndOfLineLength : !needsEndOfLine;
     }
 
     /// <summary>

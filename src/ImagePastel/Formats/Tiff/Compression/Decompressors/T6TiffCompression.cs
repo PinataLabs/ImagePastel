@@ -74,7 +74,12 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
         for (int y = 0; y < height; y++)
         {
             scanLine.Clear();
-            Decode2DScanline(bitReader, this.uncompressedMode, referenceScanLine, scanLine);
+            if (!TryDecode2DScanline(bitReader, this.uncompressedMode, y == 0, referenceScanLine, scanLine))
+            {
+                // The missing rows are white, as TIFF 6.0 says for an EOFB before the expected number of lines.
+                // The buffer is already 0 there.
+                return;
+            }
 
             bitsWritten = WriteScanLine(buffer, scanLine, bitsWritten);
 
@@ -114,7 +119,12 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
         return bitsWritten;
     }
 
-    private static void Decode2DScanline(T6BitReader bitReader, bool uncompressedMode, CcittReferenceScanline referenceScanline, Span<byte> scanline)
+    /// <summary>
+    /// Decodes a row, unless the data ends before it. Data that ends inside a row is an error. So is a strip with no row,
+    /// unless it has an EOFB.
+    /// </summary>
+    /// <returns>False, if the data ends before the row.</returns>
+    private static bool TryDecode2DScanline(T6BitReader bitReader, bool uncompressedMode, bool isFirstRow, CcittReferenceScanline referenceScanline, Span<byte> scanline)
     {
         int width = scanline.Length;
         bitReader.StartNewRow();
@@ -125,22 +135,20 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
 
         // Process every code word in this scanline.
         int unpacked = 0;
+        bool isStartOfRow = true;
         while (true)
         {
             long start = bitReader.BitPosition;
             int previous = unpacked;
 
             // Read next code word and advance pass it.
-            bool isEol = bitReader.ReadNextCodeWord();
-
-            // Special case handling for EOL.
-            if (isEol)
+            bitReader.ReadNextCodeWord();
+            if (isStartOfRow && bitReader.TryReadEndOfData(start, isFirstRow))
             {
-                // If a TIFF reader encounters EOFB before the expected number of lines has been extracted,
-                // it is appropriate to assume that the missing rows consist entirely of white pixels.
-                scanline.Fill(White);
-                break;
+                return false;
             }
+
+            isStartOfRow = false;
 
             // A horizontal code does not use b1. The search for it can pass over the whole row, and a row can hold many
             // horizontal codes that do not move a0.
@@ -271,7 +279,7 @@ internal sealed class T6TiffCompression : TiffBaseDecompressor
             // This line is fully unpacked. Should exit and process next line.
             if (unpacked == width)
             {
-                break;
+                return true;
             }
 
             if (unpacked > width)

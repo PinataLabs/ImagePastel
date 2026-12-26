@@ -53,6 +53,27 @@ public partial class TiffDecoderMalformedInputTests
         Assert.InRange(stream.BytesRead, 0, 2 * (limit + (2 * stream.Length)));
     }
 
+    // Each EOL is an empty row, so the rows are full after the first bytes of a strip.
+    [Fact]
+    public void Decode_Group3StripsOfEndOfLinesHoldManyTimesTheFile_LoadsWithoutReadingThemAll()
+    {
+        const int stripCount = 50;
+        byte[] data = Enumerable.Repeat(new byte[] { 0x00, 0x10, 0x01 }, StripLimitPadding / 3).SelectMany(b => b).ToArray();
+        TiffPage page = TiffPage.Create(4, stripCount, new ushort[] { 1 }, TiffPhotometricInterpretation.WhiteIsZero, false, 1, new[] { data });
+        page.Compression = TiffCompression.CcittGroup3Fax;
+        page.RepeatStrip(stripCount);
+        for (int i = 0; i < stripCount; i++)
+        {
+            page.StripByteCounts[i] -= (uint)(i * 3);
+        }
+
+        using CountingStream stream = new(BuildTiff(page));
+        using Image<L8> image = Image.Load<L8>(Configuration.Default, stream, new TiffDecoder());
+
+        Assert.All(FramePixels(image.Frames.RootFrame), p => Assert.Equal(255, p));
+        Assert.InRange(stream.BytesRead, 0, 2 * stream.Length);
+    }
+
     // Each byte count reaches the end of the file, as some writers store it. The decoder stops when the rows are full.
     [Theory]
     [InlineData(TiffCompression.PackBits, 8)]
@@ -551,6 +572,17 @@ public partial class TiffDecoderMalformedInputTests
         return page;
     }
 
+    private static byte[] Group3StripWithEmptyRuns(int length)
+    {
+        const string endOfLine = "000000000001";
+        string runs = string.Concat(Enumerable.Repeat("00110101" + "0000110111", 4));
+
+        // The EOL ends in the middle of a byte. The strips end at different bytes, all of them in the EOLs after the runs.
+        byte[] repeated = ToBytes(runs.Substring(4) + runs.Substring(0, 4));
+        byte[] end = ToBytes(runs.Substring(4) + string.Concat(Enumerable.Repeat(endOfLine, 700)));
+        return ToBytes(endOfLine + runs.Substring(0, 4)).Concat(Enumerable.Repeat(repeated, length / repeated.Length).SelectMany(b => b)).Concat(end).ToArray();
+    }
+
     private static byte[] CompressStrip(TiffCompression compression, byte[] rows, int width, int bitsPerPixel)
     {
         int height = rows.Length * 8 / (width * bitsPerPixel);
@@ -637,8 +669,8 @@ public partial class TiffDecoderMalformedInputTests
             TiffCompression.Jpeg when dataEndsEarly => JpegStrip(4, 1, false).Concat(new byte[padding]).ToArray(),
             TiffCompression.Jpeg => JpegStripWithUnusedTables(4, 1, padding).Concat(new byte[1000]).ToArray(),
 
-            // Codes for the end of a line, which hold no pixels.
-            TiffCompression.CcittGroup3Fax => Enumerable.Range(0, padding / 3 * 3).Select(i => (byte)((i % 3) switch { 0 => 0x00, 1 => 0x10, _ => 0x01 })).ToArray(),
+            // An EOL, then runs of no white and no black pixels, then EOLs.
+            TiffCompression.CcittGroup3Fax => Group3StripWithEmptyRuns(padding),
 
             // The first bit is a white row in T.6.
             TiffCompression.CcittGroup4Fax when dataEndsEarly => new byte[] { 0x80 }.Concat(new byte[padding]).ToArray(),
