@@ -35,6 +35,7 @@ internal static class RawDeveloper
     /// <param name="configuration">The configuration, whose allocator limits apply.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
     /// <returns>The image, the size of the mosaic's active area.</returns>
+    /// <exception cref="ArgumentException">The custom white balance or the exposure cannot be used.</exception>
     /// <exception cref="InvalidImageContentException">The levels or the as-shot white balance cannot be used.</exception>
     /// <exception cref="InvalidMemoryOperationException">The planes or the image are too large to allocate.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
@@ -72,6 +73,7 @@ internal static class RawDeveloper
     /// <param name="configuration">The configuration, whose allocator limits apply.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
     /// <returns>The image.</returns>
+    /// <exception cref="ArgumentException">The custom white balance or the exposure cannot be used.</exception>
     /// <exception cref="InvalidImageContentException">The as-shot white balance cannot be used.</exception>
     /// <exception cref="InvalidMemoryOperationException">The image is too large to allocate.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
@@ -204,12 +206,27 @@ internal static class RawDeveloper
         // every channel clip at that level, so a clipped highlight is neutral at s · exposure, where
         // s = (white - black) / (maximum - black): grey, not white, when the sensor clips below the maximum.
         float lowest = Math.Min(multipliers.Red, Math.Min(multipliers.Green, multipliers.Blue));
+        var ratios = new RawWhiteBalanceMultipliers(multipliers.Red / lowest, multipliers.Green / lowest, multipliers.Blue / lowest);
+        if (!ratios.IsValid)
+        {
+            const string message = "The white balance multipliers are too far apart: the ratio of the highest to the lowest is not a finite number.";
+            if (options.WhiteBalance == RawWhiteBalance.AsShot && parameters.AsShotWhiteBalance is not null)
+            {
+                throw new InvalidImageContentException(message);
+            }
+
+            throw new ArgumentException(message, nameof(options));
+        }
+
+        // The lowest ratio is 1, so these are positive finite numbers only if the exposure is one too.
         float exposure = (float)Math.Pow(2, options.ExposureEv);
-        return new Gains(
-            multipliers.Red / lowest * exposure,
-            multipliers.Green / lowest * exposure,
-            multipliers.Blue / lowest * exposure,
-            exposure);
+        var gains = new RawWhiteBalanceMultipliers(ratios.Red * exposure, ratios.Green * exposure, ratios.Blue * exposure);
+        if (!gains.IsValid)
+        {
+            throw new ArgumentException($"An exposure of {options.ExposureEv} EV is out of range for the white balance multipliers.", nameof(options));
+        }
+
+        return new Gains(gains.Red, gains.Green, gains.Blue, exposure);
     }
 
     /// <summary>
