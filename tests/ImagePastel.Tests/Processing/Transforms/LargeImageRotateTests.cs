@@ -49,6 +49,8 @@ public class LargeImageRotateTests
     [InlineData(180, false)]
     [InlineData(270, true)]
     [InlineData(360, false)]
+    [InlineData(0.0001F, false)]
+    [InlineData(-0.0001F, false)]
     [InlineData(450, true)]
     [InlineData(-90, true)]
     [InlineData(-180, false)]
