@@ -37,6 +37,8 @@
 
 - **`HistogramEqualization` works for `Byte4` and signed pixel formats.** `Byte4` images became almost black. Signed formats got wrong grays, or threw `OverflowException`. For all formats that store float values, an area with one color no longer becomes NaN with the global and sliding window methods. The result for `HalfVector4`, `HalfVector2` and `HalfSingle` now uses the full range of the format, from -1 to 1, and not 0 to 1 ([#551](https://github.com/PinataLabs/ImagePastel/issues/551)).
 
+- **`HistogramEqualization` uses the full range of brightness.** The global method, applied to a rectangle with `ApplyProcessor`, changed the wrong columns and made them too dark. The sliding window method made an image too dark if the width of a tile, which is the image width divided by `NumberOfTiles`, was odd ([#551](https://github.com/PinataLabs/ImagePastel/issues/551)).
+
 - **`Rotate`, `Skew`, `Transform` and `Pad` add transparent areas for signed pixel formats.** The new areas were gray and half transparent, or gray for formats without alpha. They are now transparent, or black for formats without alpha. `new Image<TPixel>(width, height)` does not change: it still fills the image with `default(TPixel)` ([#552](https://github.com/PinataLabs/ImagePastel/issues/552)).
 
 - **A Group 4 fax TIFF with fewer rows than declared loads.** If the data of a strip ended after a complete row, with or without the end marker (EOFB), the file threw `InvalidImageContentException`. The missing rows are now white runs, as TIFF 6.0 says and as Pillow and ImageMagick show them. In a `BlackIsZero` file, that color is black. A strip whose data ends inside a row still throws ([#501](https://github.com/PinataLabs/ImagePastel/issues/501)).

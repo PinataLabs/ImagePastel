@@ -47,8 +47,8 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
     protected override void OnFrameApply(ImageFrame<TPixel> source)
     {
         MemoryAllocator memoryAllocator = this.Configuration.MemoryAllocator;
-        int numberOfPixels = source.Width * source.Height;
         var interest = Rectangle.Intersect(this.SourceRectangle, source.Bounds());
+        int numberOfPixels = interest.Width * interest.Height;
 
         using IMemoryOwner<int> histogramBuffer = memoryAllocator.Allocate<int>(this.LuminanceLevels, AllocationOptions.Clean);
 
@@ -112,10 +112,10 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
         public void Invoke(int y)
         {
             ref int histogramBase = ref MemoryMarshal.GetReference(this.histogramBuffer.GetSpan());
-            Span<TPixel> pixelRow = this.source.DangerousGetRowSpan(y);
+            Span<TPixel> pixelRow = this.source.DangerousGetRowSpan(y).Slice(this.bounds.X, this.bounds.Width);
             int levels = this.luminanceLevels;
 
-            for (int x = 0; x < this.bounds.Width; x++)
+            for (int x = 0; x < pixelRow.Length; x++)
             {
                 // TODO: We should bulk convert here.
                 var vector = pixelRow[x].ToScaledVector4();
@@ -156,11 +156,11 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
         public void Invoke(int y)
         {
             ref int cdfBase = ref MemoryMarshal.GetReference(this.cdfBuffer.GetSpan());
-            Span<TPixel> pixelRow = this.source.DangerousGetRowSpan(y);
+            Span<TPixel> pixelRow = this.source.DangerousGetRowSpan(y).Slice(this.bounds.X, this.bounds.Width);
             int levels = this.luminanceLevels;
             float noOfPixelsMinusCdfMin = this.numberOfPixelsMinusCdfMin;
 
-            for (int x = 0; x < this.bounds.Width; x++)
+            for (int x = 0; x < pixelRow.Length; x++)
             {
                 // TODO: We should bulk convert here.
                 ref TPixel pixel = ref pixelRow[x];

@@ -60,9 +60,11 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
         var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = this.Configuration.MaxDegreeOfParallelism };
         int tileWidth = source.Width / this.Tiles;
         int tileHeight = tileWidth;
-        int pixelInTile = tileWidth * tileHeight;
         int halfTileHeight = tileHeight / 2;
         int halfTileWidth = halfTileHeight;
+
+        // The window has an even number of rows, also for an odd tile height.
+        int pixelInTile = tileWidth * halfTileHeight * 2;
         var slidingWindowInfos = new SlidingWindowInfos(tileWidth, tileHeight, halfTileWidth, halfTileHeight, pixelInTile);
 
         // TODO: If the process was able to be switched to operate in parallel rows instead of columns
