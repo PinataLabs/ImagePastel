@@ -103,6 +103,12 @@ public class Cr2ImageLoadTests
             Assert.Equal(conversion.GetProperty("shippedChromaZero").GetInt32(), Cr2SRawColor.ChromaMidpoint - (layout.ChromaZeroDropPerLumaRow * lumaRows));
             Assert.Equal(conversion.GetProperty("shippedMatrix").GetString(), layout.Matrix.ToString());
             Assert.Equal(sample.Value.GetProperty("shippedUnclippedWhite").GetInt32(), layout.UnclippedWhite);
+
+            // The report gives the coefficients of the colour differences. That of luma is 1.
+            float Shipped(string channel, string difference) => conversion.GetProperty(channel).GetProperty(difference).GetSingle();
+            Assert.Equal(
+                new[] { "red", "green", "blue" }.SelectMany(channel => new[] { 1, Shipped(channel, "shippedCb"), Shipped(channel, "shippedCr") }),
+                Cr2SRawConverter.GetCoefficients(layout.Matrix).ToArray());
         });
     }
 

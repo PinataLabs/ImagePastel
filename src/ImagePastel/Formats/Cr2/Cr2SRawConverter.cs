@@ -53,6 +53,14 @@ internal static class Cr2SRawConverter
     };
 
     /// <summary>
+    /// Gets the coefficients of a matrix.
+    /// </summary>
+    /// <param name="matrix">The matrix.</param>
+    /// <returns>Rows for red, green and blue, each of luma, the blue difference and the red difference.</returns>
+    public static ReadOnlySpan<float> GetCoefficients(Cr2SRawMatrix matrix)
+        => matrix == Cr2SRawMatrix.QuarterDifference ? QuarterDifference : FullDifference;
+
+    /// <summary>
     /// Finds the luma at which the camera clipped the highlights.
     /// </summary>
     /// <remarks>
@@ -101,7 +109,7 @@ internal static class Cr2SRawConverter
         MemoryAllocator allocator,
         CancellationToken cancellationToken)
     {
-        float[] m = color.Matrix == Cr2SRawMatrix.QuarterDifference ? QuarterDifference : FullDifference;
+        ReadOnlySpan<float> m = GetCoefficients(color.Matrix);
         Vector3 scale = color.CameraScale / (white - color.LumaBlack);
         float tolerance = ColourlessTolerance * (white - color.LumaBlack);
         int chromaWidth = image.Cb.Width;
@@ -171,7 +179,7 @@ internal static class Cr2SRawConverter
     /// Says whether any stored colour difference that a pixel takes its colour from is colourless. At the edge of
     /// a blown highlight the mean of them has a colour that is not the pixel's own.
     /// </summary>
-    private static bool IsColourless(Cr2YccImage image, int column, int row, int zero, float[] m, float tolerance)
+    private static bool IsColourless(Cr2YccImage image, int column, int row, int zero, ReadOnlySpan<float> m, float tolerance)
     {
         int step = image.ChromaRowStep;
         int bottom = Math.Min((row + step - 1) / step, image.Cb.Height - 1);
