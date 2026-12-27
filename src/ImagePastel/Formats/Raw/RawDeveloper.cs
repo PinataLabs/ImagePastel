@@ -100,6 +100,9 @@ internal static class RawDeveloper
         Guard.NotNull(configuration, nameof(configuration));
 
         Gains gains = ResolveGains(parameters, options);
+
+        // Nothing is demosaiced here, but an unknown quality is refused as it is for a mosaic.
+        _ = GetDemosaicer(options.Demosaic);
         for (int channel = 0; channel < 3; channel++)
         {
             Buffer2D<float> plane = cameraRgb.Plane(channel);

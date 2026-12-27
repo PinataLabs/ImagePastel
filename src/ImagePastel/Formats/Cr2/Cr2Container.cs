@@ -114,6 +114,8 @@ internal sealed class Cr2Container
     /// </summary>
     public int LeadingSampleCount { get; }
 
+    private CanonMakerNote MakerNote { get; set; }
+
     /// <summary>
     /// Reads the container of a CR2 file.
     /// </summary>
@@ -151,6 +153,7 @@ internal sealed class Cr2Container
         var container = new Cr2Container(stripOffset, stripLength, frameHeader, slices, sensorInfo, cfaPattern, GetLeadingSampleCount(firstDirectory))
         {
             ExifProfile = firstDirectory,
+            MakerNote = makerNote,
         };
 
         if (Cr2ColorData.TryReadAsShot(makerNote, out Vector3 whiteBalance))
@@ -170,6 +173,14 @@ internal sealed class Cr2Container
 
         return container;
     }
+
+    /// <summary>
+    /// Reads how an sRAW or mRAW file stores its colours. The stream that the container was read from must be open.
+    /// </summary>
+    /// <returns>The layout and the levels.</returns>
+    /// <exception cref="InvalidImageContentException">The levels are missing or zero.</exception>
+    /// <exception cref="NotSupportedException">The file does not have a known layout.</exception>
+    public Cr2SRawColor ReadSRawColor() => Cr2ColorData.ReadSRawColor(this.MakerNote, this.FrameHeader.Kind);
 
     /// <summary>
     /// Reads the bytes of the embedded preview JPEG.

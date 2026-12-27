@@ -26,9 +26,9 @@ public class Cr2DevelopedImageTests
 
     private static string SnapshotDirectory => Path.Combine(Cr2Corpus.DirectoryPath, "Snapshots");
 
-    public static TheoryData<string> CommittedIds => BayerIds(Cr2Tier.Committed);
+    public static TheoryData<string> CommittedIds => Cr2Corpus.Ids(Cr2Tier.Committed);
 
-    public static TheoryData<string> FetchedIds => BayerIds(Cr2Tier.Fetched);
+    public static TheoryData<string> FetchedIds => Cr2Corpus.Ids(Cr2Tier.Fetched);
 
     [Theory]
     [MemberData(nameof(CommittedIds))]
@@ -111,7 +111,7 @@ public class Cr2DevelopedImageTests
     }
 
     private static RgbRaster DecodeReference(Cr2Sample sample, string path)
-        => MagickCr2Reference.DecodePinned(path, Cr2Corpus.LoadExpected(sample).AutoMaximumScale.Value);
+        => MagickCr2Reference.DecodePinned(path, Cr2Corpus.LoadExpected(sample).AutoMaximumScale);
 
     private static Image<Rgb48> Develop(string path, RawDevelopmentOptions development)
     {
@@ -122,7 +122,7 @@ public class Cr2DevelopedImageTests
     // Magick.NET's image is LibRaw's active area, not rotated by the Exif orientation.
     private static Point OffsetInMagick(Cr2Sample sample, Image<Rgb48> image)
     {
-        Cr2ActiveArea libraw = Cr2Corpus.LoadExpected(sample).Mosaic.ActiveArea;
+        Cr2ActiveArea libraw = Cr2Corpus.LoadExpected(sample).DevelopedArea;
         Rectangle ours = image.Metadata.GetCr2Metadata().ActiveArea;
         return new Point(ours.X - libraw.Left, ours.Y - libraw.Top);
     }
@@ -140,7 +140,4 @@ public class Cr2DevelopedImageTests
 
         return new RgbRaster(width, height, samples);
     }
-
-    private static TheoryData<string> BayerIds(Cr2Tier tier)
-        => new(Cr2Corpus.Samples.Where(s => s.Tier == tier && s.Variant.Kind == Cr2Kind.Raw).Select(s => s.Id));
 }

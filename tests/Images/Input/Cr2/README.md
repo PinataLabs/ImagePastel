@@ -2,7 +2,7 @@
 
 Canon CR2 files and the values that CR2 tests compare against. No reference decoder runs in tests or in CI: the tests read the JSON under `Expected/`, which `build/cr2-corpus.py` wrote from pinned tools.
 
-`source.json` is the manifest. It lists all 17 samples, committed or fetched, with their camera, variant, tier, URL, SHA-256, licence, author, header facts and notes. The tests read it as theory data.
+`source.json` is the manifest. It lists all 23 samples, committed or fetched, with their camera, variant, tier, URL, SHA-256, licence, author, header facts and notes. The tests read it as theory data.
 
 ## Licence
 
@@ -11,7 +11,7 @@ Every sample is CC0 1.0 (public domain), released by its contributor on [raw.pix
 ## Tiers
 
 - **Committed.** The 6 smallest samples that cover each layout, 53.2 MiB in all, stored in this folder under Git LFS (`*.cr2` in `.gitattributes`). They run on every leg.
-- **Fetched.** The other 11, 245.3 MiB, are downloaded from raw.pixls.us by the test project into `tests/Images/External/Cr2/.cache/<sha256>/`, which Git ignores. Each download is checked against the SHA-256 in `source.json` before it lands in the cache. The tests that need them skip, unless `CR2_CORPUS=1`, in which case they download and a missing or mismatching file fails. The `cr2-corpus` CI job sets it and caches the folder by the hashes of `source.json` and the Kodak manifest.
+- **Fetched.** The other 17, 349.8 MiB, are downloaded from raw.pixls.us by the test project into `tests/Images/External/Cr2/.cache/<sha256>/`, which Git ignores. Each download is checked against the SHA-256 in `source.json` before it lands in the cache. The tests that need them skip, unless `CR2_CORPUS=1`, in which case they download and a missing or mismatching file fails. The `cr2-corpus` CI job sets it and caches the folder by the hashes of `source.json` and the Kodak manifest.
 
 ## Samples
 
@@ -36,6 +36,14 @@ Slices is the raw IFD's `0xC640` tag: the number of first-width slices, the firs
 | `eos-5d-mark-iv` | Canon EOS 5D Mark IV | RAW | Fetched | 32.3 | [1, 3440, 3440] | 4 | 14 | 1x1 | 983 | Lothar Kimmeringer |
 | `eos-5d-mark-iv-dpr` | Canon EOS 5D Mark IV | RAW + Dual Pixel RAW | Fetched | 59.1 | [1, 3440, 3440] | 4 | 14 | 1x1 | 980 | Lothar Kimmeringer |
 | `powershot-g12` | Canon PowerShot G12 | RAW | Fetched | 10.2 | [1, 1848, 1896] | 2 | 12 | 1x1 | 1767 | Not stated in the file |
+| `eos-7d-sraw2` | Canon EOS 7D | sRAW (sraw2) | Fetched | 10.6 | [5, 864, 864] | 3 | 15 | 2x1 | 129 | Kees Guequierre |
+| `eos-60d-sraw2` | Canon EOS 60D | sRAW (sraw2) | Fetched | 11.4 | [5, 864, 864] | 3 | 15 | 2x1 | 995 | Carlo Vaccari |
+| `eos-7d-mark-ii-mraw` | Canon EOS 7D Mark II | mRAW (sraw1) | Fetched | 14.1 | [5, 2052, 2052] | 3 | 15 | 2x2 | 1065 | goued120 |
+| `eos-5ds-sraw2` | Canon EOS 5DS | sRAW (sraw2) | Fetched | 27.7 | [5, 1440, 1440] | 3 | 15 | 2x1 | 2085 | Not stated in the file |
+| `eos-5d-mark-iv-mraw` | Canon EOS 5D Mark IV | mRAW (sraw1) | Fetched | 21.1 | [7, 1890, 1890] | 3 | 15 | 2x2 | 982 | Lothar Kimmeringer |
+| `eos-6d-mark-ii-sraw2` | Canon EOS 6D Mark II | sRAW (sraw2) | Fetched | 19.6 | [3, 1560, 1560] | 3 | 15 | 2x1 | 1623 | Not stated in the file |
+
+The six samples from `eos-7d-sraw2` on each show how one more ColorData version stores its colours (7, 9, 11, 12, 13 and 15).
 
 The research catalogue was wrong on these points, and `source.json` carries the corrected values:
 
@@ -43,15 +51,21 @@ The research catalogue was wrong on these points, and `source.json` carries the 
 - The 50D and 5D Mark IV RAW files code 4 components, not 2.
 - The 800D has a `0xC640` tag, naming a single slice. Only the 20D has none.
 - The 5D Mark IV Dual Pixel RAW file has a second lossless JPEG image (a second raw IFD) with the same geometry as the first. `losslessImages` is 2 for it and 1 for every other sample.
-- sRAW and mRAW files code 15-bit samples whatever the camera's RAW depth, with 3 components. The sRAW samples are 4:2:2 (2x1), the 50D mRAW is 4:2:0 (2x2).
+- sRAW and mRAW files code 15-bit samples whatever the camera's RAW depth, with 3 components. The sRAW samples are 4:2:2 (2x1), the mRAW samples are 4:2:0 (2x2). The 50D mRAW frame is 3344 wide. LibRaw's image is the left 3272 columns, and the camera's own area (`SensorInfo`) the left 3267. The frames of the 7D Mark II and 5D Mark IV mRAW samples have another shape than their images: 2736x4104 for 4104x2736, and 2520x6720 for 5040x3360.
 
 For every non-sRAW sample, the mosaic's width times height equals the SOF3 samples per line, times lines, times components: the mosaic is the whole coded frame.
 
 ## Snapshots
 
-`Snapshots/<id>.png` is our own developed image of each non-sRAW sample with the default options, box-downscaled 8x, as a 16-bit PNG under Git LFS. `Cr2DevelopedImageTests` compares against them. After a change that alters development on purpose, set `CR2_CORPUS=1` and `CR2_REGENERATE_SNAPSHOTS=1`, run those tests, and commit the new files with the reason.
+`Snapshots/<id>.png` is our own developed image of each sample with the default options, box-downscaled 8x, as a 16-bit PNG under Git LFS. `Cr2DevelopedImageTests` compares against them. After a change that alters development on purpose, set `CR2_CORPUS=1` and `CR2_REGENERATE_SNAPSHOTS=1`, run those tests, and commit the new files with the reason.
 
 The same tests compare each image with Magick.NET's development of the file, cropped to the camera's active area: its image is LibRaw's larger area, not rotated by the Exif orientation. Two of its defaults are undone first, because Magick.NET cannot turn them off: the BT.709 curve becomes the sRGB curve, and the image is divided by `autoMaximumScale`.
+
+For some sRAW and mRAW samples LibRaw's area is a little larger than the camera's own too, and `autoMaximumScale` is 1 to 1.25.
+
+## sRAW and mRAW
+
+`SRaw/fit-report.json` holds the fit of how these files store their colours: `build/cr2-sraw.py` writes it and `build/cr2-sraw.md` explains it.
 
 ## What `unprocessed_raw` writes
 
@@ -62,7 +76,7 @@ Found by running LibRaw 0.22.3's `unprocessed_raw` on the samples (see the margi
 - **Not every border photosite is black.** The first rows of the sensor are not: on the 40D, rows 0 to 2 have means near 8200, 3265 and 1049, and the 350D, 1000D, 450D, 50D and 1D Mark III have such rows too, some at the bottom as well. The columns next to the active area receive light: the camera's own area (`SensorInfo`) starts 10 to 20 columns inside the lit area (column 40 against 30 on the 40D). The decoder measures the black level on the rows of the active area, in the columns to its left, and takes the median of the column means.
 - **The 1D Mark III is written two photosites earlier.** Its lossless JPEG stores two samples before the sensor's first photosite. The tool leaves them out, so each row starts two samples later in the file than in its output, and the last two photosites of its output are zero. No other sample has this.
 - **16-bit big-endian PGM (P5), maxval 65535.** This is the PGM format's byte order, most significant byte first. Values stay in the sensor's bit depth (a 14-bit camera never exceeds 16383). The script converts the samples to **little-endian** 16-bit before hashing, so `mosaic.sha256` is the SHA-256 of `width * height * 2` bytes in row-major order with no header, which a decoder's `ushort` buffer can hash directly.
-- **Bayer only.** It refuses sRAW and mRAW files with "Only Bayer-pattern RAW files supported". Those four samples (`eos-40d-sraw2`, `eos-50d-mraw`, `eos-50d-sraw2`, `eos-5d-mark-iii-sraw2`) have `mosaic: null` and the tool's message in `mosaicSkippedReason`. Their exiftool JSON and preview hash are recorded as for the others. The tool's other route for them, `dcraw_emu`, converts and rescales the samples and so does not give the stored YCbCr values.
+- **Bayer only.** It refuses sRAW and mRAW files with "Only Bayer-pattern RAW files supported". Those ten samples have `mosaic: null` and the tool's message in `mosaicSkippedReason`. Their exiftool JSON and preview hash are recorded as for the others. The tool prints their image area before it refuses them, and the script records it as `imageArea`. `dcraw_emu -dsrawrgb2` writes their stored YCbCr values, which `build/cr2-sraw.py` uses.
 - For the Dual Pixel RAW file it writes image 0, the tool's `-s` default.
 
 ## Expected values
@@ -75,8 +89,9 @@ Found by running LibRaw 0.22.3's `unprocessed_raw` on the samples (see the margi
 | `mosaic.width`, `height`, `activeArea` | Frame size and active area, in photosites |
 | `mosaic.minimum`, `maximum` | Smallest and largest sample |
 | `mosaic.sha256` | Described above |
+| `imageArea` | For an sRAW or mRAW sample, which has no `mosaic`: the area of LibRaw's image in the stored image |
 | `mosaic.spots` | `x`, `y`, `value` at the frame corners, in the left and top masked borders, and at the active area's corner, opposite corner and centre |
-| `autoMaximumScale` | How much brighter `dcraw_emu` makes the file by default than with `-c 0`. LibRaw lowers its maximum to the highest sample of the file when that is above 75% of the maximum. `null` for sRAW and mRAW |
+| `autoMaximumScale` | How much brighter `dcraw_emu` makes the file by default than with `-c 0`. LibRaw lowers its maximum to the highest sample of the file when that is above 75% of the maximum. |
 | `previewSha256` | SHA-256 of `exiftool -b -PreviewImage` |
 | `exif` | `exiftool -j -G1 -a`, without the `System:` and `ExifTool:` groups, which describe the machine that ran it |
 

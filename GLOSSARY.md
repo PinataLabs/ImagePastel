@@ -115,7 +115,7 @@ The per-channel multipliers the camera recorded for the light it judged the scen
 _Avoid_: camera white balance, auto white balance
 
 **Camera RGB**:
-Three-channel linear colour in the camera's own colour space, before the camera colour matrix is applied. Demosaicing produces it from a raw mosaic; sRAW stores it in YCbCr form.
+Three-channel linear colour in the camera's own colour space, before the camera colour matrix is applied. Demosaicing produces it from a raw mosaic. An sRAW or mRAW file stores it as luma and two colour differences, with each channel scaled by the camera; undoing that scaling gives camera RGB.
 _Avoid_: sensor RGB, native RGB
 
 ### JPEG

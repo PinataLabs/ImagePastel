@@ -25,6 +25,11 @@ internal static class Cr2SeedGenerator
     private const int LeftBorder = 8;
     private const int TopBorder = 4;
 
+    // Where both sRAW and mRAW samples hold the levels of their colours (build/cr2-sraw.md).
+    private const int SampleLevelsIndex = 0x4E;
+    private const ushort ColourlessDifference = 16384;
+    private const ushort UnknownVersion = 2;
+
     private static readonly Recipe[] Recipes =
     [
         new("eos-20d", "one-slice", 1, [0x11, 0x11], null),
@@ -41,9 +46,24 @@ internal static class Cr2SeedGenerator
         // The decoder drops this camera's two leading samples.
         new("eos-1000d", "leading-samples", 1, [0x11, 0x11], [1, 16, 16]) { Model = "Canon EOS-1D Mark III" },
 
-        // The slice widths count luma and chroma samples: 2 for each pixel of sRAW, and 3 for each of an mRAW line pair.
-        new("eos-40d-sraw2", "sraw", 1, [0x21, 0x11, 0x11], [3, 16, 16]),
-        new("eos-50d-mraw", "mraw", 1, [0x22, 0x11, 0x11], [2, 32, 32]),
+        // The slices count samples, and hold whole groups: 4 samples for 2 pixels of sRAW, and 6 for 2x2 pixels of mRAW.
+        SRaw("sraw"),
+        MRaw("mraw"),
+
+        // No committed sample has the versions below, so these seeds change the version of the two above.
+        SRaw("version-7") with { Version = 7 },
+        MRaw("version-9-no-borders") with { Version = 9, HasBorders = false },
+        SRaw("version-11") with { Version = 11, LevelsIndex = 0x7B },
+        SRaw("version-12-clipped") with { Version = 12, LevelsIndex = 0x80, ClippedLevel = 13408 },
+        SRaw("version-15-no-borders") with { Version = 15, LevelsIndex = 0x80, HasBorders = false },
+
+        // The EOS 6D and 70D code an mRAW frame with the sides of the image swapped, and the 5D Mark IV one half as wide
+        // and twice as high.
+        MRaw("version-10-swapped-frame") with { Version = 10, LevelsIndex = 0x7B, Frame = new Size(Height, Width) },
+        MRaw("version-13-tall-frame-clipped") with { Version = 13, LevelsIndex = 0x80, Frame = new Size(Width / 2, Height * 2), ClippedLevel = 14708 },
+
+        // The EOS-1D Mark III, whose sRAW files the decoder refuses to develop.
+        SRaw("version-2") with { Version = UnknownVersion },
     ];
 
     public static void Write(string samples, string corpus)
@@ -71,7 +91,8 @@ internal static class Cr2SeedGenerator
         byte[] strip;
         if (isSubsampled)
         {
-            strip = writer.Write(Width, Height, recipe.SamplingFactors, SyntheticSample);
+            Size frame = recipe.Frame ?? new Size(Width, Height);
+            strip = writer.Write(frame.Width, frame.Height, recipe.SamplingFactors, SyntheticSamples(frame, recipe));
         }
         else
         {
@@ -102,11 +123,22 @@ internal static class Cr2SeedGenerator
             first.Set(TiffDirectory.Model, Encoding.ASCII.GetBytes(recipe.Model + "\0"));
         }
 
-        SetSensorInfo(first.Child(TiffDirectory.Exif).Child(TiffDirectory.MakerNote), borders, recipe.HasBlackMask);
+        TiffDirectory makerNote = first.Child(TiffDirectory.Exif).Child(TiffDirectory.MakerNote);
+        SetSensorInfo(makerNote, borders, recipe);
+        if (recipe.Version is { } version)
+        {
+            SetSRawLayout(makerNote, version, recipe.LevelsIndex);
+        }
+
         byte[] seed = TiffDirectory.WriteChain(directories, CreatePreview(), strip);
         if (crop is not null && recipe.Model is null)
         {
             CheckMosaic(seed, crop, recipe);
+        }
+
+        if (isSubsampled)
+        {
+            CheckDevelops(seed, recipe);
         }
 
         return seed;
@@ -124,21 +156,39 @@ internal static class Cr2SeedGenerator
         }
     }
 
+    private static void CheckDevelops(byte[] seed, Recipe recipe)
+    {
+        bool develops = true;
+        try
+        {
+            using Image photo = new Cr2Decoder().Decode(Configuration.Default, new MemoryStream(seed), CancellationToken.None);
+        }
+        catch (NotSupportedException)
+        {
+            develops = false;
+        }
+
+        if (develops != (recipe.Version is not UnknownVersion))
+        {
+            throw new InvalidOperationException($"The {recipe.Name} seed of {recipe.Sample} develops: {develops}.");
+        }
+    }
+
     private static Image<L16> DecodeMosaic(byte[] file)
         => new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Decode<L16>(Configuration.Default, new MemoryStream(file), CancellationToken.None);
 
     // ExifTool, "Canon SensorInfo Tags": the width and height, the borders of the active area from index 5, and those of
     // the black mask from index 9. The right and bottom borders are inclusive.
-    private static void SetSensorInfo(TiffDirectory makerNote, ActiveBorders borders, bool hasBlackMask)
+    private static void SetSensorInfo(TiffDirectory makerNote, ActiveBorders borders, Recipe recipe)
     {
         ushort[] info = makerNote.GetShorts(TiffDirectory.SensorInfo);
         info[1] = Width;
         info[2] = Height;
-        info[5] = (ushort)borders.Left;
-        info[6] = (ushort)borders.Top;
-        info[7] = Width - 3;
-        info[8] = Height - 3;
-        if (hasBlackMask)
+        info[5] = (ushort)(recipe.HasBorders ? borders.Left : 0);
+        info[6] = (ushort)(recipe.HasBorders ? borders.Top : 0);
+        info[7] = (ushort)(Width - (recipe.HasBorders ? 3 : 1));
+        info[8] = (ushort)(Height - (recipe.HasBorders ? 3 : 1));
+        if (recipe.HasBlackMask)
         {
             info[9] = 1;
             info[10] = 4;
@@ -147,6 +197,15 @@ internal static class Cr2SeedGenerator
         }
 
         makerNote.Set(TiffDirectory.SensorInfo, info);
+    }
+
+    // The four levels move from their place in the sample to that of the version (build/cr2-sraw.md).
+    private static void SetSRawLayout(TiffDirectory makerNote, ushort version, int levelsIndex)
+    {
+        ushort[] colorData = makerNote.GetShorts(TiffDirectory.ColorData);
+        colorData[0] = version;
+        colorData.AsSpan(SampleLevelsIndex, 4).ToArray().CopyTo(colorData, levelsIndex);
+        makerNote.Set(TiffDirectory.ColorData, colorData);
     }
 
     // The crop starts on an even row and column, so the CFA pattern tag still holds.
@@ -189,8 +248,21 @@ internal static class Cr2SeedGenerator
     }
 
     // No public API gives the YCbCr samples of the sRAW and mRAW files.
-    private static ushort SyntheticSample(int component, int x, int y)
-        => (ushort)((component == 0 ? 2048 : 16384) + (x * 96) + (y * 32) + (((x * 7) + (y * 13)) % 11));
+    private static Func<int, int, int, ushort> SyntheticSamples(Size frame, Recipe recipe) => (component, x, y) =>
+    {
+        bool isLuma = component == 0;
+        int rows = isLuma ? frame.Height : frame.Height / (recipe.SamplingFactors[0] & 15);
+        if (recipe.ClippedLevel is { } level && y >= rows / 2)
+        {
+            return isLuma ? level : ColourlessDifference;
+        }
+
+        return (ushort)((isLuma ? 2048 : ColourlessDifference) + (x * 96) + (y * 32) + (((x * 7) + (y * 13)) % 11));
+    };
+
+    private static Recipe SRaw(string name) => new("eos-40d-sraw2", name, 1, [0x21, 0x11, 0x11], [3, 16, 16]);
+
+    private static Recipe MRaw(string name) => new("eos-50d-mraw", name, 1, [0x22, 0x11, 0x11], [2, 30, 36]);
 
     private static byte[] CreatePreview()
     {
@@ -213,6 +285,17 @@ internal static class Cr2SeedGenerator
     private sealed record Recipe(string Sample, string Name, int WidthFactor, byte[] SamplingFactors, ushort[] Slices)
     {
         public bool HasBlackMask { get; init; }
+
+        // An active area that is the whole image reads the last stored colour difference of each line and column.
+        public bool HasBorders { get; init; } = true;
+
+        // The ColorData version of an sRAW or mRAW seed, unless it is the sample's own, and the index of its four levels.
+        public ushort? Version { get; init; }
+
+        public int LevelsIndex { get; init; } = SampleLevelsIndex;
+
+        // The size in the frame header of an sRAW or mRAW seed, unless it is that of the image.
+        public Size? Frame { get; init; }
 
         // The value of the lower half of the sensor: enough photosites for the decoder to detect a white level.
         public ushort? ClippedLevel { get; init; }

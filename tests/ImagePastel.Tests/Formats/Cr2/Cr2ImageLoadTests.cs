@@ -4,7 +4,9 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats;
@@ -28,6 +30,9 @@ public class Cr2ImageLoadTests
 
     public static TheoryData<string> CommittedSmallRawIds => CommittedIds(raw: false);
 
+    public static TheoryData<string> FetchedSmallRawIds
+        => new(Cr2Corpus.Samples.Where(s => s.Tier == Cr2Tier.Fetched && s.Variant.Kind != Cr2Kind.Raw).Select(s => s.Id));
+
     [Theory]
     [MemberData(nameof(CommittedRawIds))]
     public void Load_DefaultConfiguration_GivesTheDevelopedPhoto(string id)
@@ -46,16 +51,78 @@ public class Cr2ImageLoadTests
 
     [Theory]
     [MemberData(nameof(CommittedSmallRawIds))]
-    public void Load_SRawOrMRaw_IsNotSupportedAndNamesTheEmbeddedPreview(string id)
+    public void Load_SRawOrMRaw_GivesTheDevelopedPhotoAndStillThePreview(string id)
     {
-        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Image.Load(CommittedPath(id)));
-        Assert.Contains(nameof(Cr2DecodeTarget.EmbeddedPreview), exception.Message);
+        using Image image = Image.Load(CommittedPath(id), out IImageFormat format);
+
+        Assert.Same(Cr2Format.Instance, format);
+        Assert.IsType<Image<Rgb48>>(image);
+        Assert.Equal(ActiveAreaSize(id), image.Size());
+        Assert.NotEqual(Cr2RawKind.Raw, image.Metadata.GetCr2Metadata().RawKind);
 
         IImageInfo info = Image.Identify(CommittedPath(id));
         Assert.Equal(ActiveAreaSize(id), new Size(info.Width, info.Height));
+        Assert.Equal(48, info.PixelType.BitsPerPixel);
 
         using Image preview = Image.Load(CommittedPath(id), new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview });
         Assert.IsType<Image<Rgb24>>(preview);
+    }
+
+    [Theory]
+    [MemberData(nameof(FetchedSmallRawIds))]
+    public async Task Load_FetchedSRawOrMRaw_GivesTheDevelopedPhotoOfTheIdentifiedSize(string id)
+    {
+        string path = await Cr2Corpus.GetFileAsync(Cr2Corpus.Get(id), CancellationToken);
+
+        using Image image = Image.Load(path);
+        IImageInfo info = Image.Identify(path);
+
+        Assert.Equal(ActiveAreaSize(id), image.Size());
+        Assert.Equal(image.Size(), new Size(info.Width, info.Height));
+        Assert.Equal(Cr2WhiteBalanceSource.AsShot, image.Metadata.GetCr2Metadata().WhiteBalanceSource);
+    }
+
+    // The decoder's table and the script's copy of it must not drift apart: the report holds what the script used.
+    [Fact]
+    public void SRawLayouts_AreThoseThatTheFitReportChecked()
+    {
+        using JsonDocument report = JsonDocument.Parse(File.ReadAllText(Path.Combine(Cr2Corpus.DirectoryPath, "SRaw", "fit-report.json")));
+        JsonElement samples = report.RootElement.GetProperty("samples");
+
+        Assert.Equal(
+            Cr2Corpus.Samples.Where(s => s.Variant.Kind != Cr2Kind.Raw).Select(s => s.Id).Order(),
+            samples.EnumerateObject().Select(s => s.Name).Order());
+        Assert.All(samples.EnumerateObject(), sample =>
+        {
+            JsonElement conversion = sample.Value.GetProperty("libRawConversion");
+            int lumaRows = Cr2Corpus.Get(sample.Name).Variant.Kind == Cr2Kind.MRaw ? 2 : 1;
+
+            Assert.True(Cr2SRawLayout.TryGet(sample.Value.GetProperty("colorDataVersion").GetInt32(), out Cr2SRawLayout layout));
+            Assert.Equal(sample.Value.GetProperty("levelsIndex").GetInt32(), layout.LevelsIndex);
+            Assert.Equal(conversion.GetProperty("shippedLumaBlack").GetInt32(), layout.LumaBlack);
+            Assert.Equal(conversion.GetProperty("shippedChromaZero").GetInt32(), Cr2SRawColor.ChromaMidpoint - (layout.ChromaZeroDropPerLumaRow * lumaRows));
+            Assert.Equal(conversion.GetProperty("shippedMatrix").GetString(), layout.Matrix.ToString());
+            Assert.Equal(sample.Value.GetProperty("shippedUnclippedWhite").GetInt32(), layout.UnclippedWhite);
+
+            // The report gives the coefficients of the colour differences. That of luma is 1.
+            float Shipped(string channel, string difference) => conversion.GetProperty(channel).GetProperty(difference).GetSingle();
+            Assert.Equal(
+                new[] { "red", "green", "blue" }.SelectMany(channel => new[] { 1, Shipped(channel, "shippedCb"), Shipped(channel, "shippedCr") }),
+                Cr2SRawConverter.GetCoefficients(layout.Matrix).ToArray());
+        });
+    }
+
+    // An sRAW or mRAW file has no mosaic. Its levels are those of its luma: black, and the value at which the
+    // camera clipped the highlights, or the reference white above black when it clipped none.
+    [Theory]
+    [InlineData("eos-40d-sraw2", 512, 512 + 14348)]
+    [InlineData("eos-50d-mraw", 0, 12930)]
+    public void Developed_LevelsOfSRawOrMRaw_AreThoseOfItsLuma(string id, int black, int white)
+    {
+        Cr2Metadata metadata = Decode(new Cr2Decoder(), File.ReadAllBytes(CommittedPath(id))).GetCr2Metadata();
+
+        Assert.Equal(new Vector4(black), metadata.BlackLevels);
+        Assert.Equal(white, metadata.WhiteLevel);
     }
 
     [Theory]
@@ -92,6 +159,16 @@ public class Cr2ImageLoadTests
     [InlineData("eos-5d-mark-iv-dpr", Cr2ColorMatrixSource.Model)]
     [InlineData("eos-800d", Cr2ColorMatrixSource.SensorSibling)]
     [InlineData("powershot-g12", Cr2ColorMatrixSource.SensorSibling)]
+    [InlineData("eos-40d-sraw2", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-50d-mraw", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-50d-sraw2", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-5d-mark-iii-sraw2", Cr2ColorMatrixSource.Model)]
+    [InlineData("eos-7d-sraw2", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-60d-sraw2", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-7d-mark-ii-mraw", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-5ds-sraw2", Cr2ColorMatrixSource.Model)]
+    [InlineData("eos-5d-mark-iv-mraw", Cr2ColorMatrixSource.Model)]
+    [InlineData("eos-6d-mark-ii-sraw2", Cr2ColorMatrixSource.CanonAverage)]
     public async Task Developed_ColorMatrixSource_IsTheCamerasAndNoneForCameraRgb(string id, Cr2ColorMatrixSource expected)
     {
         byte[] bytes = await File.ReadAllBytesAsync(await Cr2Corpus.GetFileAsync(Cr2Corpus.Get(id), CancellationToken), CancellationToken);
@@ -165,7 +242,7 @@ public class Cr2ImageLoadTests
     // Canon's SensorInfo borders, as ExifTool read them.
     private static Size ActiveAreaSize(string id)
     {
-        System.Text.Json.JsonElement exif = Cr2Corpus.LoadExpected(Cr2Corpus.Get(id)).Exif;
+        JsonElement exif = Cr2Corpus.LoadExpected(Cr2Corpus.Get(id)).Exif;
         int Border(string name) => exif.GetProperty($"Canon:Sensor{name}Border").GetInt32();
         return new Size(Border("Right") - Border("Left") + 1, Border("Bottom") - Border("Top") + 1);
     }
