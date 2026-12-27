@@ -48,7 +48,7 @@ internal sealed class Cr2YccImage : IDisposable
     /// <remarks>
     /// The frame is one run of MCUs, each holding its luma samples and then the two colour differences. The
     /// slices cut that run as they cut a mosaic: every MCU row of the first slice, then every MCU row of
-    /// the next slice to its right, with the slice widths counted in samples. The four sRAW and mRAW
+    /// the next slice to its right, with the slice widths counted in samples. The sRAW and mRAW
     /// samples settle it: read this way, every sample equals what LibRaw 0.22.3's
     /// <c>dcraw_emu -dsrawrgb2</c> writes (build/cr2-sraw.py).
     /// </remarks>
@@ -83,21 +83,27 @@ internal sealed class Cr2YccImage : IDisposable
             throw new InvalidImageContentException("CR2 sRAW or mRAW image is not luma with two colour differences at half its width.");
         }
 
-        // On all four samples the frame is the size of the sensor. A sensor of odd width, or of odd height
-        // in an mRAW file, cannot be: an MCU covers two pixels, or two by two.
-        if (frame.Width != sensor.Width || frame.Height != sensor.Height
-            || frame.McusPerLine * lumaColumns != sensor.Width || frame.McusPerColumn * lumaRows != sensor.Height)
+        // The mRAW files settle what must agree: the frame has another shape than the image from ColorData version 10
+        // on. It is 2736x4104 for 4104x2736 (EOS 6D, 70D and 7D Mark II) and 2520x6720 for 5040x3360 (EOS 5D Mark IV).
+        // So the frame holds as many MCUs as the image, in any shape, and the slices tile the image's width. An MCU
+        // covers two pixels, or two by two, so neither side of the frame or the image may cut one.
+        int mcusPerLine = sensor.Width / lumaColumns;
+        int mcuRows = sensor.Height / lumaRows;
+        if (mcusPerLine * lumaColumns != sensor.Width || mcuRows * lumaRows != sensor.Height
+            || frame.McusPerLine * lumaColumns != frame.Width || frame.McusPerColumn * lumaRows != frame.Height
+            || (long)frame.McusPerLine * frame.McusPerColumn != (long)mcusPerLine * mcuRows)
         {
             throw new InvalidImageContentException(
-                $"CR2 lossless JPEG frame of {frame.Width}x{frame.Height} does not hold whole pixel groups of the {sensor.Width}x{sensor.Height} sensor.");
+                $"CR2 lossless JPEG frame of {frame.Width}x{frame.Height} does not hold the whole pixel groups of the {sensor.Width}x{sensor.Height} sensor.");
         }
 
         Buffer2D<ushort> decoded = frame.Samples;
-        if (slices.LastWidth == 0 || (slices.LeadingCount > 0 && slices.LeadingWidth == 0) || slices.TotalWidth != decoded.Width
+        long rowSamples = (long)mcusPerLine * mcuSamples;
+        if (slices.LastWidth == 0 || (slices.LeadingCount > 0 && slices.LeadingWidth == 0) || slices.TotalWidth != rowSamples
             || (slices.LeadingCount > 0 && slices.LeadingWidth % mcuSamples != 0) || slices.LastWidth % mcuSamples != 0)
         {
             throw new InvalidImageContentException(
-                $"CR2 slices ({slices.LeadingCount} of {slices.LeadingWidth}, then {slices.LastWidth}) do not tile the {decoded.Width} samples of a row in whole groups of {mcuSamples}.");
+                $"CR2 slices ({slices.LeadingCount} of {slices.LeadingWidth}, then {slices.LastWidth}) do not tile the {rowSamples} samples of a row in whole groups of {mcuSamples}.");
         }
 
         Buffer2D<ushort> luma = null;
@@ -106,8 +112,8 @@ internal sealed class Cr2YccImage : IDisposable
         try
         {
             luma = allocator.Allocate2D<ushort>(sensor.Width, sensor.Height);
-            cb = allocator.Allocate2D<ushort>(frame.McusPerLine, frame.McusPerColumn);
-            cr = allocator.Allocate2D<ushort>(frame.McusPerLine, frame.McusPerColumn);
+            cb = allocator.Allocate2D<ushort>(mcusPerLine, mcuRows);
+            cr = allocator.Allocate2D<ushort>(mcusPerLine, mcuRows);
 
             int decodedRow = 0;
             int decodedColumn = 0;
@@ -116,7 +122,7 @@ internal sealed class Cr2YccImage : IDisposable
             for (int slice = 0; slice < slices.Count; slice++)
             {
                 int mcus = slices.WidthOf(slice) / mcuSamples;
-                for (int row = 0; row < frame.McusPerColumn; row++)
+                for (int row = 0; row < mcuRows; row++)
                 {
                     if (row % RowBand == 0)
                     {

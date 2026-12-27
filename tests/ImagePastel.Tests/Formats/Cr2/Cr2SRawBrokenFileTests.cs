@@ -28,6 +28,7 @@ public class Cr2SRawBrokenFileTests
     // Offsets in a JPEG frame header, from its marker (ITU T.81 B.2.2): each component has an identifier, its
     // sampling factors and its table.
     private const int FramePrecision = 4;
+    private const int FrameLines = 5;
     private const int FirstSampling = 11;
     private const int ComponentLength = 3;
 
@@ -142,6 +143,32 @@ public class Cr2SRawBrokenFileTests
         Assert.Equal(new Size(1936, 1288), new Size(info.Width, info.Height));
     }
 
+    // The slices still tile the sensor's width, to keep the slice check out of the way.
+    [Theory]
+    [InlineData(1296, 1942)]
+    [InlineData(1296, 1945)]
+    [InlineData(1295, 1944)]
+    [InlineData(972, 2591)]
+    [InlineData(1943, 1296)]
+    public void Decode_FrameOfAnotherShapeWithOtherGroups_Throws(ushort frameWidth, ushort frameHeight)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        SetFrameSize(file, frameWidth, frameHeight);
+
+        AssertInvalidContent(file);
+    }
+
+    [Fact]
+    public void Decode_FrameOfAnotherShapeWithAsManyGroups_StillDecodes()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        SetFrameSize(file, 1296, 1944);
+
+        using Image<Rgb48> image = Develop(file);
+
+        Assert.Equal(new Size(1936, 1288), image.Size());
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(17)]
@@ -224,7 +251,7 @@ public class Cr2SRawBrokenFileTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(7)]
+    [InlineData(8)]
     [InlineData(0xFFFF)]
     public void Decode_ColorDataOfAnUnknownVersion_StillDevelops(ushort version)
     {
@@ -274,6 +301,11 @@ public class Cr2SRawBrokenFileTests
 
     private static void AssertInvalidContent(Cr2FileEditor file)
         => Assert.Throws<InvalidImageContentException>(() => Develop(file).Dispose());
+
+    // JPEG stores its numbers with the high byte first: the lines, then the samples per line.
+    private static void SetFrameSize(Cr2FileEditor file, ushort width, ushort height)
+        => file.SetByte(file.FrameHeader + FrameLines, (byte)(height >> 8)).SetByte(file.FrameHeader + FrameLines + 1, (byte)height)
+            .SetByte(file.FrameHeader + FrameLines + 2, (byte)(width >> 8)).SetByte(file.FrameHeader + FrameLines + 3, (byte)width);
 
     private static void SetSensorInfo(Cr2FileEditor file, int index, ushort value)
         => file.SetUInt16(file.SensorInfo + (index * 2), value);
