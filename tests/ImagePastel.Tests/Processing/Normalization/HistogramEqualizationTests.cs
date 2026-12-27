@@ -449,6 +449,101 @@ public class HistogramEqualizationTests
     public void HistogramEqualization_TileInterpolation_FullTiles_KeepsPixels(int width, int height, bool clipHistogram, string expectedHash)
         => Assert.Equal(expectedHash, GetPatternHash(HistogramEqualizationMethod.AdaptiveTileInterpolation, width, height, clipHistogram));
 
+    public static readonly TheoryData<HistogramEqualizationMethod, Rectangle> MethodsAndRectangles = CreateMethodsAndRectangles();
+
+    [Theory]
+    [MemberData(nameof(MethodsAndRectangles))]
+    public void HistogramEqualization_Rectangle_EqualsCropEqualizeAndPaste(HistogramEqualizationMethod method, Rectangle rectangle)
+    {
+        var options = new HistogramEqualizationOptions { Method = method, NumberOfTiles = 4 };
+        using Image<L8> source = CreatePattern(60, 50);
+        using Image<L8> secondFrame = CreatePattern(60, 50);
+        secondFrame.Mutate(x => x.Rotate(RotateMode.Rotate180));
+        source.Frames.AddFrame(secondFrame.Frames.RootFrame);
+
+        var interest = Rectangle.Intersect(rectangle, source.Bounds());
+        using Image<L8> equalizedCrop = source.Clone(x => x.Crop(interest).HistogramEqualization(options));
+        using Image<L8> actual = source.Clone(x => x.ApplyProcessor(HistogramEqualizationProcessor.FromOptions(options), rectangle));
+
+        for (int i = 0; i < source.Frames.Count; i++)
+        {
+            for (int y = 0; y < source.Height; y++)
+            {
+                for (int x = 0; x < source.Width; x++)
+                {
+                    L8 expected = interest.Contains(x, y)
+                        ? equalizedCrop.Frames[i][x - interest.X, y - interest.Y]
+                        : source.Frames[i][x, y];
+                    Assert.Equal(expected, actual.Frames[i][x, y]);
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(HistogramEqualizationMethod.Global)]
+    [InlineData(HistogramEqualizationMethod.AdaptiveTileInterpolation)]
+    [InlineData(HistogramEqualizationMethod.AdaptiveSlidingWindow)]
+    public void HistogramEqualization_RectangleOutsideImage_Throws(HistogramEqualizationMethod method)
+    {
+        using var image = new Image<L8>(10, 10);
+        var processor = HistogramEqualizationProcessor.FromOptions(new HistogramEqualizationOptions { Method = method });
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => image.Mutate(x => x.ApplyProcessor(processor, new Rectangle(20, 20, 5, 5))));
+    }
+
+    // The window of column 39 is 8 columns wide. Columns 40, 41 and 42 are mirrored to 39, 38 and 37, so that
+    // 4 of the 8 columns are black, 2 are gray and 2 are lighter. The gray becomes 2 / (8 - 4).
+    [Fact]
+    public void HistogramEqualization_SlidingWindow_MirrorsTheRightEdge()
+    {
+        using var image = new Image<L8>(40, 40, new L8(200));
+        for (int y = 0; y < image.Height; y++)
+        {
+            image[37, y] = new L8(0);
+            image[38, y] = new L8(0);
+            image[39, y] = new L8(100);
+        }
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveSlidingWindow, NumberOfTiles = 5 }));
+
+        for (int y = 0; y < image.Height; y++)
+        {
+            Assert.Equal(new L8(128), image[39, y]);
+        }
+    }
+
+    [Fact]
+    public void HistogramEqualization_SlidingWindow_TreatsRowsAndColumnsAlike()
+    {
+        var options = new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveSlidingWindow, NumberOfTiles = 8 };
+        using Image<L8> source = CreatePattern(64, 64);
+
+        using Image<L8> expected = source.Clone(x => x.HistogramEqualization(options));
+        using Image<L8> actual = source.Clone(x => x
+            .RotateFlip(RotateMode.Rotate90, FlipMode.Horizontal)
+            .HistogramEqualization(options)
+            .RotateFlip(RotateMode.Rotate90, FlipMode.Horizontal));
+
+        ImageComparer.Exact.VerifySimilarity(expected, actual);
+    }
+
+    private static TheoryData<HistogramEqualizationMethod, Rectangle> CreateMethodsAndRectangles()
+    {
+        var data = new TheoryData<HistogramEqualizationMethod, Rectangle>();
+        foreach (HistogramEqualizationMethod method in new[] { HistogramEqualizationMethod.Global, HistogramEqualizationMethod.AdaptiveTileInterpolation, HistogramEqualizationMethod.AdaptiveSlidingWindow })
+        {
+            data.Add(method, new Rectangle(20, 10, 24, 32));
+            data.Add(method, new Rectangle(13, 7, 31, 23));
+            data.Add(method, new Rectangle(0, 9, 60, 17));
+            data.Add(method, new Rectangle(59, 3, 1, 41));
+            data.Add(method, new Rectangle(-5, -7, 30, 25));
+            data.Add(method, new Rectangle(37, 29, 40, 40));
+        }
+
+        return data;
+    }
+
     private static void FillAlternating(Image<L8> image)
     {
         for (int y = 0; y < image.Height; y++)
@@ -460,9 +555,9 @@ public class HistogramEqualizationTests
         }
     }
 
-    private static string GetPatternHash(HistogramEqualizationMethod method, int width, int height, bool clipHistogram)
+    private static Image<L8> CreatePattern(int width, int height)
     {
-        using var image = new Image<L8>(width, height);
+        var image = new Image<L8>(width, height);
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
@@ -470,6 +565,13 @@ public class HistogramEqualizationTests
                 image[x, y] = new L8((byte)((x * 37) + (y * 91) + (x * y)));
             }
         }
+
+        return image;
+    }
+
+    private static string GetPatternHash(HistogramEqualizationMethod method, int width, int height, bool clipHistogram)
+    {
+        using Image<L8> image = CreatePattern(width, height);
 
         image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions
         {
