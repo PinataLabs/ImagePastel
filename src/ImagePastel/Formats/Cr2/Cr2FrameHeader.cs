@@ -41,8 +41,8 @@ internal readonly struct Cr2FrameHeader
 
     /// <summary>
     /// Gets what the components say about the file: a raw mosaic has two or four components of the same
-    /// size, and an sRAW or mRAW file has three YCbCr components with subsampled chroma
-    /// (tests/Images/Input/Cr2/README.md, the samples table: 2x1 for sRAW, 2x2 for mRAW).
+    /// size, and an sRAW or mRAW file has three YCbCr components: luma sampled 2x1 (sRAW) or 2x2 (mRAW), and
+    /// two colour differences sampled 1x1 (tests/Images/Input/Cr2/README.md, the samples table).
     /// </summary>
     public Cr2RawKind Kind { get; }
 
@@ -147,10 +147,21 @@ internal readonly struct Cr2FrameHeader
             throw new InvalidImageContentException("CR2 raw strip ends inside its JPEG frame header.");
         }
 
+        // Each component's second byte holds its sampling factors, horizontal in the high half (T.81 B.2.2).
         Cr2RawKind kind = Cr2RawKind.Raw;
         if (componentCount == 3)
         {
-            kind = components[1] == 0x22 ? Cr2RawKind.MRaw : Cr2RawKind.SRaw;
+            kind = components[1] switch
+            {
+                0x21 => Cr2RawKind.SRaw,
+                0x22 => Cr2RawKind.MRaw,
+                _ => throw new InvalidImageContentException("CR2 raw strip has three components whose first is sampled neither 2x1 (sRAW) nor 2x2 (mRAW)."),
+            };
+
+            if (components[4] != 0x11 || components[7] != 0x11)
+            {
+                throw new InvalidImageContentException("CR2 sRAW or mRAW image has a colour component that is not sampled 1x1.");
+            }
         }
 
         return new Cr2FrameHeader(precision, componentCount, kind);

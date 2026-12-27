@@ -85,12 +85,15 @@ public class Cr2CorpusTests
         {
             Assert.Null(expected.Mosaic);
             Assert.False(string.IsNullOrWhiteSpace(expected.MosaicSkippedReason));
+            Assert.InRange(expected.ImageArea.Width, 1, sample.Header.SamplesPerLine);
+            Assert.Equal(sample.Header.Lines, expected.ImageArea.Height);
             return;
         }
 
         Cr2Mosaic mosaic = expected.Mosaic;
         Assert.NotNull(mosaic);
         Assert.Null(expected.MosaicSkippedReason);
+        Assert.Null(expected.ImageArea);
 
         long codedFrameSamples = (long)sample.Header.SamplesPerLine * sample.Header.Lines * sample.Header.Components;
         Assert.Equal(codedFrameSamples, (long)mosaic.Width * mosaic.Height);

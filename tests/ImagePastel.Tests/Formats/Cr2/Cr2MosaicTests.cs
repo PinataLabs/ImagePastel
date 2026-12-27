@@ -49,12 +49,17 @@ public class Cr2MosaicTests
     [Theory]
     [InlineData("eos-40d-sraw2")]
     [InlineData("eos-50d-mraw")]
-    public async Task RawMosaic_SRawOrMRawSample_IsNotSupportedYet(string id)
+    public async Task RawMosaic_SRawOrMRawSample_IsNotSupportedAndNamesTheTargetsThatAre(string id)
     {
         string path = await Cr2Corpus.GetFileAsync(Cr2Corpus.Get(id), CancellationToken);
         using FileStream stream = File.OpenRead(path);
 
-        Assert.Throws<NotSupportedException>(() => new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Decode<L16>(Configuration.Default, stream, CancellationToken));
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(
+            () => new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Decode<L16>(Configuration.Default, stream, CancellationToken));
+
+        Assert.Contains(nameof(Cr2DecodeTarget.Developed), exception.Message);
+        Assert.Contains(nameof(Cr2DecodeTarget.EmbeddedPreview), exception.Message);
+        Assert.DoesNotContain("yet", exception.Message);
     }
 
     // The CFA pattern is named from the active area's top-left photosite. The tag in these four files is

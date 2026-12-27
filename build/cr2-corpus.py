@@ -206,9 +206,7 @@ def raw_mosaic(unprocessed_raw, path, work):
     shutil.copy(path, copy)
     result = subprocess.run([str(unprocessed_raw), str(copy)], capture_output=True, text=True, cwd=work)
     output = result.stdout + result.stderr
-    pgm = work / "input.cr2.pgm"
-    if not pgm.exists():
-        return None, output
+    copy.unlink()
 
     values = {}
     for line in result.stdout.splitlines():
@@ -219,9 +217,16 @@ def raw_mosaic(unprocessed_raw, path, work):
             top, left = (int(part.split("=")[1]) for part in line.split(":")[1].split(","))
             values["top"], values["left"] = top, left
 
+    # The tool prints the area before it refuses an sRAW or mRAW file, so the area is known for those too.
+    if "left" not in values or "activeWidth" not in values:
+        raise SystemExit(f"{Path(unprocessed_raw).name} printed no image area for {path} (exit code {result.returncode}):\n{output.strip()}")
+
+    pgm = work / "input.cr2.pgm"
+    if not pgm.exists():
+        return RawMosaic(None, None, None, values), output
+
     width, height, samples = read_netpbm(pgm, b"P5", channels=1)
     pgm.unlink()
-    copy.unlink()
     return RawMosaic(width, height, samples, values), output
 
 
@@ -283,19 +288,22 @@ def spot_positions(width, height, active):
     return seen
 
 
+def area_record(values):
+    return {"left": values["left"], "top": values["top"], "width": values["activeWidth"], "height": values["activeHeight"]}
+
+
 def mosaic_record(result):
-    if result is None:
+    if result.samples is None:
         return None
     width, height, samples, values = result.width, result.height, result.samples, result.values
     little = array.array("H", samples)
     if sys.byteorder == "big":
         little.byteswap()
-    left, top = values["left"], values["top"]
-    active = [left, top, values["activeWidth"], values["activeHeight"]]
+    active = [values["left"], values["top"], values["activeWidth"], values["activeHeight"]]
     return {
         "width": width,
         "height": height,
-        "activeArea": {"left": left, "top": top, "width": active[2], "height": active[3]},
+        "activeArea": area_record(values),
         "maximum": max(samples),
         "minimum": min(samples),
         "sha256": hashlib.sha256(little.tobytes()).hexdigest(),
@@ -322,15 +330,21 @@ def build_expected(sample, path, tools, work):
     exiftool, unprocessed_raw, dcraw_emu = tools
     mosaic, tool_output = raw_mosaic(unprocessed_raw, path, work)
     record = mosaic_record(mosaic)
-    return {
+    expected = {
         "id": sample["id"],
         "tools": {"libraw": LIBRAW_VERSION, "exiftool": EXIFTOOL_VERSION},
         "mosaic": record,
         "mosaicSkippedReason": None if record else tool_output.strip().splitlines()[-1],
-        "autoMaximumScale": auto_maximum_scale(dcraw_emu, path, work) if record else None,
+    }
+    if not record:
+        # A sample with a mosaic has this as mosaic.activeArea.
+        expected["imageArea"] = area_record(mosaic.values)
+    expected.update({
+        "autoMaximumScale": auto_maximum_scale(dcraw_emu, path, work),
         "previewSha256": preview_sha256(exiftool, path),
         "exif": exif_json(exiftool, path),
-    }
+    })
+    return expected
 
 
 def main():

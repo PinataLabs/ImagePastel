@@ -11,7 +11,7 @@ public enum Cr2DecodeTarget
     /// <summary>
     /// The developed photo: an RGB image of the active area, made from the raw image as
     /// <see cref="Cr2Decoder.Development"/> says. It is <see cref="PixelFormats.Rgb48"/> unless another pixel
-    /// type is asked for. sRAW and mRAW files are not supported yet. It is the default.
+    /// type is asked for. It is the default.
     /// </summary>
     Developed,
 
@@ -22,7 +22,8 @@ public enum Cr2DecodeTarget
 
     /// <summary>
     /// The raw data before development, as <see cref="PixelFormats.L16"/>: one value per photosite of the whole
-    /// sensor, the covered border included, in unscaled raw counts.
+    /// sensor, the covered border included, in unscaled raw counts. An sRAW or mRAW file has none, so this
+    /// target throws <see cref="System.NotSupportedException"/> for it.
     /// </summary>
     RawMosaic,
 }

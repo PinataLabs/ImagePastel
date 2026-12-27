@@ -83,6 +83,11 @@ internal sealed class Cr2Container
     public Cr2WhiteBalanceSource WhiteBalanceSource { get; private set; } = Cr2WhiteBalanceSource.Fallback;
 
     /// <summary>
+    /// Gets how an sRAW or mRAW file stores its colours. A file with a raw mosaic has none.
+    /// </summary>
+    public Cr2SRawColor SRawColor { get; private set; }
+
+    /// <summary>
     /// Gets the offset in the file of the embedded preview JPEG, or 0 when the first directory names none.
     /// Neither it nor <see cref="PreviewLength"/> is checked against the file until the preview is read.
     /// </summary>
@@ -152,6 +157,11 @@ internal sealed class Cr2Container
         {
             ExifProfile = firstDirectory,
         };
+
+        if (frameHeader.Kind != Cr2RawKind.Raw)
+        {
+            container.SRawColor = Cr2ColorData.ReadSRawColor(makerNote, frameHeader.Kind);
+        }
 
         if (Cr2ColorData.TryReadAsShot(makerNote, out Vector3 whiteBalance))
         {

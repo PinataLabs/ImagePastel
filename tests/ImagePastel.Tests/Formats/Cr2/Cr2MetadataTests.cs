@@ -231,7 +231,7 @@ public class Cr2MetadataTests
             var decoder = new Cr2Decoder { Target = target };
             IImageInfo info = decoder.Identify(Configuration.Default, new MemoryStream(bytes), CancellationToken);
 
-            if (target != Cr2DecodeTarget.EmbeddedPreview && sample.Variant.Kind != Cr2Kind.Raw)
+            if (target == Cr2DecodeTarget.RawMosaic && sample.Variant.Kind != Cr2Kind.Raw)
             {
                 Assert.Throws<NotSupportedException>(() => decoder.Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken));
                 continue;
@@ -246,7 +246,7 @@ public class Cr2MetadataTests
 
     [Theory]
     [MemberData(nameof(CommittedIds))]
-    public async Task EveryTarget_ReportsTheLevelsOnlyWhenItReadsTheMosaic(string id)
+    public async Task EveryTarget_ReportsTheLevelsOnlyWhenItReadsTheRawImage(string id)
     {
         Cr2Sample sample = Cr2Corpus.Get(id);
         byte[] bytes = await File.ReadAllBytesAsync(await Cr2Corpus.GetFileAsync(sample, CancellationToken), CancellationToken);
@@ -255,8 +255,8 @@ public class Cr2MetadataTests
         foreach (Cr2DecodeTarget target in Enum.GetValues<Cr2DecodeTarget>())
         {
             var decoder = new Cr2Decoder { Target = target };
-            bool readsMosaic = target != Cr2DecodeTarget.EmbeddedPreview;
-            if (readsMosaic && sample.Variant.Kind != Cr2Kind.Raw)
+            bool readsRawImage = target != Cr2DecodeTarget.EmbeddedPreview;
+            if (target == Cr2DecodeTarget.RawMosaic && sample.Variant.Kind != Cr2Kind.Raw)
             {
                 continue;
             }
@@ -278,11 +278,11 @@ public class Cr2MetadataTests
                 Assert.NotEqual(0, metadata.BitsPerSample);
             }
 
-            // Identify never reads the mosaic, so it leaves the levels unmeasured whatever the target.
+            // Identify never reads the raw image, so it leaves the levels unmeasured whatever the target.
             Assert.Null(info.Metadata.GetCr2Metadata().BlackLevels);
             Assert.Null(info.Metadata.GetCr2Metadata().WhiteLevel);
-            Assert.Equal(readsMosaic, image.Metadata.GetCr2Metadata().BlackLevels.HasValue);
-            Assert.Equal(readsMosaic, image.Metadata.GetCr2Metadata().WhiteLevel.HasValue);
+            Assert.Equal(readsRawImage, image.Metadata.GetCr2Metadata().BlackLevels.HasValue);
+            Assert.Equal(readsRawImage, image.Metadata.GetCr2Metadata().WhiteLevel.HasValue);
         }
     }
 

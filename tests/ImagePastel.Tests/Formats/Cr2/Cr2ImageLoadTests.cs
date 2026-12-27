@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -46,16 +47,34 @@ public class Cr2ImageLoadTests
 
     [Theory]
     [MemberData(nameof(CommittedSmallRawIds))]
-    public void Load_SRawOrMRaw_IsNotSupportedAndNamesTheEmbeddedPreview(string id)
+    public void Load_SRawOrMRaw_GivesTheDevelopedPhotoAndStillThePreview(string id)
     {
-        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Image.Load(CommittedPath(id)));
-        Assert.Contains(nameof(Cr2DecodeTarget.EmbeddedPreview), exception.Message);
+        using Image image = Image.Load(CommittedPath(id), out IImageFormat format);
+
+        Assert.Same(Cr2Format.Instance, format);
+        Assert.IsType<Image<Rgb48>>(image);
+        Assert.Equal(ActiveAreaSize(id), image.Size());
+        Assert.NotEqual(Cr2RawKind.Raw, image.Metadata.GetCr2Metadata().RawKind);
 
         IImageInfo info = Image.Identify(CommittedPath(id));
         Assert.Equal(ActiveAreaSize(id), new Size(info.Width, info.Height));
+        Assert.Equal(48, info.PixelType.BitsPerPixel);
 
         using Image preview = Image.Load(CommittedPath(id), new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview });
         Assert.IsType<Image<Rgb24>>(preview);
+    }
+
+    // An sRAW or mRAW file has no mosaic. Its levels are those of its luma: black, and the value at which the
+    // camera clipped the highlights, or the reference white above black when it clipped none.
+    [Theory]
+    [InlineData("eos-40d-sraw2", 512, 512 + 14348)]
+    [InlineData("eos-50d-mraw", 0, 12930)]
+    public void Developed_LevelsOfSRawOrMRaw_AreThoseOfItsLuma(string id, int black, int white)
+    {
+        Cr2Metadata metadata = Decode(new Cr2Decoder(), File.ReadAllBytes(CommittedPath(id))).GetCr2Metadata();
+
+        Assert.Equal(new Vector4(black), metadata.BlackLevels);
+        Assert.Equal(white, metadata.WhiteLevel);
     }
 
     [Theory]
@@ -92,6 +111,10 @@ public class Cr2ImageLoadTests
     [InlineData("eos-5d-mark-iv-dpr", Cr2ColorMatrixSource.Model)]
     [InlineData("eos-800d", Cr2ColorMatrixSource.SensorSibling)]
     [InlineData("powershot-g12", Cr2ColorMatrixSource.SensorSibling)]
+    [InlineData("eos-40d-sraw2", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-50d-mraw", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-50d-sraw2", Cr2ColorMatrixSource.CanonAverage)]
+    [InlineData("eos-5d-mark-iii-sraw2", Cr2ColorMatrixSource.Model)]
     public async Task Developed_ColorMatrixSource_IsTheCamerasAndNoneForCameraRgb(string id, Cr2ColorMatrixSource expected)
     {
         byte[] bytes = await File.ReadAllBytesAsync(await Cr2Corpus.GetFileAsync(Cr2Corpus.Get(id), CancellationToken), CancellationToken);

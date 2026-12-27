@@ -66,7 +66,8 @@ public sealed class RawDevelopmentOptions
 
     /// <summary>
     /// Gets or sets the trade between quality and speed when the missing colours of each pixel are
-    /// reconstructed (demosaicing). The default is <see cref="RawDemosaicQuality.Quality"/>.
+    /// reconstructed (demosaicing). The default is <see cref="RawDemosaicQuality.Quality"/>. It has no effect on
+    /// a file that stores every colour for each pixel, such as a Canon sRAW or mRAW file.
     /// </summary>
     public RawDemosaicQuality Demosaic { get; set; } = RawDemosaicQuality.Quality;
 }

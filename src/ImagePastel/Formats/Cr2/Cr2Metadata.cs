@@ -51,7 +51,8 @@ public sealed class Cr2Metadata : IDeepCloneable
 
     /// <summary>
     /// Gets or sets the colour filter pattern of the sensor, named from the top-left photosite of
-    /// <see cref="ActiveArea"/>.
+    /// <see cref="ActiveArea"/>. An sRAW or mRAW file stores every colour for every pixel, so the pattern
+    /// says nothing about its image.
     /// </summary>
     public CfaPattern CfaPattern { get; set; }
 
@@ -59,7 +60,9 @@ public sealed class Cr2Metadata : IDeepCloneable
     /// Gets or sets the black level at each place of the repeating 2x2 block of <see cref="CfaPattern"/>, in raw
     /// counts: X is the top left, Y the top right, Z the bottom left and W the bottom right. The decoder measures
     /// it on the sensor's covered border, so it is null when the decoder did not read the raw image data: after
-    /// <c>Identify</c>, and with the embedded preview target.
+    /// <c>Identify</c>, and with the embedded preview target. An sRAW or mRAW file has no covered border: all
+    /// four values are the luminance value of black, which the file's layout fixes (512 for the layout
+    /// of the EOS 40D, and 0 for every other).
     /// </summary>
     public Vector4? BlackLevels { get; set; }
 
@@ -69,6 +72,8 @@ public sealed class Cr2Metadata : IDeepCloneable
     /// <see cref="BitsPerSample"/> allows when the image has none. Development makes this level white,
     /// so an image with clipped highlights can come out brighter than one without from the same camera. It is null
     /// when the decoder did not read the raw image data: after <c>Identify</c>, and with the embedded preview target.
+    /// For an sRAW or mRAW file it is the luminance value at which the camera clipped the highlights. When the
+    /// image shows none, it is a fixed value for the camera's file layout, from 12930 to 14860.
     /// </summary>
     public int? WhiteLevel { get; set; }
 
@@ -90,7 +95,7 @@ public sealed class Cr2Metadata : IDeepCloneable
 
     /// <summary>
     /// Gets or sets which colour matrix converts the camera's colours for the developed image. <c>Identify</c>
-    /// with <see cref="Cr2DecodeTarget.Developed"/> reports the matrix for the camera, also for an sRAW or mRAW file, which cannot be developed yet. It is
+    /// with <see cref="Cr2DecodeTarget.Developed"/> reports the matrix for the camera. It is
     /// <see cref="Cr2ColorMatrixSource.None"/> with the other targets, and when the output colour space is
     /// <see cref="Formats.Raw.RawOutputColorSpace.CameraRgb"/>.
     /// </summary>

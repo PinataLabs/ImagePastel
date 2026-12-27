@@ -38,7 +38,8 @@ public sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector, ICr2DecoderO
     /// The image is too large: the sensor has more than 2^28 photosites, or an allocation limit is exceeded.
     /// </exception>
     /// <exception cref="System.NotSupportedException">
-    /// The file is an sRAW or mRAW file and <see cref="Target"/> is not <see cref="Cr2DecodeTarget.EmbeddedPreview"/>.
+    /// The file is an sRAW or mRAW file and <see cref="Target"/> is <see cref="Cr2DecodeTarget.RawMosaic"/>: such a
+    /// file has no raw mosaic.
     /// </exception>
     /// <exception cref="System.ArgumentException">
     /// <see cref="Development"/> asks for a custom white balance that cannot be used.
