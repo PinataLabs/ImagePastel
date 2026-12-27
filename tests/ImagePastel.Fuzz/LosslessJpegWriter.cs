@@ -10,7 +10,8 @@ namespace PinataLabs.ImagePastel.Fuzz;
 
 /// <summary>
 /// Writes a one-scan lossless JPEG (ITU T.81 Annex H) with predictor 1, as Canon cameras do, with the Huffman tables and
-/// precision of a sample's raw strip.
+/// precision of a sample's raw strip. A component with several samples in an MCU is predicted in coded order, as mRAW
+/// files are (build/cr2-sraw.md).
 /// </summary>
 internal sealed class LosslessJpegWriter
 {
@@ -63,8 +64,11 @@ internal sealed class LosslessJpegWriter
         BitWriter bits = new(jpeg);
         int maxHorizontal = samplingFactors.Max(f => f >> 4);
         int maxVertical = samplingFactors.Max(f => f & 15);
+        int[] rowStart = new int[count];
+        Array.Fill(rowStart, 1 << (this.precision - 1));
         for (int row = 0; row < height / maxVertical; row++)
         {
+            int[] predictions = [.. rowStart];
             for (int column = 0; column < width / maxHorizontal; column++)
             {
                 for (int c = 0; c < count; c++)
@@ -75,8 +79,13 @@ internal sealed class LosslessJpegWriter
                     {
                         int x = (column * h) + (i % h);
                         int y = (row * v) + (i / h);
-                        int prediction = x > 0 ? sample(c, x - 1, y) : y > 0 ? sample(c, 0, y - 1) : 1 << (this.precision - 1);
-                        this.AddDifference(bits, TableOf(c, count), sample(c, x, y) - prediction);
+                        int value = sample(c, x, y);
+                        this.AddDifference(bits, TableOf(c, count), value - predictions[c]);
+                        predictions[c] = value;
+                        if (column == 0 && i == 0)
+                        {
+                            rowStart[c] = value;
+                        }
                     }
                 }
             }

@@ -94,21 +94,21 @@ internal static class FuzzTargets
     private static string DecodeCr2(byte[] file)
     {
         string preview = DecodeCr2(file, new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview }, out _);
-        string mosaic = DecodeCr2(file, new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }, out bool hasMosaic);
-        string developed = DecodeCr2(file, new Cr2Decoder(), out bool hasPhoto);
-        DecodeCr2(file, new Cr2Decoder { Development = new RawDevelopmentOptions { Demosaic = RawDemosaicQuality.Fast } }, out bool hasFastPhoto);
+        string mosaic = DecodeCr2(file, new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }, out Cr2RawKind? mosaicKind);
+        string developed = DecodeCr2(file, new Cr2Decoder(), out Cr2RawKind? photoKind);
+        DecodeCr2(file, new Cr2Decoder { Development = new RawDevelopmentOptions { Demosaic = RawDemosaicQuality.Fast } }, out Cr2RawKind? fastPhotoKind);
 
-        if (hasPhoto != hasFastPhoto || (hasPhoto && !hasMosaic))
+        if (photoKind != fastPhotoKind || (photoKind == Cr2RawKind.Raw && mosaicKind is null))
         {
-            throw new FuzzAssertionException($"The raw mosaic decodes: {hasMosaic}, but it develops: {hasPhoto}, and with fast demosaicing: {hasFastPhoto}.");
+            throw new FuzzAssertionException($"The raw mosaic decodes as '{mosaicKind}', but it develops as '{photoKind}', and with fast demosaicing as '{fastPhotoKind}'.");
         }
 
         return $"preview {preview}; mosaic {mosaic}; developed {developed}";
     }
 
-    private static string DecodeCr2(byte[] file, Cr2Decoder decoder, out bool decoded)
+    private static string DecodeCr2(byte[] file, Cr2Decoder decoder, out Cr2RawKind? decodedKind)
     {
-        decoded = false;
+        decodedKind = null;
         IImageInfo info;
         try
         {
@@ -119,12 +119,13 @@ internal static class FuzzTargets
             info = null;
         }
 
+        bool isUnsupported = IsUnsupportedCr2(file, decoder.Target, info);
         Image image;
         try
         {
             image = decoder.Decode(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
-        catch (Exception exception) when (IsCr2Rejection(exception) || IsUnsupportedCr2(exception, decoder.Target, info))
+        catch (Exception exception) when (IsCr2Rejection(exception) || (isUnsupported && exception is NotSupportedException))
         {
             return "rejected: " + exception.GetType().Name;
         }
@@ -132,6 +133,11 @@ internal static class FuzzTargets
         using (image)
         {
             CheckIdentified(image, info);
+            if (isUnsupported)
+            {
+                throw new FuzzAssertionException($"The {decoder.Target} target decodes a file that it does not support.");
+            }
+
             Cr2Metadata metadata = image.Metadata.GetCr2Metadata();
             Size expected = decoder.Target switch
             {
@@ -144,7 +150,7 @@ internal static class FuzzTargets
                 throw new FuzzAssertionException($"The {decoder.Target} image is {image.Size()}, but its metadata says {expected}.");
             }
 
-            decoded = true;
+            decodedKind = metadata.RawKind;
             return Loaded(image);
         }
     }
@@ -200,11 +206,11 @@ internal static class FuzzTargets
     private static bool IsCr2Rejection(Exception exception)
         => exception is InvalidImageContentException or InvalidMemoryOperationException;
 
-    // Delete this with its call when #413 decodes sRAW and mRAW. If RawMosaic still refuses them, keep it for that target.
-    private static bool IsUnsupportedCr2(Exception exception, Cr2DecodeTarget target, IImageInfo info)
-        => exception is NotSupportedException
-            && target != Cr2DecodeTarget.EmbeddedPreview
-            && info?.Metadata.GetCr2Metadata().RawKind is Cr2RawKind.SRaw or Cr2RawKind.MRaw;
+    // An sRAW or mRAW file has no raw mosaic, and develops only if the layout of its colours is known (#413).
+    private static bool IsUnsupportedCr2(byte[] file, Cr2DecodeTarget target, IImageInfo info)
+        => info?.Metadata.GetCr2Metadata().RawKind is Cr2RawKind.SRaw or Cr2RawKind.MRaw
+            && (target == Cr2DecodeTarget.RawMosaic
+                || (target == Cr2DecodeTarget.Developed && !Cr2SRawLayouts.IsKnown(file, info.Metadata.ExifProfile)));
 
     // #387, #429: a changed byte can turn the frame marker into one the decoder does not support, such as SOF7.
     private static bool IsJpegRejection(Exception exception)

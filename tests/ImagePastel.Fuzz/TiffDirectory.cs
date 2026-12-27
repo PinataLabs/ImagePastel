@@ -21,10 +21,10 @@ internal sealed class TiffDirectory
     public const ushort Exif = 0x8769;
     public const ushort MakerNote = 0x927C;
     public const ushort SensorInfo = 0x00E0;
+    public const ushort ColorData = 0x4001;
     public const ushort Slices = 0xC640;
 
     private const ushort Gps = 0x8825;
-    private const ushort ColorData = 0x4001;
     private const ushort ThumbnailOffset = 0x0201;
     private const ushort ThumbnailLength = 0x0202;
 
