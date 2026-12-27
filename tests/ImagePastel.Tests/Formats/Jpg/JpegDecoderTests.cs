@@ -445,7 +445,8 @@ public partial class JpegDecoderTests
         }
 
         List<byte> bytes = stream.ToArray().ToList();
-        bytes.InsertRange(bytes.IndexOf(JpegConstants.Markers.SOF0) - 1, new byte[] { 0xFF, JpegConstants.Markers.DHT, 0, 4, 0 });
+        int frameHeader = stream.ToArray().AsSpan().IndexOf(new byte[] { 0xFF, JpegConstants.Markers.SOF0 });
+        bytes.InsertRange(frameHeader, new byte[] { 0xFF, JpegConstants.Markers.DHT, 0, 4, 0 });
         byte[] jpeg = bytes.ToArray();
 
         IImageInfo info = Image.Identify(jpeg);

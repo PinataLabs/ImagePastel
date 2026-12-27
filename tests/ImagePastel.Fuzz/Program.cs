@@ -73,8 +73,9 @@ internal static class Program
             byte[] bytes = File.ReadAllBytes(file);
             if (target == FuzzTargets.Cr2Fields)
             {
-                // The CR2 file that the input stands for, which is what a regression test needs.
-                string expanded = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)), "expanded");
+                // The CR2 file that the input stands for, which is what a regression test needs. It is not written below the
+                // folder of the input, because libFuzzer reads all folders in a corpus.
+                string expanded = Path.GetDirectoryName(Path.GetFullPath(file)) + "-expanded";
                 Directory.CreateDirectory(expanded);
                 File.WriteAllBytes(Path.Combine(expanded, Path.GetFileName(file) + ".cr2"), Cr2Patcher.Apply(bytes));
             }

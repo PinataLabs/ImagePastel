@@ -18,7 +18,7 @@ licence allows conformance testing only, so they stay out of git.
 The cr2 corpus gets files of a few KB that Cr2SeedGenerator makes from the samples in tests/Images/Input/Cr2, whose
 10 MB are too much for a fuzzer. An input of cr2-fields is not a file: it names one of those seeds and the bytes to
 overwrite in it, so the directories stay whole while their fields change. -Replay writes the CR2 file of each such
-input to a folder named expanded, beside the input.
+input to a folder with the name of the input's folder and "-expanded".
 
 The lossless-jpeg corpus gets the images in tests/Images/Input/Jpg/lossless. It and the cr2 corpus also get the
 regression inputs of their issues/fuzz folder, for lossless-jpeg those with a lossless frame. The CR2 and lossless JPEG targets run with a limit of 2 GB on managed memory.
@@ -87,6 +87,25 @@ if ($Target -eq 'cr2-fields') { Invoke-Native $harness @('seed-cr2', $samples, (
 $needsSeeds = -not $Replay -and ($Reseed -or @(Get-ChildItem -LiteralPath $corpus -File).Count -eq 0)
 if ($needsSeeds -and $Target -eq 'cr2') { Invoke-Native $harness @('seed-cr2', $samples, $corpus) }
 if ($needsSeeds -and $Target -eq 'cr2-fields') { Invoke-Native $harness @('seed-cr2-fields', $corpus) }
+if ($needsSeeds -and $Target -in 'cr2', 'lossless-jpeg') {
+    $inputs = Join-Path $repoRoot 'tests/Images/Input'
+    $regressions = Join-Path $inputs ($Target -eq 'cr2' ? 'Cr2/issues/fuzz' : 'Jpg/issues/fuzz')
+    if (Test-Path -LiteralPath $regressions) {
+        # Most of the JPEG regressions have no lossless frame (SOF3), and would draw the fuzzer to the DCT decoder.
+        Get-ChildItem -LiteralPath $regressions -File |
+            Where-Object { $Target -eq 'cr2' -or [Convert]::ToHexString([IO.File]::ReadAllBytes($_.FullName)).Contains('FFC3') } |
+            Copy-Item -Destination $corpus
+    }
+
+    if ($Target -eq 'lossless-jpeg') {
+        $images = @(Get-ChildItem -LiteralPath (Join-Path $inputs 'Jpg/lossless') -File -Filter '*.jpg')
+        $pointer = $images | Where-Object { [IO.File]::ReadAllBytes($_.FullName)[0] -ne 0xFF } | Select-Object -First 1
+        if ($pointer) { throw "$($pointer.FullName) is not a JPEG. Run 'git lfs pull'." }
+        $images | Copy-Item -Destination $corpus
+    }
+
+    Write-Host "Seeded $(@(Get-ChildItem -LiteralPath $corpus -File).Count) inputs into $corpus"
+}
 
 # Replay runs the harness uninstrumented: an instrumented build reports coverage to a libFuzzer that is not there.
 if ($Replay) {
@@ -124,20 +143,7 @@ if (-not (Test-Path -LiteralPath $sharpFuzz -PathType Leaf)) {
 
 Invoke-Native $sharpFuzz @((Join-Path $publishRoot 'PinataLabs.ImagePastel.dll'))
 
-if ($needsSeeds -and $Target -in 'cr2', 'lossless-jpeg') {
-    $inputs = Join-Path $repoRoot 'tests/Images/Input'
-    $regressions = Join-Path $inputs ($Target -eq 'cr2' ? 'Cr2/issues/fuzz' : 'Jpg/issues/fuzz')
-    if (Test-Path -LiteralPath $regressions) {
-        # Most of the JPEG regressions have no lossless frame (SOF3), and would draw the fuzzer to the DCT decoder.
-        Get-ChildItem -LiteralPath $regressions -File |
-            Where-Object { $Target -eq 'cr2' -or [Convert]::ToHexString([IO.File]::ReadAllBytes($_.FullName)).Contains('FFC3') } |
-            Copy-Item -Destination $corpus
-    }
-
-    if ($Target -eq 'lossless-jpeg') { Get-ChildItem -LiteralPath (Join-Path $inputs 'Jpg/lossless') -File -Filter '*.jpg' | Copy-Item -Destination $corpus }
-    Write-Host "Seeded $(@(Get-ChildItem -LiteralPath $corpus -File).Count) inputs into $corpus"
-}
-elseif ($needsSeeds -and $Target -ne 'cr2-fields') {
+if ($needsSeeds -and $Target -in 'codestream', 'jp2', 'load') {
     $extensions = @{ codestream = @('.j2k', '.j2c'); jp2 = @('.jp2'); load = @('.j2k', '.j2c', '.jp2') }[$Target]
     $inputs = Join-Path $repoRoot 'tests/Images/Input/Jpeg2000'
     Get-ChildItem -LiteralPath $inputs -File | Where-Object { $extensions -contains $_.Extension } | Copy-Item -Destination $corpus

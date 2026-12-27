@@ -105,7 +105,7 @@
 
 - **Three Japanese names of Canon cameras get the right color matrix (internal).** `EOS Kiss X4`, `EOS Kiss X9i` and `EOS 9000D` now use the matrix of the same camera under its other names, not the Canon average ([#437](https://github.com/PinataLabs/ImagePastel/issues/437)).
 
-- **A JPEG whose Huffman table is longer than its segment is rejected.** The decoder read such a table past the end of the segment, so `Image.Load` could load a damaged file that `Image.Identify` rejects. Both now throw `InvalidImageContentException`. `Image.Identify` now also reads a JPEG that has a Huffman segment up to two bytes too long, as `Image.Load` already does ([#415](https://github.com/PinataLabs/ImagePastel/issues/415)).
+- **A JPEG whose Huffman table is longer than its segment is rejected.** The decoder read such a table past the end of the segment, so `Image.Load` could load a damaged file that `Image.Identify` rejects. `Image.Load` now throws `InvalidImageContentException` for such a file. `Image.Identify` now also reads a JPEG that has a Huffman segment up to two bytes too long, as `Image.Load` already does ([#415](https://github.com/PinataLabs/ImagePastel/issues/415)).
 
 ## v3.1.0 - 2026-12-25
 
