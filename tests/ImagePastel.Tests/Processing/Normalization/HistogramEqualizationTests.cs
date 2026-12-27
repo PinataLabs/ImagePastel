@@ -311,13 +311,7 @@ public class HistogramEqualizationTests
 
         image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveSlidingWindow, NumberOfTiles = 8 }));
 
-        for (int y = 0; y < image.Height; y++)
-        {
-            for (int x = 0; x < image.Width; x++)
-            {
-                Assert.Equal(new L8((x + y) % 2 == 0 ? (byte)0 : (byte)255), image[x, y]);
-            }
-        }
+        AssertAlternatingFullRange(image);
     }
 
     [Theory]
@@ -362,6 +356,111 @@ public class HistogramEqualizationTests
     [InlineData(1000, 124, false, "7170A18251A10C4A83DA1EDE80EA27237E2A425C3822D02E29829C6A98CEBE45")]
     [InlineData(1000, 124, true, "014F3904BF674F46E0D2BC267CB79F5D4527A2C256699C9B03E0EE45E0887926")]
     public void HistogramEqualization_SlidingWindow_LargeEnoughImage_KeepsPixels(int width, int height, bool clipHistogram, string expectedHash)
+        => Assert.Equal(expectedHash, GetPatternHash(HistogramEqualizationMethod.AdaptiveSlidingWindow, width, height, clipHistogram));
+
+    // A tile has a minimum size, and the last tile of a row or column can have fewer pixels than the others.
+    [Theory]
+    [InlineData(1, 40, 8)]
+    [InlineData(40, 1, 8)]
+    [InlineData(3, 3, 8)]
+    [InlineData(8, 8, 8)]
+    [InlineData(200, 8, 8)]
+    [InlineData(90, 90, 100)]
+    [InlineData(100, 400, 100)]
+    [InlineData(9, 9, 8)]
+    [InlineData(17, 17, 8)]
+    [InlineData(401, 401, 8)]
+    [InlineData(16, 16, 8)]
+    [InlineData(400, 400, 8)]
+    public void HistogramEqualization_TileInterpolation_UsesTheFullRange(int width, int height, int tiles)
+    {
+        using var image = new Image<L8>(width, height);
+        FillAlternating(image);
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveTileInterpolation, NumberOfTiles = tiles }));
+
+        AssertAlternatingFullRange(image);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(8, 8)]
+    [InlineData(200, 8)]
+    public void HistogramEqualization_TileInterpolation_SmallImage_GivesNoNaN(int width, int height)
+    {
+        using var source = new Image<L8>(width, height);
+        FillAlternating(source);
+        using Image<RgbaVector> image = source.CloneAs<RgbaVector>();
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveTileInterpolation, NumberOfTiles = 8 }));
+
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < image.Width; x++)
+            {
+                Assert.InRange(image[x, y].R, 0F, 1F);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(8, 8)]
+    [InlineData(200, 8)]
+    public void HistogramEqualization_TileInterpolation_SmallImage_DoesNotThrowForShort4(int width, int height)
+    {
+        using var source = new Image<L8>(width, height);
+        FillAlternating(source);
+        using Image<Short4> image = source.CloneAs<Short4>();
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveTileInterpolation, NumberOfTiles = 8 }));
+    }
+
+    // The last tile of a row and a column is 1 pixel wide. Its pixels all have one color, which would become 0.
+    [Theory]
+    [InlineData(9, 8)]
+    [InlineData(57, 8)]
+    [InlineData(1024, 100)]
+    public void HistogramEqualization_TileInterpolation_NarrowLastTile_KeepsBrightBorder(int size, int tiles)
+    {
+        using var image = new Image<L8>(size, size);
+        FillAlternating(image);
+        for (int i = 0; i < size; i++)
+        {
+            image[size - 1, i] = new L8(200);
+            image[i, size - 1] = new L8(200);
+        }
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveTileInterpolation, NumberOfTiles = tiles }));
+
+        for (int i = 0; i < size; i++)
+        {
+            Assert.Equal(new L8(255), image[size - 1, i]);
+            Assert.Equal(new L8(255), image[i, size - 1]);
+        }
+    }
+
+    // The hashes are of the output before the tile layout changed (#557). The sides are multiples of the tile size.
+    [Theory]
+    [InlineData(16, 16, false, "94277FDBBE07C7828DD2A49F9084D8EBE62D3257F57EFCCD3DFE55EA0A95DEA8")]
+    [InlineData(16, 16, true, "94277FDBBE07C7828DD2A49F9084D8EBE62D3257F57EFCCD3DFE55EA0A95DEA8")]
+    [InlineData(400, 400, false, "394B31CEC14DC65F1CDAD9D56AB741A882C2B5115508BE94FFD779F3B0465352")]
+    [InlineData(400, 400, true, "E77DA340EF7C7BF3E3A9DE98BDDB6A44E75585840EC225806E17393AD1860BC8")]
+    public void HistogramEqualization_TileInterpolation_FullTiles_KeepsPixels(int width, int height, bool clipHistogram, string expectedHash)
+        => Assert.Equal(expectedHash, GetPatternHash(HistogramEqualizationMethod.AdaptiveTileInterpolation, width, height, clipHistogram));
+
+    private static void FillAlternating(Image<L8> image)
+    {
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < image.Width; x++)
+            {
+                image[x, y] = new L8((x + y) % 2 == 0 ? (byte)100 : (byte)150);
+            }
+        }
+    }
+
+    private static string GetPatternHash(HistogramEqualizationMethod method, int width, int height, bool clipHistogram)
     {
         using var image = new Image<L8>(width, height);
         for (int y = 0; y < height; y++)
@@ -374,7 +473,7 @@ public class HistogramEqualizationTests
 
         image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions
         {
-            Method = HistogramEqualizationMethod.AdaptiveSlidingWindow,
+            Method = method,
             NumberOfTiles = 8,
             ClipHistogram = clipHistogram,
             ClipLimit = 2
@@ -382,16 +481,16 @@ public class HistogramEqualizationTests
 
         byte[] pixels = new byte[width * height];
         image.CopyPixelDataTo(pixels);
-        Assert.Equal(expectedHash, Convert.ToHexString(SHA256.HashData(pixels)));
+        return Convert.ToHexString(SHA256.HashData(pixels));
     }
 
-    private static void FillAlternating(Image<L8> image)
+    private static void AssertAlternatingFullRange(Image<L8> image)
     {
         for (int y = 0; y < image.Height; y++)
         {
             for (int x = 0; x < image.Width; x++)
             {
-                image[x, y] = new L8((x + y) % 2 == 0 ? (byte)100 : (byte)150);
+                Assert.Equal(new L8((x + y) % 2 == 0 ? (byte)0 : (byte)255), image[x, y]);
             }
         }
     }
