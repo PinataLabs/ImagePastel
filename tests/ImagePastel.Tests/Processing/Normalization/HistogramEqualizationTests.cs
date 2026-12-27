@@ -416,6 +416,30 @@ public class HistogramEqualizationTests
         image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveTileInterpolation, NumberOfTiles = 8 }));
     }
 
+    // The last tile of a row and a column is 1 pixel wide. Its pixels all have one color, which would become 0.
+    [Theory]
+    [InlineData(9, 8)]
+    [InlineData(57, 8)]
+    [InlineData(1024, 100)]
+    public void HistogramEqualization_TileInterpolation_NarrowLastTile_KeepsBrightBorder(int size, int tiles)
+    {
+        using var image = new Image<L8>(size, size);
+        FillAlternating(image);
+        for (int i = 0; i < size; i++)
+        {
+            image[size - 1, i] = new L8(200);
+            image[i, size - 1] = new L8(200);
+        }
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveTileInterpolation, NumberOfTiles = tiles }));
+
+        for (int i = 0; i < size; i++)
+        {
+            Assert.Equal(new L8(255), image[size - 1, i]);
+            Assert.Equal(new L8(255), image[i, size - 1]);
+        }
+    }
+
     // The hashes are of the output before the tile layout changed (#557). The sides are multiples of the tile size.
     [Theory]
     [InlineData(16, 16, false, "94277FDBBE07C7828DD2A49F9084D8EBE62D3257F57EFCCD3DFE55EA0A95DEA8")]
