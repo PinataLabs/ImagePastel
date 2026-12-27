@@ -4,21 +4,19 @@
 namespace PinataLabs.ImagePastel.Formats.Raw;
 
 /// <summary>
-/// What development does with values above white.
+/// What development does with highlights, the areas too bright for the sensor or the output to hold.
 /// </summary>
-internal enum RawHighlightMode
+public enum RawHighlightMode
 {
     /// <summary>
-    /// Clips every channel at the lowest white-balanced saturation level, so blown areas go neutral at
-    /// <c>s · 2^ExposureEv</c>, where <c>s = (white - black) / (maximum - black)</c>. They are grey, not white,
-    /// when the sensor saturates below the sample maximum.
+    /// Clips all channels together, so that blown areas come out white with no colour cast. A negative
+    /// <see cref="RawDevelopmentOptions.ExposureEv"/> makes them grey.
     /// </summary>
     Clip,
 
     /// <summary>
-    /// Keeps values above 1.0. They survive only in floating-point pixel types. Saturated photosites are not
-    /// levelled: when two places of one colour have different black levels, a saturated area of that colour
-    /// keeps a checkerboard of their difference in <c>s</c>, about 1e-5 for a black offset of one count.
+    /// Keeps values above white. They survive only in floating-point pixel types such as
+    /// <see cref="PixelFormats.RgbaVector"/>, and other pixel types clamp them. Blown areas can have a colour cast.
     /// </summary>
     Preserve,
 }

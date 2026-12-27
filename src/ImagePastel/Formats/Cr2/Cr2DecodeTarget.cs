@@ -6,16 +6,23 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 /// <summary>
 /// What <see cref="Cr2Decoder"/> returns from a CR2 file.
 /// </summary>
-internal enum Cr2DecodeTarget
+public enum Cr2DecodeTarget
 {
     /// <summary>
-    /// The raw mosaic as <see cref="PixelFormats.L16"/>: the whole sensor, masked borders included, in
-    /// unscaled raw counts.
+    /// The developed photo: an RGB image of the active area, made from the raw image as
+    /// <see cref="Cr2Decoder.Development"/> says. It is <see cref="PixelFormats.Rgb48"/> unless another pixel
+    /// type is asked for. sRAW and mRAW files are not supported yet. It is the default.
     /// </summary>
-    RawMosaic,
+    Developed,
 
     /// <summary>
     /// The JPEG the camera embedded in the file, decoded by the JPEG decoder.
     /// </summary>
     EmbeddedPreview,
+
+    /// <summary>
+    /// The raw data before development, as <see cref="PixelFormats.L16"/>: one value per photosite of the whole
+    /// sensor, the covered border included, in unscaled raw counts.
+    /// </summary>
+    RawMosaic,
 }

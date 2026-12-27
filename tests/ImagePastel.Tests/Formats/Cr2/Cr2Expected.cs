@@ -8,13 +8,14 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Cr2;
 
 /// <summary>
 /// The mosaic is null for sRAW and mRAW files, which <c>unprocessed_raw</c> refuses;
-/// <c>MosaicSkippedReason</c> then holds its message.
+/// <c>MosaicSkippedReason</c> then holds its message and <c>AutoMaximumScale</c> is null.
 /// </summary>
 internal sealed record Cr2Expected(
     string Id,
     Cr2Tools Tools,
     Cr2Mosaic Mosaic,
     string MosaicSkippedReason,
+    double? AutoMaximumScale,
     string PreviewSha256,
     JsonElement Exif);
 

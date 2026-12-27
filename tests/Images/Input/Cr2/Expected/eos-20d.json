@@ -65,6 +65,7 @@
     ]
   },
   "mosaicSkippedReason": null,
+  "autoMaximumScale": 1.0,
   "previewSha256": "97c9bb396b7486af833e11f2ff6486df8de98963b567356e8ae7a96898fcd530",
   "exif": {
     "File:FileType": "CR2",

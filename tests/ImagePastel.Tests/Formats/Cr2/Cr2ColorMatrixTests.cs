@@ -90,7 +90,7 @@ public class Cr2ColorMatrixTests
         // A D65 neutral reads (r, 1, b) in camera RGB, scaled so that green is 8000 of a white level of 10000.
         ushort red = (ushort)Math.Round(neutral[0] * 8000);
         ushort blue = (ushort)Math.Round(neutral[2] * 8000);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.LinearSrgb };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.LinearSrgb };
         var asShot = new RawWhiteBalanceMultipliers((float)(1 / neutral[0]), 1, (float)(1 / neutral[2]));
 
         foreach (RawWhiteBalance balance in new[] { RawWhiteBalance.AsShot, RawWhiteBalance.Daylight })

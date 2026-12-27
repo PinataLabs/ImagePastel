@@ -4,14 +4,14 @@
 namespace PinataLabs.ImagePastel.Formats.Raw;
 
 /// <summary>
-/// Where the white balance multipliers come from.
+/// Where the white balance of a developed image comes from.
 /// </summary>
-internal enum RawWhiteBalance
+public enum RawWhiteBalance
 {
-    /// <summary>The multipliers the camera recorded. Without them, <see cref="Daylight"/>.</summary>
+    /// <summary>What the camera recorded for the shot. When the file has none that can be read, <see cref="Daylight"/>.</summary>
     AsShot,
 
-    /// <summary>The multipliers that make a D65 neutral white, taken from the colour matrix.</summary>
+    /// <summary>A white balance for daylight (the D65 illuminant).</summary>
     Daylight,
 
     /// <summary>The multipliers in <see cref="RawDevelopmentOptions.CustomWhiteBalance"/>.</summary>

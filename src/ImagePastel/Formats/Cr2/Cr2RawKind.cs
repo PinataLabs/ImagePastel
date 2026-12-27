@@ -6,20 +6,22 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 /// <summary>
 /// The kind of raw image a CR2 file holds.
 /// </summary>
-internal enum Cr2RawKind
+public enum Cr2RawKind
 {
     /// <summary>
-    /// A Bayer mosaic.
+    /// The full raw image: one value per photosite behind a Bayer colour filter.
     /// </summary>
     Raw,
 
     /// <summary>
-    /// A small raw image: three YCbCr components with the chroma halved across (the samples' sRAW2).
+    /// Canon's sRAW: a smaller raw image that stores luminance and colour differences (YCbCr), with the colour
+    /// at half the width.
     /// </summary>
     SRaw,
 
     /// <summary>
-    /// A medium raw image: three YCbCr components with the chroma halved across and down (the samples' sRAW1).
+    /// Canon's mRAW: a medium-sized raw image that stores luminance and colour differences (YCbCr), with the
+    /// colour at half the width and half the height.
     /// </summary>
     MRaw,
 }

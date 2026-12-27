@@ -32,8 +32,7 @@ internal static class RawTestMosaic
         int margin = 0,
         ushort masked = 0,
         CfaBlackLevel? black = null,
-        int white = White,
-        int? maximum = null)
+        int white = White)
     {
         var buffer = Configuration.Default.MemoryAllocator.Allocate2D<ushort>(width + (2 * margin), height + (2 * margin));
         for (int y = 0; y < buffer.Height; y++)
@@ -46,14 +45,14 @@ internal static class RawTestMosaic
             }
         }
 
-        return new RawMosaic(buffer, new Rectangle(margin, margin, width, height), pattern, black ?? new CfaBlackLevel(0, 0, 0, 0), white, maximum ?? white);
+        return new RawMosaic(buffer, new Rectangle(margin, margin, width, height), pattern, black ?? new CfaBlackLevel(0, 0, 0, 0), white);
     }
 
     /// <summary>
     /// Builds a mosaic whose photosites measure a constant per colour.
     /// </summary>
-    public static RawMosaic Flat(int width, int height, CfaPattern pattern, ushort red, ushort green, ushort blue, CfaBlackLevel? black = null, int white = White, int? maximum = null)
-        => Create(width, height, pattern, (y, x) => pattern.ColorAt(y, x) switch { CfaColor.Red => red, CfaColor.Green => green, _ => blue }, black: black, white: white, maximum: maximum);
+    public static RawMosaic Flat(int width, int height, CfaPattern pattern, ushort red, ushort green, ushort blue, CfaBlackLevel? black = null, int white = White)
+        => Create(width, height, pattern, (y, x) => pattern.ColorAt(y, x) switch { CfaColor.Red => red, CfaColor.Green => green, _ => blue }, black: black, white: white);
 
     public static RawDevelopmentParameters Parameters(RawColorMatrix? matrix = null, RawWhiteBalanceMultipliers? asShot = null)
         => new(matrix ?? RawColorMatrix.Identity, asShot);

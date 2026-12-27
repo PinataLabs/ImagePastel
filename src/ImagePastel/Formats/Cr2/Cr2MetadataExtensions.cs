@@ -8,10 +8,11 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 /// <summary>
 /// Extension methods for <see cref="ImageMetadata"/> that deal with CR2 metadata.
 /// </summary>
-internal static class Cr2MetadataExtensions
+public static class Cr2MetadataExtensions
 {
     /// <summary>
-    /// Gets the CR2 format specific metadata of the image.
+    /// Gets the CR2 format specific metadata of the image. For an image that was not loaded from a CR2 file, it
+    /// holds default values.
     /// </summary>
     /// <param name="metadata">The metadata this method extends.</param>
     /// <returns>The <see cref="Cr2Metadata"/>.</returns>

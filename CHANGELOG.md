@@ -9,6 +9,18 @@
 
 ## Unreleased
 
+### ✨ New Features
+
+- **Canon CR2 decoding.** `Image.Load` reads Canon CR2 camera raw files and returns the developed photo as `Rgb48` in sRGB, with the size of the camera's own image. It does not rotate the image, so apply the Exif orientation with `AutoOrient` if you need it. `Image.Identify` reports the size and pixel type without reading the raw image data. The level at which the sensor saturates becomes white. The decoder finds that level only in a photo with clipped highlights, so such a photo can come out brighter than another from the same camera, by about 0.3 stops for the EOS 7D Mark II. CR2 files cannot be saved. `Cr2ConfigurationModule` is part of the default configuration ([#412](https://github.com/PinataLabs/ImagePastel/issues/412)).
+
+- **`Cr2Decoder.Target` chooses what you get from a CR2 file.** `Developed`, the default, is the photo. `EmbeddedPreview` is the JPEG the camera stored in the file, as `Rgb24`. `RawMosaic` is the whole sensor as `L16` in unscaled raw counts. `Cr2Metadata`, from `GetCr2Metadata()`, describes the raw image. Only `Developed` and `RawMosaic` fill its `BlackLevels` and `WhiteLevel`: both are null after `Identify` and with `EmbeddedPreview`.
+
+- **`RawDevelopmentOptions` controls the development.** Set `Cr2Decoder.Development` to choose the output colour space (sRGB, linear sRGB, Display P3, Adobe RGB, ProPhoto RGB, Rec. 2020 or camera RGB), the white balance, the exposure, the highlight handling and the demosaicing quality. A camera without its own colour matrix uses that of a camera with the same sensor, or an average over Canon cameras, and `Cr2Metadata.ColorMatrixSource` says which.
+
+- **The recorded white balance is read for some Canon cameras only.** These are the EOS 20D, 350D, 450D, 1000D, 40D, 50D, 800D, 1D Mark III, 5D Mark III and IV, 7D Mark II and the PowerShot G12, and cameras that store it in the same layout. Photos from other cameras are developed with a daylight white balance, so one taken in lamp light comes out orange. `Cr2Metadata.WhiteBalanceSource` is then `Fallback`. Set `RawDevelopmentOptions.WhiteBalance` to `Custom` to give your own multipliers.
+
+- **sRAW and mRAW are not supported yet.** Loading such a file throws `NotSupportedException`. `Identify` and the `EmbeddedPreview` target work.
+
 ### 🐛 Bug Fixes
 
 - **Each page of a TIFF is saved with its own settings.** The encoder took the bit depth, color type, compression and predictor from the first page and used them for all pages, so color pages after a gray, fax or palette page lost their colors without an exception. A setting that `TiffEncoder` does not set now comes from the metadata of each page. A page without TIFF metadata, such as one added with `Frames.AddFrame`, is saved as 8-bit gray or 24-bit RGB, whichever fits the pixel format of the image, with the compression and predictor of the first page. If the first page uses a fax compression, such a page is not compressed, so set `Compression` and `BitsPerPixel` on the encoder to save scanned documents as fax. Palette pages are quantized and JPEG pages are compressed again, as they are when they are saved alone ([#512](https://github.com/PinataLabs/ImagePastel/issues/512)).

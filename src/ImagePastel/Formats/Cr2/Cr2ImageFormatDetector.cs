@@ -6,9 +6,9 @@ using System;
 namespace PinataLabs.ImagePastel.Formats.Cr2;
 
 /// <summary>
-/// Detects Canon CR2 file headers.
+/// Detects Canon CR2 files from their first bytes.
 /// </summary>
-internal sealed class Cr2ImageFormatDetector : IImageFormatDetector
+public sealed class Cr2ImageFormatDetector : IImageFormatDetector
 {
     /// <inheritdoc/>
     public int HeaderSize => 12;
@@ -23,7 +23,7 @@ internal sealed class Cr2ImageFormatDetector : IImageFormatDetector
     /// </summary>
     /// <param name="header">The first bytes of the file.</param>
     /// <returns>True for a CR2 header.</returns>
-    public static bool IsCr2(ReadOnlySpan<byte> header)
+    internal static bool IsCr2(ReadOnlySpan<byte> header)
         => header.Length >= 12
         && header[0] == (byte)'I' && header[1] == (byte)'I' && header[2] == 0x2A && header[3] == 0
         && header[8] == (byte)'C' && header[9] == (byte)'R' && header[10] == 2;

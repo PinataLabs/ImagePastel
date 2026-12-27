@@ -6,6 +6,7 @@
   },
   "mosaic": null,
   "mosaicSkippedReason": "Only Bayer-pattern RAW files supported, sorry....",
+  "autoMaximumScale": null,
   "previewSha256": "0508d1d55e1681568de6212df6c986649982951698697cd801a5f0f841e0b8bc",
   "exif": {
     "File:FileType": "CR2",
