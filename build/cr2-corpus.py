@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import shutil
+import statistics
 import struct
 import subprocess
 import sys
@@ -119,7 +120,7 @@ def ensure_tools(tools_dir):
     version = subprocess.run([exiftool, "-ver"], capture_output=True, text=True, check=True).stdout.strip()
     if version != EXIFTOOL_VERSION:
         raise SystemExit(f"exiftool reports {version}, expected {EXIFTOOL_VERSION}")
-    return exiftool, unprocessed_raw
+    return exiftool, unprocessed_raw, libraw_dir / "dcraw_emu.exe"
 
 
 def read_header(path):
@@ -218,7 +219,14 @@ def raw_mosaic(unprocessed_raw, path, work):
             top, left = (int(part.split("=")[1]) for part in line.split(":")[1].split(","))
             values["top"], values["left"] = top, left
 
-    data = pgm.read_bytes()
+    width, height, samples = read_netpbm(pgm, b"P5", channels=1)
+    pgm.unlink()
+    copy.unlink()
+    return RawMosaic(width, height, samples, values), output
+
+
+def read_netpbm(path, expected_magic, channels):
+    data = path.read_bytes()
     tokens, position = [], 0
     while len(tokens) < 4:
         while data[position:position + 1].isspace():
@@ -230,16 +238,33 @@ def raw_mosaic(unprocessed_raw, path, work):
         position = end
     position += 1
     magic, width, height, maximum = tokens[0], int(tokens[1]), int(tokens[2]), int(tokens[3])
-    if magic != b"P5" or maximum != 65535:
-        raise SystemExit(f"unexpected PGM header {tokens}")
-    # PGM stores 16-bit samples most significant byte first; the expected values use little-endian.
+    if magic != expected_magic or maximum != 65535:
+        raise SystemExit(f"unexpected header {tokens} in {path.name}")
+    # PGM and PPM store 16-bit samples most significant byte first.
     samples = array.array("H")
-    samples.frombytes(data[position:position + width * height * 2])
+    samples.frombytes(data[position:position + width * height * channels * 2])
     if sys.byteorder == "little":
         samples.byteswap()
-    pgm.unlink()
+    return width, height, samples
+
+
+def auto_maximum_scale(dcraw_emu, path, work):
+    """How much brighter LibRaw makes the file by lowering its maximum to the file's own highest sample.
+
+    LibRaw does this by default when that sample is above adjust_maximum_thr (0.75) of the maximum
+    (https://www.libraw.org/docs/API-datastruct.html). "-c 0" turns it off. Both runs are linear (-4), so
+    the ratio is one constant, taken as the median over samples that are neither dark nor clipped.
+    """
+    copy = work / "input.cr2"
+    shutil.copy(path, copy)
+    images = []
+    for name, options in (("default.ppm", []), ("off.ppm", ["-c", "0"])):
+        run([dcraw_emu, "-w", "-h", "-t", "0", "-4", *options, "-Z", work / name, copy], cwd=work)
+        images.append(read_netpbm(work / name, b"P6", channels=3)[2])
+        (work / name).unlink()
     copy.unlink()
-    return RawMosaic(width, height, samples, values), output
+    ratios = [a / b for a, b in zip(*images) if 4000 < a < 60000 and b > 0]
+    return round(statistics.median(ratios), 4)
 
 
 def spot_positions(width, height, active):
@@ -294,7 +319,7 @@ def preview_sha256(exiftool, path):
 
 
 def build_expected(sample, path, tools, work):
-    exiftool, unprocessed_raw = tools
+    exiftool, unprocessed_raw, dcraw_emu = tools
     mosaic, tool_output = raw_mosaic(unprocessed_raw, path, work)
     record = mosaic_record(mosaic)
     return {
@@ -302,6 +327,7 @@ def build_expected(sample, path, tools, work):
         "tools": {"libraw": LIBRAW_VERSION, "exiftool": EXIFTOOL_VERSION},
         "mosaic": record,
         "mosaicSkippedReason": None if record else tool_output.strip().splitlines()[-1],
+        "autoMaximumScale": auto_maximum_scale(dcraw_emu, path, work) if record else None,
         "previewSha256": preview_sha256(exiftool, path),
         "exif": exif_json(exiftool, path),
     }

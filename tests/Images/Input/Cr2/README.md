@@ -47,6 +47,12 @@ The research catalogue was wrong on these points, and `source.json` carries the 
 
 For every non-sRAW sample, the mosaic's width times height equals the SOF3 samples per line, times lines, times components: the mosaic is the whole coded frame.
 
+## Snapshots
+
+`Snapshots/<id>.png` is our own developed image of each non-sRAW sample with the default options, box-downscaled 8x, as a 16-bit PNG under Git LFS. `Cr2DevelopedImageTests` compares against them. After a change that alters development on purpose, set `CR2_CORPUS=1` and `CR2_REGENERATE_SNAPSHOTS=1`, run those tests, and commit the new files with the reason.
+
+The same tests compare each image with Magick.NET's development of the file, cropped to the camera's active area: its image is LibRaw's larger area, not rotated by the Exif orientation. Two of its defaults are undone first, because Magick.NET cannot turn them off: the BT.709 curve becomes the sRGB curve, and the image is divided by `autoMaximumScale`.
+
 ## What `unprocessed_raw` writes
 
 Found by running LibRaw 0.22.3's `unprocessed_raw` on the samples (see the margin and size checks in `build/cr2-corpus.py`):
@@ -70,6 +76,7 @@ Found by running LibRaw 0.22.3's `unprocessed_raw` on the samples (see the margi
 | `mosaic.minimum`, `maximum` | Smallest and largest sample |
 | `mosaic.sha256` | Described above |
 | `mosaic.spots` | `x`, `y`, `value` at the frame corners, in the left and top masked borders, and at the active area's corner, opposite corner and centre |
+| `autoMaximumScale` | How much brighter `dcraw_emu` makes the file by default than with `-c 0`. LibRaw lowers its maximum to the highest sample of the file when that is above 75% of the maximum. `null` for sRAW and mRAW |
 | `previewSha256` | SHA-256 of `exiftool -b -PreviewImage` |
 | `exif` | `exiftool -j -G1 -a`, without the `System:` and `ExifTool:` groups, which describe the machine that ran it |
 
@@ -85,7 +92,7 @@ Run it on Windows, with Python 3 and `git lfs pull` done. It downloads the tools
 
 | Tool | Version | Archive | SHA-256 |
 |---|---|---|---|
-| LibRaw (`unprocessed_raw`) | 0.22.3, Win64 build | `LibRaw-0.22.3-Win64.zip` | `4e2213a0b10e32199a30b9114a61376cdb40f94df861262b4a6dca659701276b` |
+| LibRaw (`unprocessed_raw`, `dcraw_emu`) | 0.22.3, Win64 build | `LibRaw-0.22.3-Win64.zip` | `4e2213a0b10e32199a30b9114a61376cdb40f94df861262b4a6dca659701276b` |
 | exiftool | 13.67 | `exiftool-13.67_64.zip` | `659efe69bd57751854193c1a05d40f09489db82d9b8157ae95754a0c2ff0d182` |
 
 exiftool's hash is the one on https://exiftool.org/checksums.txt. libraw.org publishes none, so LibRaw's is the hash of the archive as first downloaded. The tools are run as programs only. The LibRaw archive holds its source, so the script extracts only `bin/`; ADR 0005 forbids reading that source.

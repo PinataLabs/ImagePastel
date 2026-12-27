@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Numerics;
 using System.Threading;
 using PinataLabs.ImagePastel.ColorManagement;
 using PinataLabs.ImagePastel.ColorSpaces.Conversion;
@@ -45,7 +46,7 @@ public class RawDeveloperTests
             BlackOf(pattern.ColorAt(1, 1)));
         using RawMosaic mosaic = RawTestMosaic.Flat(6, 6, pattern, 2100, 5200, 7300, black, white: 9100);
 
-        using Image<RgbaVector> image = Develop(mosaic, new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1) });
+        using Image<RgbaVector> image = Develop(mosaic, new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new Vector3(1, 1, 1) });
 
         AssertPixel(image, 2, 3, 2000 / 9000F, 5000 / 8900F, 7000 / 8800F);
     }
@@ -65,7 +66,7 @@ public class RawDeveloperTests
     public void Develop_AsShotWhiteBalance_UsesTheParameters()
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 1000, 2000, 1500);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.AsShot };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.AsShot };
 
         using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(asShot: new RawWhiteBalanceMultipliers(2, 1, 1.5F)), options, Configuration.Default, Token);
 
@@ -78,7 +79,7 @@ public class RawDeveloperTests
         // Under this matrix a D65 neutral reads (0.25, 0.5, 0.4) of the response of the sRGB white.
         RawColorMatrix matrix = CameraWithD65Neutral;
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Grbg, 2500, 5000, 4000);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.LinearSrgb, WhiteBalance = RawWhiteBalance.Daylight };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.LinearSrgb, WhiteBalance = RawWhiteBalance.Daylight };
 
         using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(matrix), options, Configuration.Default, Token);
 
@@ -89,8 +90,8 @@ public class RawDeveloperTests
     public void Develop_AsShotWhiteBalanceMissing_FallsBackToDaylight()
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 2000, 4000, 6000);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.CameraRgb };
-        var daylight = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Daylight };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.CameraRgb };
+        var daylight = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Daylight };
 
         using Image<RgbaVector> asShot = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(), options, Configuration.Default, Token);
         using Image<RgbaVector> expected = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(), daylight, Configuration.Default, Token);
@@ -121,7 +122,7 @@ public class RawDeveloperTests
         clip.ExposureEv = 1;
         RawDevelopmentOptions preserve = CameraRgb(new RawWhiteBalanceMultipliers(1, 1, 1));
         preserve.ExposureEv = 1;
-        preserve.HighlightMode = RawHighlightMode.Preserve;
+        preserve.Highlights = RawHighlightMode.Preserve;
 
         using Image<RgbaVector> clipped = Develop(mosaic, clip);
         using Image<RgbaVector> kept = Develop(mosaic, preserve);
@@ -148,7 +149,7 @@ public class RawDeveloperTests
         // The green sensor channel is full and red is not, yet balanced red (0.8 x 2) is above the green level.
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 8000, 10000, 4000);
         RawDevelopmentOptions options = CameraRgb(new RawWhiteBalanceMultipliers(2, 1, 1.5F));
-        options.HighlightMode = RawHighlightMode.Clip;
+        options.Highlights = RawHighlightMode.Clip;
 
         using Image<RgbaVector> image = Develop(mosaic, options);
 
@@ -159,7 +160,7 @@ public class RawDeveloperTests
     public void Develop_ClipMode_MakesASaturatedPixelNeutralWhiteAfterTheMatrix()
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 10000, 10000, 10000);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.LinearSrgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new RawWhiteBalanceMultipliers(2, 1, 1.5F) };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.LinearSrgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new Vector3(2, 1, 1.5F) };
 
         using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(SrgbToXyz), options, Configuration.Default, Token);
 
@@ -167,14 +168,14 @@ public class RawDeveloperTests
     }
 
     [Fact]
-    public void Develop_ClippedNeutralHighlightWithTheDetectedWhiteLevel_IsNeutralInClipMode()
+    public void Develop_ClippedNeutralHighlightWithTheDetectedWhiteLevel_IsWhiteInClipMode()
     {
         // The sensor clips at 9000 in every channel, short of the 10000 the bit depth allows.
         using RawMosaic clipped = RawTestMosaic.Flat(16, 16, CfaPattern.Rggb, 9000, 9000, 9000);
         int detected = RawWhiteLevel.Detect(clipped.Samples, clipped.ActiveArea, clipped.BlackLevel, RawTestMosaic.White, Configuration.Default.MemoryAllocator, Token);
-        using RawMosaic detectedMosaic = RawTestMosaic.Flat(16, 16, CfaPattern.Rggb, 9000, 9000, 9000, white: detected, maximum: RawTestMosaic.White);
+        using RawMosaic detectedMosaic = RawTestMosaic.Flat(16, 16, CfaPattern.Rggb, 9000, 9000, 9000, white: detected);
         RawDevelopmentOptions options = CameraRgb(new RawWhiteBalanceMultipliers(2, 1, 1.5F));
-        options.HighlightMode = RawHighlightMode.Clip;
+        options.Highlights = RawHighlightMode.Clip;
 
         using Image<RgbaVector> withBitDepth = Develop(clipped, options);
         using Image<RgbaVector> withDetected = Develop(detectedMosaic, options);
@@ -182,27 +183,23 @@ public class RawDeveloperTests
         Assert.Equal(9000, detected);
 
         // Treated as unclipped, the highlight stays below white and the balance tints it. With the detected
-        // level every channel clips at the saturation, 0.9 of the encoding range, and the highlight is neutral.
+        // level every channel clips at white.
         AssertPixel(withBitDepth, 8, 8, 1F, 0.9F, 1F);
-        AssertPixel(withDetected, 8, 8, 0.9F, 0.9F, 0.9F);
+        AssertPixel(withDetected, 8, 8, 1F, 1F, 1F);
     }
 
     [Fact]
-    public void Develop_ClippedAndUnclippedFrameWithTheSameMidtones_DevelopToTheSameMidtones()
+    public void Develop_SensorThatSaturatesBelowTheBitDepth_ScalesMidtonesToTheWhiteLevel()
     {
-        // The left half is a mid-tone. The right half is highlight: the sensor clips at 9000 in one frame
-        // and reaches the 10000 limit in the other.
-        using RawMosaic unclipped = RawTestMosaic.Create(24, 24, CfaPattern.Rggb, (_, x) => x < 12 ? (ushort)3000 : (ushort)10000, black: new CfaBlackLevel(100, 100, 100, 100));
-        using RawMosaic clipped = RawTestMosaic.Create(24, 24, CfaPattern.Rggb, (_, x) => x < 12 ? (ushort)3000 : (ushort)9000, black: new CfaBlackLevel(100, 100, 100, 100), white: 9000, maximum: 10000);
+        // The left half is a mid-tone. The right half is a highlight that clips at 9000.
+        using RawMosaic clipped = RawTestMosaic.Create(24, 24, CfaPattern.Rggb, (_, x) => x < 12 ? (ushort)3000 : (ushort)9000, black: new CfaBlackLevel(100, 100, 100, 100), white: 9000);
         RawDevelopmentOptions options = CameraRgb(new RawWhiteBalanceMultipliers(2, 1, 1.5F));
-        options.HighlightMode = RawHighlightMode.Clip;
+        options.Highlights = RawHighlightMode.Clip;
 
-        using Image<RgbaVector> a = Develop(unclipped, options);
-        using Image<RgbaVector> b = Develop(clipped, options);
+        using Image<RgbaVector> image = Develop(clipped, options);
 
-        (float r, float g, float bl) = RawTestMosaic.At(a, 3, 12);
-        AssertPixel(b, 3, 12, r, g, bl);
-        Assert.Equal(2900 / 9900F, g, 4);
+        AssertPixel(image, 3, 12, 2 * 2900 / 8900F, 2900 / 8900F, 1.5F * 2900 / 8900F);
+        AssertPixel(image, 20, 12, 1F, 1F, 1F);
     }
 
     [Fact]
@@ -210,7 +207,7 @@ public class RawDeveloperTests
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 8000, 10000, 4000);
         RawDevelopmentOptions options = CameraRgb(new RawWhiteBalanceMultipliers(2, 1, 1.5F));
-        options.HighlightMode = RawHighlightMode.Preserve;
+        options.Highlights = RawHighlightMode.Preserve;
 
         using Image<RgbaVector> image = Develop(mosaic, options);
 
@@ -222,7 +219,7 @@ public class RawDeveloperTests
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 100, 2000, 100, new CfaBlackLevel(500, 500, 500, 500));
         RawDevelopmentOptions options = CameraRgb(new RawWhiteBalanceMultipliers(1, 1, 1));
-        options.HighlightMode = RawHighlightMode.Preserve;
+        options.Highlights = RawHighlightMode.Preserve;
 
         using Image<RgbaVector> image = Develop(mosaic, options);
 
@@ -239,7 +236,7 @@ public class RawDeveloperTests
 
         // Tungsten-like multipliers: the neutral reads (1/3, 1, 2/3) and the balance makes it grey.
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 1111, 3333, 2222);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.LinearSrgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new RawWhiteBalanceMultipliers(3, 1, 1.5F) };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.LinearSrgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new Vector3(3, 1, 1.5F) };
 
         using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(matrix), options, Configuration.Default, Token);
 
@@ -252,9 +249,9 @@ public class RawDeveloperTests
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 2000, 4000, 6000);
         var options = new RawDevelopmentOptions
         {
-            ColorSpace = RawOutputColorSpace.DisplayP3,
+            OutputColorSpace = RawOutputColorSpace.DisplayP3,
             WhiteBalance = RawWhiteBalance.Custom,
-            CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1),
+            CustomWhiteBalance = new Vector3(1, 1, 1),
         };
 
         using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(SrgbToXyz), options, Configuration.Default, Token);
@@ -270,7 +267,7 @@ public class RawDeveloperTests
     public void Develop_ProPhoto_AdaptsD65WhiteToD50WithBradford()
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 5000, 5000, 5000);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.ProPhotoRgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1) };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.ProPhotoRgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new Vector3(1, 1, 1) };
 
         using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(SrgbToXyz), options, Configuration.Default, Token);
 
@@ -316,7 +313,7 @@ public class RawDeveloperTests
     public void Develop_OutputSpace_AttachesItsPixelProfile(string spaceName, bool hasProfile)
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 2000, 4000, 6000);
-        var options = new RawDevelopmentOptions { ColorSpace = Enum.Parse<RawOutputColorSpace>(spaceName) };
+        var options = new RawDevelopmentOptions { OutputColorSpace = Enum.Parse<RawOutputColorSpace>(spaceName) };
 
         using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(SrgbToXyz), options, Configuration.Default, Token);
 
@@ -343,7 +340,7 @@ public class RawDeveloperTests
     public void Develop_OutputSpace_EncodesHalfLinearWithItsTransferCurve(string spaceName, float encoded)
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 5000, 5000, 5000);
-        var options = new RawDevelopmentOptions { ColorSpace = Enum.Parse<RawOutputColorSpace>(spaceName), WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1) };
+        var options = new RawDevelopmentOptions { OutputColorSpace = Enum.Parse<RawOutputColorSpace>(spaceName), WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new Vector3(1, 1, 1) };
 
         using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(SrgbToXyz), options, Configuration.Default, Token);
 
@@ -370,7 +367,7 @@ public class RawDeveloperTests
     public void Develop_Rgb48_RoundsEncodedValuesToSixteenBits()
     {
         using RawMosaic mosaic = RawTestMosaic.Flat(4, 4, CfaPattern.Rggb, 2500, 2500, 2500);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.LinearSrgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1) };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.LinearSrgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new Vector3(1, 1, 1) };
 
         using Image<Rgb48> image = RawDeveloper.Develop<Rgb48>(mosaic, RawTestMosaic.Parameters(SrgbToXyz), options, Configuration.Default, Token);
 
@@ -449,7 +446,7 @@ public class RawDeveloperTests
             description: "ProPhoto RGB");
 
     private static RawDevelopmentOptions CameraRgb(RawWhiteBalanceMultipliers multipliers)
-        => new() { ColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = multipliers };
+        => new() { OutputColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new Vector3(multipliers.Red, multipliers.Green, multipliers.Blue) };
 
     private static Image<RgbaVector> Develop(RawMosaic mosaic, RawDevelopmentOptions options)
         => RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(), options, Configuration.Default, Token);

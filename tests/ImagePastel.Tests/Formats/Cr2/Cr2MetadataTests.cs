@@ -71,9 +71,9 @@ public class Cr2MetadataTests
         string path = await Cr2Corpus.GetFileAsync(Cr2Corpus.Get(id), CancellationToken);
         byte[] bytes = await File.ReadAllBytesAsync(path, CancellationToken);
 
-        foreach (Cr2DecodeTarget target in new[] { Cr2DecodeTarget.EmbeddedPreview, Cr2DecodeTarget.RawMosaic })
+        foreach (Cr2DecodeTarget target in Enum.GetValues<Cr2DecodeTarget>())
         {
-            if (target == Cr2DecodeTarget.RawMosaic && Cr2Corpus.Get(id).Variant.Kind != Cr2Kind.Raw)
+            if (target != Cr2DecodeTarget.EmbeddedPreview && Cr2Corpus.Get(id).Variant.Kind != Cr2Kind.Raw)
             {
                 continue;
             }
@@ -102,6 +102,26 @@ public class Cr2MetadataTests
         Assert.Equal("Canon", exif.GetValue(ExifTag.Make).Value);
         Assert.Equal("Canon EOS 40D", exif.GetValue(ExifTag.Model).Value);
         Assert.NotEmpty(exif.GetValue(ExifTag.MakerNote).Value);
+    }
+
+    [Theory]
+    [InlineData(Cr2DecodeTarget.Developed)]
+    [InlineData(Cr2DecodeTarget.EmbeddedPreview)]
+    [InlineData(Cr2DecodeTarget.RawMosaic)]
+    public void ExifProfile_DoesNotSayHowTheFileStoresThePreview(Cr2DecodeTarget target)
+    {
+        byte[] bytes = Cr2FileEditor.Load("eos-350d").Bytes;
+        var decoder = new Cr2Decoder { Target = target };
+
+        IImageInfo info = decoder.Identify(Configuration.Default, new MemoryStream(bytes), CancellationToken);
+        using Image image = decoder.Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken);
+
+        ExifTag[] storage = { ExifTag.ImageWidth, ExifTag.ImageLength, ExifTag.BitsPerSample, ExifTag.Compression, ExifTag.StripOffsets, ExifTag.StripByteCounts };
+        Assert.All(new[] { info.Metadata, image.Metadata }, metadata =>
+        {
+            Assert.DoesNotContain(metadata.ExifProfile.Values, value => storage.Contains(value.Tag));
+            Assert.NotNull(metadata.ExifProfile.GetValue(ExifTag.Orientation));
+        });
     }
 
     // The 40D's ExifVersion is four bytes in its entry. Giving it the XMP tag makes a tag the XMP
@@ -211,7 +231,7 @@ public class Cr2MetadataTests
             var decoder = new Cr2Decoder { Target = target };
             IImageInfo info = decoder.Identify(Configuration.Default, new MemoryStream(bytes), CancellationToken);
 
-            if (target == Cr2DecodeTarget.RawMosaic && sample.Variant.Kind != Cr2Kind.Raw)
+            if (target != Cr2DecodeTarget.EmbeddedPreview && sample.Variant.Kind != Cr2Kind.Raw)
             {
                 Assert.Throws<NotSupportedException>(() => decoder.Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken));
                 continue;
@@ -235,7 +255,7 @@ public class Cr2MetadataTests
         foreach (Cr2DecodeTarget target in Enum.GetValues<Cr2DecodeTarget>())
         {
             var decoder = new Cr2Decoder { Target = target };
-            bool readsMosaic = target == Cr2DecodeTarget.RawMosaic;
+            bool readsMosaic = target != Cr2DecodeTarget.EmbeddedPreview;
             if (readsMosaic && sample.Variant.Kind != Cr2Kind.Raw)
             {
                 continue;
@@ -291,7 +311,7 @@ public class Cr2MetadataTests
     private static Image<L16> Decode(string id) => Decode(Cr2FileEditor.Load(id));
 
     private static Image<L16> Decode(Cr2FileEditor file)
-        => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
+        => new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Decode<L16>(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
 
     private static async Task AssertIdentifyMatchesExiftoolAsync(string id)
     {
@@ -300,7 +320,7 @@ public class Cr2MetadataTests
         string path = await Cr2Corpus.GetFileAsync(sample, CancellationToken);
 
         using FileStream stream = File.OpenRead(path);
-        IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, stream, CancellationToken);
+        IImageInfo info = new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Identify(Configuration.Default, stream, CancellationToken);
 
         Cr2Metadata metadata = info.Metadata.GetCr2Metadata();
         Cr2RawKind expectedKind = sample.Variant.Kind switch
@@ -345,7 +365,7 @@ public class Cr2MetadataTests
         string path = await Cr2Corpus.GetFileAsync(sample, CancellationToken);
 
         using FileStream stream = File.OpenRead(path);
-        using Image<L16> image = new Cr2Decoder().Decode<L16>(Configuration.Default, stream, CancellationToken);
+        using Image<L16> image = new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Decode<L16>(Configuration.Default, stream, CancellationToken);
 
         Vector4 measured = image.Metadata.GetCr2Metadata().BlackLevels.Value;
 

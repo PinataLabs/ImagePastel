@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Numerics;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -129,7 +130,7 @@ public class RawGainRangeTests
             foreach (ushort level in new ushort[] { 100, 1234, 5000, 9999 })
             {
                 RawDevelopmentOptions options = Custom(new RawWhiteBalanceMultipliers(r, g, b));
-                options.DemosaicQuality = quality;
+                options.Demosaic = quality;
                 using RawMosaic mosaic = RawTestMosaic.Flat(64, 64, CfaPattern.Rggb, level, level, level);
                 using Image<RgbaVector> image = RawDeveloper.Develop<RgbaVector>(mosaic, RawTestMosaic.Parameters(), options, Configuration.Default, Token);
 
@@ -193,10 +194,10 @@ public class RawGainRangeTests
     public void ExposureEv_ThatOverflows_ThrowsArgumentException(float ev)
         => Assert.ThrowsAny<ArgumentException>(() => new RawDevelopmentOptions { ExposureEv = ev });
 
-    private static RawDevelopmentOptions AsShot() => new() { ColorSpace = RawOutputColorSpace.CameraRgb };
+    private static RawDevelopmentOptions AsShot() => new() { OutputColorSpace = RawOutputColorSpace.CameraRgb };
 
     private static RawDevelopmentOptions Custom(RawWhiteBalanceMultipliers multipliers)
-        => new() { ColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = multipliers };
+        => new() { OutputColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Custom, CustomWhiteBalance = new Vector3(multipliers.Red, multipliers.Green, multipliers.Blue) };
 
     private static void AssertWithinOneStep(float expected, float actual)
         => Assert.True(Math.Abs(expected - actual) * 65535 <= 1, $"{actual} is not within 1/65535 of {expected}.");

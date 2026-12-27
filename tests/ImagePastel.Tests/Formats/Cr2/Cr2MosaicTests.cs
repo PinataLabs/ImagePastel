@@ -54,7 +54,7 @@ public class Cr2MosaicTests
         string path = await Cr2Corpus.GetFileAsync(Cr2Corpus.Get(id), CancellationToken);
         using FileStream stream = File.OpenRead(path);
 
-        Assert.Throws<NotSupportedException>(() => new Cr2Decoder().Decode<L16>(Configuration.Default, stream, CancellationToken));
+        Assert.Throws<NotSupportedException>(() => new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Decode<L16>(Configuration.Default, stream, CancellationToken));
     }
 
     // The CFA pattern is named from the active area's top-left photosite. The tag in these four files is
@@ -159,11 +159,17 @@ public class Cr2MosaicTests
         string path = await Cr2Corpus.GetFileAsync(sample, CancellationToken);
 
         using var stream = new StripGuardStream(File.OpenRead(path), RawStripOffset(exif));
-        IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, stream, CancellationToken);
+        IImageInfo info = new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }.Identify(Configuration.Default, stream, CancellationToken);
 
-        // The RawMosaic target is the default, and decode returns the whole sensor, masked borders included.
         Assert.Equal(SensorInfo(exif, "SensorWidth"), info.Width);
         Assert.Equal(SensorInfo(exif, "SensorHeight"), info.Height);
+
+        stream.Position = 0;
+        IImageInfo developed = new Cr2Decoder().Identify(Configuration.Default, stream, CancellationToken);
+
+        Assert.Equal(SensorInfo(exif, "SensorRightBorder") - SensorInfo(exif, "SensorLeftBorder") + 1, developed.Width);
+        Assert.Equal(SensorInfo(exif, "SensorBottomBorder") - SensorInfo(exif, "SensorTopBorder") + 1, developed.Height);
+        Assert.Equal(48, developed.PixelType.BitsPerPixel);
     }
 
     private static int SensorInfo(JsonElement exif, string name) => exif.GetProperty("Canon:" + name).GetInt32();

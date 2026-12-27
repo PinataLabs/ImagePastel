@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Raw;
@@ -99,10 +100,10 @@ public class DemosaicKodakTests
     {
         var options = new RawDevelopmentOptions
         {
-            ColorSpace = RawOutputColorSpace.CameraRgb,
+            OutputColorSpace = RawOutputColorSpace.CameraRgb,
             WhiteBalance = RawWhiteBalance.Custom,
-            CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1),
-            DemosaicQuality = demosaicQuality,
+            CustomWhiteBalance = new Vector3(1, 1, 1),
+            Demosaic = demosaicQuality,
         };
 
         var watch = Stopwatch.StartNew();

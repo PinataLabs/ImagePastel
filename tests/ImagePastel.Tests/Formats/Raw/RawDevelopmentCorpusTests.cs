@@ -43,7 +43,7 @@ public class RawDevelopmentCorpusTests
         using FileStream file = File.OpenRead(path);
         using var stream = new BufferedReadStream(Configuration.Default, file);
         using RawMosaic mosaic = new Cr2DecoderCore(Configuration.Default).DecodeMosaic(stream, CancellationToken);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Daylight };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.CameraRgb, WhiteBalance = RawWhiteBalance.Daylight };
 
         using Image<Rgb48> image = RawDeveloper.Develop<Rgb48>(mosaic, RawTestMosaic.Parameters(), options, Configuration.Default, CancellationToken);
 

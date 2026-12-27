@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Numerics;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.Memory;
@@ -20,18 +21,18 @@ public class DlmmseDemosaicerTests
 
     private static readonly RawDevelopmentOptions CameraRgb = new()
     {
-        ColorSpace = RawOutputColorSpace.CameraRgb,
+        OutputColorSpace = RawOutputColorSpace.CameraRgb,
         WhiteBalance = RawWhiteBalance.Custom,
-        CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1),
-        HighlightMode = RawHighlightMode.Preserve,
-        DemosaicQuality = RawDemosaicQuality.Quality,
+        CustomWhiteBalance = new Vector3(1, 1, 1),
+        Highlights = RawHighlightMode.Preserve,
+        Demosaic = RawDemosaicQuality.Quality,
     };
 
     public static TheoryData<string> Phases => new() { "Rggb", "Bggr", "Grbg", "Gbrg" };
 
     [Fact]
     public void Options_DefaultToQuality()
-        => Assert.Equal(RawDemosaicQuality.Quality, new RawDevelopmentOptions().DemosaicQuality);
+        => Assert.Equal(RawDemosaicQuality.Quality, new RawDevelopmentOptions().Demosaic);
 
     [Theory]
     [MemberData(nameof(Phases))]

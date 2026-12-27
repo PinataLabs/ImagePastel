@@ -4,13 +4,14 @@
 namespace PinataLabs.ImagePastel.Formats.Raw;
 
 /// <summary>
-/// The demosaicing algorithm, named by intent.
+/// The trade between quality and speed when the missing colours of each pixel of a raw image are
+/// reconstructed (demosaicing). The names say what is wanted, so the algorithm behind each may change.
 /// </summary>
-internal enum RawDemosaicQuality
+public enum RawDemosaicQuality
 {
-    /// <summary>The cheap algorithm: Hamilton-Adams.</summary>
-    Fast,
-
-    /// <summary>The best algorithm: directional linear minimum mean square-error estimation (Zhang and Wu).</summary>
+    /// <summary>The best result. It is the default.</summary>
     Quality,
+
+    /// <summary>A faster result with more artefacts around fine detail.</summary>
+    Fast,
 }
