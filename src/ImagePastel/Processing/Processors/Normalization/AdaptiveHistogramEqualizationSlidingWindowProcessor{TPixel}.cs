@@ -196,7 +196,7 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
             int idx = 0;
             for (int dx = x; dx < x + tileWidth; dx++)
             {
-                rowPixels[idx] = source[Numerics.Abs(dx), y].ToVector4();
+                rowPixels[idx] = source[Numerics.Abs(dx), y].ToScaledVector4();
                 idx++;
             }
 
@@ -211,11 +211,11 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
                 if (dx >= source.Width)
                 {
                     int diff = dx - source.Width;
-                    rowPixels[idx] = source[dx - diff - 1, y].ToVector4();
+                    rowPixels[idx] = source[dx - diff - 1, y].ToScaledVector4();
                 }
                 else
                 {
-                    rowPixels[idx] = source[dx, y].ToVector4();
+                    rowPixels[idx] = source[dx, y].ToScaledVector4();
                 }
 
                 idx++;
@@ -244,7 +244,7 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
         int y,
         int tileWidth,
         Configuration configuration)
-        => PixelOperations<TPixel>.Instance.ToVector4(configuration, source.DangerousGetRowSpan(y).Slice(start: x, length: tileWidth), rowPixels);
+        => PixelOperations<TPixel>.Instance.ToVector4(configuration, source.DangerousGetRowSpan(y).Slice(start: x, length: tileWidth), rowPixels, PixelConversionModifiers.Scale);
 
     /// <summary>
     /// Adds a column of grey values to the histogram.
@@ -380,12 +380,13 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
                                      ? this.processor.CalculateCdf(ref cdfBase, ref histogramCopyBase, histogram.Length - 1)
                                      : this.processor.CalculateCdf(ref cdfBase, ref histogramBase, histogram.Length - 1);
 
-                    float numberOfPixelsMinusCdfMin = this.swInfos.PixelInTile - cdfMin;
+                    // A window with one color gives 0, not 0 / 0.
+                    float numberOfPixelsMinusCdfMin = Math.Max(1, this.swInfos.PixelInTile - cdfMin);
 
                     // Map the current pixel to the new equalized value.
                     int luminance = GetLuminance(this.source[x, y], this.processor.LuminanceLevels);
                     float luminanceEqualized = Unsafe.Add(ref cdfBase, luminance) / numberOfPixelsMinusCdfMin;
-                    this.targetPixels[x, y].FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, this.source[x, y].ToVector4().W));
+                    this.targetPixels[x, y].FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, this.source[x, y].ToScaledVector4().W));
 
                     // Remove top most row from the histogram, mirroring rows which exceeds the borders.
                     if (this.useFastPath)

@@ -147,7 +147,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             {
                 ref TPixel pixel = ref rowSpan[dx];
                 float luminanceEqualized = cdfData.RemapGreyValue(cdfX, cdfY, GetLuminance(pixel, luminanceLevels));
-                pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToVector4().W));
+                pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToScaledVector4().W));
             }
         }
     }
@@ -193,7 +193,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                 {
                     ref TPixel pixel = ref rowSpan[dx];
                     float luminanceEqualized = InterpolateBetweenTwoTiles(pixel, cdfData, cdfX, cdfY, cdfX, cdfY + 1, tileY, tileHeight, luminanceLevels);
-                    pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToVector4().W));
+                    pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToScaledVector4().W));
                 }
 
                 tileY++;
@@ -245,7 +245,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                 {
                     ref TPixel pixel = ref rowSpan[dx];
                     float luminanceEqualized = InterpolateBetweenTwoTiles(pixel, cdfData, cdfX, cdfY, cdfX + 1, cdfY, tileX, tileWidth, luminanceLevels);
-                    pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToVector4().W));
+                    pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToScaledVector4().W));
                     tileX++;
                 }
             }
@@ -437,7 +437,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                                 this.tileHeight,
                                 this.luminanceLevels);
 
-                            pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToVector4().W));
+                            pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToScaledVector4().W));
                             tileX++;
                         }
 

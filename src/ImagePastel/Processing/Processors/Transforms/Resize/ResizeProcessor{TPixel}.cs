@@ -176,14 +176,13 @@ internal class ResizeProcessor<TPixel> : TransformProcessor<TPixel>, IResampling
 
     private static PixelConversionModifiers GetModifiers(bool compand, bool premultiplyAlpha)
     {
+        PixelConversionModifiers modifiers = PixelConversionModifiers.Scale;
         if (premultiplyAlpha)
         {
-            return PixelConversionModifiers.Premultiply.ApplyCompanding(compand);
+            modifiers |= PixelConversionModifiers.Premultiply;
         }
-        else
-        {
-            return PixelConversionModifiers.None.ApplyCompanding(compand);
-        }
+
+        return modifiers.ApplyCompanding(compand);
     }
 
     private static void ApplyResizeFrameTransform(

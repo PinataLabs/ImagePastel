@@ -73,7 +73,8 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
             ref MemoryMarshal.GetReference(histogram),
             histogram.Length - 1);
 
-        float numberOfPixelsMinusCdfMin = numberOfPixels - cdfMin;
+        // An area with one color gives 0 for each pixel, not 0 / 0.
+        float numberOfPixelsMinusCdfMin = Math.Max(1, numberOfPixels - cdfMin);
 
         // Apply the cdf to each pixel of the image
         var cdfOperation = new CdfApplicationRowOperation(interest, cdfBuffer, source.PixelBuffer, this.LuminanceLevels, numberOfPixelsMinusCdfMin);
@@ -117,7 +118,7 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
             for (int x = 0; x < this.bounds.Width; x++)
             {
                 // TODO: We should bulk convert here.
-                var vector = pixelRow[x].ToVector4();
+                var vector = pixelRow[x].ToScaledVector4();
                 int luminance = ColorNumerics.GetBT709Luminance(ref vector, levels);
                 Interlocked.Increment(ref Unsafe.Add(ref histogramBase, luminance));
             }
@@ -163,10 +164,10 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
             {
                 // TODO: We should bulk convert here.
                 ref TPixel pixel = ref pixelRow[x];
-                var vector = pixel.ToVector4();
+                var vector = pixel.ToScaledVector4();
                 int luminance = ColorNumerics.GetBT709Luminance(ref vector, levels);
                 float luminanceEqualized = Unsafe.Add(ref cdfBase, luminance) / noOfPixelsMinusCdfMin;
-                pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, vector.W));
+                pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, vector.W));
             }
         }
     }

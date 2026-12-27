@@ -238,8 +238,28 @@ public class HistogramEqualizationTests
         {
             for (int x = 0; x < image.Width; x++)
             {
-                float luminance = image[x, y].ToVector4().X;
+                float luminance = image[x, y].ToScaledVector4().X;
                 Assert.InRange(luminance, 0F, 1F);
+            }
+        }
+    }
+
+    // The luminance table of an area with one color has a range of 0.
+    [Theory]
+    [InlineData(HistogramEqualizationMethod.Global)]
+    [InlineData(HistogramEqualizationMethod.AdaptiveTileInterpolation)]
+    [InlineData(HistogramEqualizationMethod.AdaptiveSlidingWindow)]
+    public void HistogramEqualization_OneColor_GivesBlack(HistogramEqualizationMethod method)
+    {
+        using var image = new Image<RgbaVector>(16, 16, new RgbaVector(0.5F, 0.5F, 0.5F));
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = method, NumberOfTiles = 2 }));
+
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < image.Width; x++)
+            {
+                Assert.Equal(new RgbaVector(0, 0, 0), image[x, y]);
             }
         }
     }
