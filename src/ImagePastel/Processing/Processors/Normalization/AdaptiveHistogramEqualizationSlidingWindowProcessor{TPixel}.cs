@@ -17,7 +17,7 @@ namespace PinataLabs.ImagePastel.Processing.Processors.Normalization;
 /// Applies an adaptive histogram equalization to the image using an sliding window approach.
 /// </summary>
 /// <typeparam name="TPixel">The pixel format.</typeparam>
-internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : HistogramEqualizationProcessor<TPixel>
+internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : AdaptiveHistogramEqualizationProcessorBase<TPixel>
     where TPixel : unmanaged, IPixel<TPixel>
 {
     /// <summary>
@@ -53,7 +53,7 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
     private int Tiles { get; }
 
     /// <inheritdoc/>
-    protected override void OnFrameApply(ImageFrame<TPixel> source)
+    protected override void EqualizeFrame(ImageFrame<TPixel> source)
     {
         MemoryAllocator memoryAllocator = this.Configuration.MemoryAllocator;
 
@@ -215,7 +215,7 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
                 if (dx >= source.Width)
                 {
                     int diff = dx - source.Width;
-                    rowPixels[idx] = source[dx - diff - 1, y].ToScaledVector4();
+                    rowPixels[idx] = source[source.Width - diff - 1, y].ToScaledVector4();
                 }
                 else
                 {
