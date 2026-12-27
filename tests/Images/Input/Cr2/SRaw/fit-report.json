@@ -1,0 +1,614 @@
+{
+  "tools": {
+    "libraw": "0.22.3"
+  },
+  "samples": {
+    "eos-40d-sraw2": {
+      "sampling": "2x1",
+      "stored": [
+        1944,
+        1296
+      ],
+      "imageArea": [
+        1944,
+        1296
+      ],
+      "slices": [
+        3,
+        976,
+        960
+      ],
+      "colorDataVersion": 3,
+      "levels": [
+        838,
+        1170,
+        1170,
+        505
+      ],
+      "storedSamples": {
+        "luma": {
+          "gain": 4.0,
+          "offset": 0.0,
+          "rms": 0.0,
+          "max": 0.0,
+          "samples": 42120
+        },
+        "cb": {
+          "gain": 4.0,
+          "offset": -32767.0,
+          "rms": 0.0,
+          "max": 0.0,
+          "samples": 42120
+        },
+        "cr": {
+          "gain": 4.0,
+          "offset": -32767.0,
+          "rms": 0.0,
+          "max": 0.0,
+          "samples": 42120
+        },
+        "lumaFurtherThan2": 0
+      },
+      "libRawInterpolation": {
+        "oddColumnsMax": 0.0,
+        "oddRowsMax": null
+      },
+      "siting": {
+        "cb": {
+          "left": 0.7026,
+          "right": 0.9962,
+          "centre": 0.8732
+        },
+        "cr": {
+          "left": 0.6574,
+          "right": 0.7942,
+          "centre": 0.604
+        }
+      },
+      "libRawConversion": {
+        "samples": 18093,
+        "red": {
+          "offset": -1915.9,
+          "gain": 3.73823,
+          "cb": 4e-05,
+          "cr": 1.0,
+          "rms": 1.15,
+          "max": 2.1,
+          "gainOverLevel": 4.568,
+          "shippedCb": 0.0,
+          "shippedCr": 1.0
+        },
+        "green": {
+          "offset": -2676.52,
+          "gain": 5.21865,
+          "cb": -0.18994,
+          "cr": -0.49994,
+          "rms": 1.9,
+          "max": 4.6,
+          "gainOverLevel": 4.5674,
+          "shippedCb": -0.18992,
+          "shippedCr": -0.49994
+        },
+        "blue": {
+          "offset": -1155.95,
+          "gain": 2.25389,
+          "cb": 0.99993,
+          "cr": -0.00015,
+          "rms": 1.16,
+          "max": 2.0,
+          "gainOverLevel": 4.5703,
+          "shippedCb": 1.0,
+          "shippedCr": 0.0
+        },
+        "lumaBlack": 512.77,
+        "cbZero": 16384.1,
+        "crZero": 16383.75,
+        "shippedLumaBlack": 512,
+        "shippedChromaZero": 16384,
+        "libRawWhite": 14348.4
+      },
+      "highestLuma": {
+        "luma": 8126,
+        "pixels": 1,
+        "highest": 8126,
+        "cbMedian": -584,
+        "crMedian": 76
+      },
+      "blownPixels": null,
+      "shippedUnclippedWhite": 14860,
+      "rawFileOfTheSameScene": {
+        "id": "eos-40d",
+        "black": 1024.4,
+        "highestSample": 16325,
+        "cells": 384,
+        "red": {
+          "meanRatio": 0.9946,
+          "sdRatio": 0.9964,
+          "correlation": 0.9992
+        },
+        "green": {
+          "meanRatio": 1.0052,
+          "sdRatio": 0.9979,
+          "correlation": 0.9994
+        },
+        "blue": {
+          "meanRatio": 1.0102,
+          "sdRatio": 1.0014,
+          "correlation": 0.9992
+        },
+        "redToGreen": {
+          "raw": 0.9976,
+          "stored": 0.9977
+        },
+        "greenToBlue": {
+          "raw": 0.9885,
+          "stored": 0.9885
+        },
+        "redToBlue": {
+          "raw": 0.9804,
+          "stored": 0.9803
+        }
+      }
+    },
+    "eos-50d-sraw2": {
+      "sampling": "2x1",
+      "stored": [
+        2376,
+        1584
+      ],
+      "imageArea": [
+        2376,
+        1584
+      ],
+      "slices": [
+        3,
+        1440,
+        432
+      ],
+      "colorDataVersion": 6,
+      "levels": [
+        601,
+        1170,
+        1170,
+        753
+      ],
+      "storedSamples": {
+        "luma": {
+          "gain": 4.00007,
+          "offset": -0.03,
+          "rms": 0.105,
+          "max": 1.22,
+          "samples": 62964
+        },
+        "cb": {
+          "gain": 4.0,
+          "offset": -32767.0,
+          "rms": 0.0,
+          "max": 0.0,
+          "samples": 62964
+        },
+        "cr": {
+          "gain": 4.0,
+          "offset": -32767.0,
+          "rms": 0.0,
+          "max": 0.0,
+          "samples": 62964
+        },
+        "lumaFurtherThan2": 0
+      },
+      "libRawInterpolation": {
+        "oddColumnsMax": 2.0,
+        "oddRowsMax": null
+      },
+      "siting": {
+        "cb": {
+          "left": 0.973,
+          "right": 0.9994,
+          "centre": 0.9879
+        },
+        "cr": {
+          "left": 0.9989,
+          "right": 0.9973,
+          "centre": 0.9975
+        }
+      },
+      "libRawConversion": {
+        "samples": 26969,
+        "red": {
+          "offset": 26.88,
+          "gain": 2.67965,
+          "cb": 0.01284,
+          "cr": 5.59835,
+          "rms": 1.38,
+          "max": 3.4,
+          "gainOverLevel": 4.5657,
+          "shippedCb": 0.01283,
+          "shippedCr": 5.59836
+        },
+        "green": {
+          "offset": -49.02,
+          "gain": 5.21889,
+          "cb": -1.37664,
+          "cr": -2.86865,
+          "rms": 1.88,
+          "max": 5.0,
+          "gainOverLevel": 4.5676,
+          "shippedCb": -1.37654,
+          "shippedCr": -2.86862
+        },
+        "blue": {
+          "offset": 44.18,
+          "gain": 3.35931,
+          "cb": 7.09125,
+          "cr": -0.02415,
+          "rms": 1.53,
+          "max": 4.4,
+          "gainOverLevel": 4.5683,
+          "shippedCb": 7.09112,
+          "shippedCr": -0.02427
+        },
+        "lumaBlack": 1.0,
+        "cbZero": 16382.0,
+        "crZero": 16382.03,
+        "shippedLumaBlack": 0,
+        "shippedChromaZero": 16382,
+        "libRawWhite": 14347.8
+      },
+      "highestLuma": {
+        "luma": 12932,
+        "pixels": 64,
+        "highest": 12932,
+        "cbMedian": 19,
+        "crMedian": 24
+      },
+      "blownPixels": {
+        "white": 12932,
+        "pixels": 64,
+        "colourShareMedian": 0.0115,
+        "colourShare95": 0.0126,
+        "colourShareMax": 0.0142
+      },
+      "shippedUnclippedWhite": 12930,
+      "rawFileOfTheSameScene": {
+        "id": "eos-50d",
+        "black": 1024.6,
+        "highestSample": 16383,
+        "cells": 297,
+        "red": {
+          "meanRatio": 1.0163,
+          "sdRatio": 0.9853,
+          "correlation": 0.9975
+        },
+        "green": {
+          "meanRatio": 0.9969,
+          "sdRatio": 0.992,
+          "correlation": 0.9973
+        },
+        "blue": {
+          "meanRatio": 1.023,
+          "sdRatio": 0.9949,
+          "correlation": 0.9967
+        },
+        "redToGreen": {
+          "raw": 0.9969,
+          "stored": 0.9972
+        },
+        "greenToBlue": {
+          "raw": 0.9957,
+          "stored": 0.9963
+        },
+        "redToBlue": {
+          "raw": 0.9909,
+          "stored": 0.9919
+        }
+      }
+    },
+    "eos-50d-mraw": {
+      "sampling": "2x2",
+      "stored": [
+        3344,
+        2178
+      ],
+      "imageArea": [
+        3272,
+        2178
+      ],
+      "slices": [
+        7,
+        1254,
+        1254
+      ],
+      "colorDataVersion": 6,
+      "levels": [
+        602,
+        1170,
+        1170,
+        749
+      ],
+      "storedSamples": {
+        "luma": {
+          "gain": 4.00008,
+          "offset": -0.04,
+          "rms": 0.106,
+          "max": 1.21,
+          "samples": 119028
+        },
+        "cb": {
+          "gain": 4.0,
+          "offset": -32767.0,
+          "rms": 0.0,
+          "max": 0.0,
+          "samples": 119028
+        },
+        "cr": {
+          "gain": 4.0,
+          "offset": -32767.0,
+          "rms": 0.0,
+          "max": 0.0,
+          "samples": 119028
+        },
+        "lumaFurtherThan2": 0,
+        "lumaFurtherThan2PredictedByComponentLines": 7122994
+      },
+      "libRawInterpolation": {
+        "oddColumnsMax": 2.0,
+        "oddRowsMax": 2.0
+      },
+      "siting": {
+        "cb": {
+          "left": 0.992,
+          "right": 0.9999,
+          "centre": 0.9969
+        },
+        "cr": {
+          "left": 1.0,
+          "right": 0.9972,
+          "centre": 0.999
+        }
+      },
+      "libRawConversion": {
+        "samples": 50589,
+        "red": {
+          "offset": 56.92,
+          "gain": 2.6836,
+          "cb": 0.01282,
+          "cr": 5.59837,
+          "rms": 1.37,
+          "max": 4.2,
+          "gainOverLevel": 4.5648,
+          "shippedCb": 0.01283,
+          "shippedCr": 5.59836
+        },
+        "green": {
+          "offset": -93.07,
+          "gain": 5.21881,
+          "cb": -1.37643,
+          "cr": -2.86859,
+          "rms": 1.9,
+          "max": 5.2,
+          "gainOverLevel": 4.5676,
+          "shippedCb": -1.37654,
+          "shippedCr": -2.86862
+        },
+        "blue": {
+          "offset": 91.0,
+          "gain": 3.3398,
+          "cb": 7.09099,
+          "cr": -0.02439,
+          "rms": 1.48,
+          "max": 4.3,
+          "gainOverLevel": 4.566,
+          "shippedCb": 7.09112,
+          "shippedCr": -0.02427
+        },
+        "lumaBlack": 0.99,
+        "cbZero": 16380.0,
+        "crZero": 16380.04,
+        "shippedLumaBlack": 0,
+        "shippedChromaZero": 16380,
+        "libRawWhite": 14347.8
+      },
+      "highestLuma": {
+        "luma": 12931,
+        "pixels": 95,
+        "highest": 12932,
+        "cbMedian": 18,
+        "crMedian": 24
+      },
+      "blownPixels": {
+        "white": 12930,
+        "pixels": 178,
+        "colourShareMedian": 0.0121,
+        "colourShare95": 0.0131,
+        "colourShareMax": 0.0284
+      },
+      "shippedUnclippedWhite": 12930,
+      "rawFileOfTheSameScene": {
+        "id": "eos-50d",
+        "black": 1024.6,
+        "highestSample": 16383,
+        "cells": 297,
+        "red": {
+          "meanRatio": 1.0098,
+          "sdRatio": 0.9898,
+          "correlation": 0.9876
+        },
+        "green": {
+          "meanRatio": 0.9655,
+          "sdRatio": 0.9914,
+          "correlation": 0.9884
+        },
+        "blue": {
+          "meanRatio": 1.0179,
+          "sdRatio": 0.988,
+          "correlation": 0.9877
+        },
+        "redToGreen": {
+          "raw": 0.9969,
+          "stored": 0.9965
+        },
+        "greenToBlue": {
+          "raw": 0.9957,
+          "stored": 0.9964
+        },
+        "redToBlue": {
+          "raw": 0.9909,
+          "stored": 0.9915
+        }
+      }
+    },
+    "eos-5d-mark-iii-sraw2": {
+      "sampling": "2x1",
+      "stored": [
+        2880,
+        1920
+      ],
+      "imageArea": [
+        2880,
+        1920
+      ],
+      "slices": [
+        3,
+        1440,
+        1440
+      ],
+      "colorDataVersion": 10,
+      "levels": [
+        836,
+        1170,
+        1170,
+        437
+      ],
+      "storedSamples": {
+        "luma": {
+          "gain": 4.00001,
+          "offset": -0.01,
+          "rms": 0.041,
+          "max": 1.89,
+          "samples": 92160
+        },
+        "cb": {
+          "gain": 4.00001,
+          "offset": -32767.09,
+          "rms": 0.007,
+          "max": 0.98,
+          "samples": 92160
+        },
+        "cr": {
+          "gain": 4.0,
+          "offset": -32767.0,
+          "rms": 0.0,
+          "max": 0.0,
+          "samples": 92160
+        },
+        "lumaFurtherThan2": 0
+      },
+      "libRawInterpolation": {
+        "oddColumnsMax": 2.0,
+        "oddRowsMax": null
+      },
+      "siting": {
+        "cb": {
+          "left": 0.9989,
+          "right": 0.9643,
+          "centre": 0.9915
+        },
+        "cr": {
+          "left": 0.9754,
+          "right": 0.9762,
+          "centre": 0.9662
+        }
+      },
+      "libRawConversion": {
+        "samples": 39498,
+        "red": {
+          "offset": -2.0,
+          "gain": 3.73047,
+          "cb": 3e-05,
+          "cr": 1.00005,
+          "rms": 1.16,
+          "max": 2.8,
+          "gainOverLevel": 4.5694,
+          "shippedCb": 0.0,
+          "shippedCr": 1.0
+        },
+        "green": {
+          "offset": -4.61,
+          "gain": 5.21877,
+          "cb": -0.18989,
+          "cr": -0.49994,
+          "rms": 1.89,
+          "max": 5.0,
+          "gainOverLevel": 4.5675,
+          "shippedCb": -0.18992,
+          "shippedCr": -0.49994
+        },
+        "blue": {
+          "offset": -2.01,
+          "gain": 1.94923,
+          "cb": 1.00005,
+          "cr": 4e-05,
+          "rms": 1.16,
+          "max": 2.3,
+          "gainOverLevel": 4.5675,
+          "shippedCb": 1.0,
+          "shippedCr": 0.0
+        },
+        "lumaBlack": 0.8,
+        "cbZero": 16384.23,
+        "crZero": 16383.74,
+        "shippedLumaBlack": 0,
+        "shippedChromaZero": 16384,
+        "libRawWhite": 14348.1
+      },
+      "highestLuma": {
+        "luma": 13450,
+        "pixels": 199,
+        "highest": 13450,
+        "cbMedian": 0,
+        "crMedian": 0
+      },
+      "blownPixels": {
+        "white": 13450,
+        "pixels": 199,
+        "colourShareMedian": 0.0,
+        "colourShare95": 0.0153,
+        "colourShareMax": 0.0373
+      },
+      "shippedUnclippedWhite": 13354,
+      "rawFileOfTheSameScene": {
+        "id": "eos-5d-mark-iii",
+        "black": 2047.8,
+        "highestSample": 15464,
+        "cells": 364,
+        "red": {
+          "meanRatio": 1.008,
+          "sdRatio": 1.0373,
+          "correlation": 0.8207
+        },
+        "green": {
+          "meanRatio": 1.0148,
+          "sdRatio": 1.0326,
+          "correlation": 0.7942
+        },
+        "blue": {
+          "meanRatio": 1.0098,
+          "sdRatio": 1.0256,
+          "correlation": 0.767
+        },
+        "redToGreen": {
+          "raw": 0.9948,
+          "stored": 0.9949
+        },
+        "greenToBlue": {
+          "raw": 0.9945,
+          "stored": 0.9942
+        },
+        "redToBlue": {
+          "raw": 0.9788,
+          "stored": 0.9787
+        }
+      }
+    }
+  }
+}
