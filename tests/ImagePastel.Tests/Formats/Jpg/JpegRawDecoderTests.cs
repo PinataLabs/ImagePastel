@@ -3,11 +3,13 @@
 
 using System;
 using System.IO;
+using System.Text;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder.ColorConverters;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Jpg;
@@ -301,20 +303,45 @@ public class JpegRawDecoderTests
         Assert.False(transformZero.Samples.Span.SequenceEqual(plain.Samples.Span));
     }
 
+    // APP14 segments with other data. Two are long enough to hold an Adobe segment, and one is too short.
+    [Theory]
+    [InlineData(TestImages.Jpeg.Baseline.Ycck, "Other-data-14.")]
+    [InlineData(TestImages.Jpeg.Baseline.Ycck, "NotAdobe-012")]
+    [InlineData(TestImages.Jpeg.Baseline.Ycck, "Adob")]
+    [InlineData(TestImages.Jpeg.Baseline.JpegRgb, "Other-data-14.")]
+    [InlineData(TestImages.Jpeg.Baseline.JpegRgb, "NotAdobe-012")]
+    [InlineData(TestImages.Jpeg.Baseline.JpegRgb, "Adob")]
+    public void OtherApp14AfterAdobe_LeavesTheAdobeSegmentInEffect(string file, string otherData)
+    {
+        byte[] original = TestFile.Create(file).Bytes;
+        int frame = FindFrameHeader(original);
+        byte[] other = [0xFF, 0xEE, 0x00, (byte)(otherData.Length + 2), .. Encoding.ASCII.GetBytes(otherData)];
+        byte[] changed = [.. original.AsSpan(0, frame), .. other, .. original.AsSpan(frame)];
+
+        JpegRawImage expected = JpegRawDecoder.Decode(original, null, TestContext.Current.CancellationToken);
+        JpegRawImage actual = JpegRawDecoder.Decode(changed, null, TestContext.Current.CancellationToken);
+
+        Assert.True(expected.HasAdobeMarker);
+        Assert.True(actual.HasAdobeMarker);
+        Assert.Equal(expected.AdobeTransform, actual.AdobeTransform);
+        Assert.Equal(expected.ColorTransform, actual.ColorTransform);
+        Assert.True(actual.Samples.Span.SequenceEqual(expected.Samples.Span), "The samples differ.");
+
+        using Image<Rgb24> expectedImage = Image.Load<Rgb24>(original);
+        using Image<Rgb24> actualImage = Image.Load<Rgb24>(changed);
+        ImageComparer.Exact.VerifySimilarity(expectedImage, actualImage);
+    }
+
     [Fact]
-    public void Decode_ShortApp14AfterAdobe_LeavesTheAdobeSegmentInEffect()
+    public void Decode_TwoAdobeSegments_UsesTheLastOne()
     {
         byte[] jfif = TestFile.Create(TestImages.Jpeg.Baseline.Calliphora).Bytes;
-        byte[] shortApp14 = { 0xFF, 0xEE, 0x00, 0x06, (byte)'A', (byte)'d', (byte)'o', (byte)'b' };
-        byte[] notAdobe = { 0xFF, 0xEE, 0x00, 0x0E, (byte)'N', (byte)'o', (byte)'t', (byte)'A', (byte)'d', 0, 0, 0, 0, 0, 0, 0 };
 
-        JpegRawImage shortLast = JpegRawDecoder.Decode(WithApp14(jfif, AdobeSegment(100, 0), shortApp14), null, TestContext.Current.CancellationToken);
-        JpegRawImage notAdobeLast = JpegRawDecoder.Decode(WithApp14(jfif, AdobeSegment(100, 0), notAdobe), null, TestContext.Current.CancellationToken);
+        JpegRawImage raw = JpegRawDecoder.Decode(WithApp14(jfif, AdobeSegment(100, 0), AdobeSegment(100, 1)), null, TestContext.Current.CancellationToken);
 
-        Assert.True(shortLast.HasAdobeMarker);
-        Assert.Equal(0, shortLast.ColorTransform);
-        Assert.False(notAdobeLast.HasAdobeMarker);
-        Assert.Equal(1, notAdobeLast.ColorTransform);
+        Assert.True(raw.HasAdobeMarker);
+        Assert.Equal(1, raw.AdobeTransform);
+        Assert.Equal(1, raw.ColorTransform);
     }
 
     [Fact]
@@ -370,6 +397,18 @@ public class JpegRawDecoderTests
 
     private static byte[] AdobeSegment(short version, byte transform)
         => new byte[] { 0xFF, 0xEE, 0x00, 0x0E, (byte)'A', (byte)'d', (byte)'o', (byte)'b', (byte)'e', (byte)(version >> 8), (byte)version, 0, 0, 0, 0, transform };
+
+    // Steps over whole segments, because an Exif thumbnail has markers of its own.
+    private static int FindFrameHeader(byte[] jpeg)
+    {
+        int position = 2;
+        while (jpeg[position + 1] is not (0xC0 or 0xC1 or 0xC2))
+        {
+            position += 2 + ((jpeg[position + 2] << 8) | jpeg[position + 3]);
+        }
+
+        return position;
+    }
 
     // Inserts the segments right after SOI.
     private static byte[] WithApp14(byte[] jpeg, params byte[][] segments)

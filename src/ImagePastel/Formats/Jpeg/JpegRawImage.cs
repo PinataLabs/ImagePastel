@@ -41,12 +41,12 @@ public sealed class JpegRawImage
     public ReadOnlyMemory<byte> Samples { get; }
 
     /// <summary>
-    /// Gets a value indicating whether the file has an Adobe APP14 segment that the decoder takes into account. The last
-    /// APP14 segment of at least 12 bytes decides: if it starts with the <c>Adobe</c> identifier it is the segment, and if
-    /// not, there is none. APP14 segments shorter than 12 bytes are skipped, so they leave an earlier segment in effect. A
-    /// segment whose version, flags and transform are all zero is ignored by the decoder and reported as absent. The
-    /// segment decides the colour space of a three- or four-component frame only; a grey frame reports it but is not
-    /// affected by it. <see cref="ColorTransform"/> gives the transform the decoder applied.
+    /// Gets a value indicating whether the file has an Adobe APP14 segment that the decoder takes into account. It is the
+    /// last APP14 segment of at least 12 bytes that starts with the <c>Adobe</c> identifier. Other APP14 segments are
+    /// skipped, so they leave an earlier Adobe segment in effect. If the version, flags and transform of that last
+    /// segment are all zero, the file is read as if it had no Adobe segment. The segment decides the colour space of a
+    /// three- or four-component frame only; a grey frame reports it but is not affected by it.
+    /// <see cref="ColorTransform"/> gives the transform the decoder applied.
     /// </summary>
     public bool HasAdobeMarker { get; }
 

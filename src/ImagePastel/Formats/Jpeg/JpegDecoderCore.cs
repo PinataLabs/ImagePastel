@@ -1159,7 +1159,11 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         stream.Read(this.temp, 0, MarkerLength);
         remaining -= MarkerLength;
 
-        AdobeMarker.TryParse(this.temp, out this.adobe);
+        // Other vendors use APP14 too. Their segments must not discard an Adobe segment before them.
+        if (AdobeMarker.TryParse(this.temp, out AdobeMarker marker))
+        {
+            this.adobe = marker;
+        }
 
         if (remaining > 0)
         {
