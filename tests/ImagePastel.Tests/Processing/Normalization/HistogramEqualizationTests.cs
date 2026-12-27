@@ -343,19 +343,20 @@ public class HistogramEqualizationTests
         }
     }
 
-    // The hashes are of the output before the window got a minimum size (#555).
+    // The hashes for widths 16 and 17, and for 1000x124 with clipping, are of the output before #555. The others are of the
+    // output with a mirrored right edge (#558), which differs from the output before #555 only in the columns near that edge.
     [Theory]
     [InlineData(16, 40, false, "CF15C4D1A18A6F19976E06D992FF018F57C52A897CB1B761BE5FD1AACA481CF7")]
     [InlineData(16, 40, true, "CF15C4D1A18A6F19976E06D992FF018F57C52A897CB1B761BE5FD1AACA481CF7")]
     [InlineData(17, 40, false, "A87A559ADC76ADD975624F2741E1E622079D6CF7085E5325FD2AF273E4130736")]
     [InlineData(17, 40, true, "A87A559ADC76ADD975624F2741E1E622079D6CF7085E5325FD2AF273E4130736")]
-    [InlineData(40, 40, false, "DAD019AA92CF5043A2B5BC2826F019C3124A2231AB85947C32BD6149B86D37CA")]
-    [InlineData(40, 40, true, "1DC113596C47DD4FAFF988F0F35661B445BEBBCEA7EDE86E324A647664DB8FF4")]
-    [InlineData(100, 12, false, "DC871B7983D286152868765909A3C61388D323F12540253319B33DFE45AA877F")]
-    [InlineData(100, 12, true, "B4FAFBA7FFBEF66EAC527DE2A59A4EEB94E1E4C5C863D5F1572B0CE6C46C2027")]
-    [InlineData(1000, 124, false, "7170A18251A10C4A83DA1EDE80EA27237E2A425C3822D02E29829C6A98CEBE45")]
+    [InlineData(40, 40, false, "4545C8C74AE13A9093881FFB68F30E68A749C2933090C4DBE84DD3ACD1C80DA1")]
+    [InlineData(40, 40, true, "0A443B5E5A2F824764BBA4A84D64970E4BF2505CEE43AF4F7B1C6063C2C5E697")]
+    [InlineData(100, 12, false, "4813C2DE10BBD215DC22F443D86E5BD7A08CE44C8B351EA3222100A6A7CC971F")]
+    [InlineData(100, 12, true, "028E7BE4ADB8D4CB947A0C8DA2E84C9A90122E40DC101B18DD5E0CEBDF4C649F")]
+    [InlineData(1000, 124, false, "581111EAD2641A511557FEACCBDEFEF55F40ED4CF43278D8EA7DDFD58B2339E6")]
     [InlineData(1000, 124, true, "014F3904BF674F46E0D2BC267CB79F5D4527A2C256699C9B03E0EE45E0887926")]
-    public void HistogramEqualization_SlidingWindow_LargeEnoughImage_KeepsPixels(int width, int height, bool clipHistogram, string expectedHash)
+    public void HistogramEqualization_SlidingWindow_LargeEnoughImage_GivesPinnedPixels(int width, int height, bool clipHistogram, string expectedHash)
         => Assert.Equal(expectedHash, GetPatternHash(HistogramEqualizationMethod.AdaptiveSlidingWindow, width, height, clipHistogram));
 
     // A tile has a minimum size, and the last tile of a row or column can have fewer pixels than the others.

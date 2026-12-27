@@ -215,7 +215,7 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : Ada
                 if (dx >= source.Width)
                 {
                     int diff = dx - source.Width;
-                    rowPixels[idx] = source[dx - diff - 1, y].ToScaledVector4();
+                    rowPixels[idx] = source[source.Width - diff - 1, y].ToScaledVector4();
                 }
                 else
                 {
