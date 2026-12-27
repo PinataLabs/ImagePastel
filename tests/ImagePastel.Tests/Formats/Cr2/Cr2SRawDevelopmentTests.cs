@@ -88,6 +88,10 @@ public class Cr2SRawDevelopmentTests
     }
 
     [Fact]
+    public void Demosaic_UnknownQuality_IsRefusedAsForARawMosaic()
+        => Assert.Throws<ArgumentOutOfRangeException>(() => Develop(new RawDevelopmentOptions { Demosaic = (RawDemosaicQuality)99 }).Dispose());
+
+    [Fact]
     public void AnotherPixelType_IsConvertedTo()
     {
         using Image<Rgba32> image = new Cr2Decoder().Decode<Rgba32>(Configuration.Default, new MemoryStream(Sample.Value), CancellationToken);
