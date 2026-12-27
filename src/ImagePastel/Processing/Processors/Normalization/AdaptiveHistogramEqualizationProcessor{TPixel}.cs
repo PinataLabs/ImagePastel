@@ -18,7 +18,7 @@ namespace PinataLabs.ImagePastel.Processing.Processors.Normalization;
 /// To calculate the final equalized pixel value, the cdf value of four adjacent tiles will be interpolated.
 /// </summary>
 /// <typeparam name="TPixel">The pixel format.</typeparam>
-internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualizationProcessor<TPixel>
+internal class AdaptiveHistogramEqualizationProcessor<TPixel> : AdaptiveHistogramEqualizationProcessorBase<TPixel>
     where TPixel : unmanaged, IPixel<TPixel>
 {
     /// <summary>
@@ -54,7 +54,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
     private int Tiles { get; }
 
     /// <inheritdoc/>
-    protected override void OnFrameApply(ImageFrame<TPixel> source)
+    protected override void EqualizeFrame(ImageFrame<TPixel> source)
     {
         int sourceWidth = source.Width;
         int sourceHeight = source.Height;
