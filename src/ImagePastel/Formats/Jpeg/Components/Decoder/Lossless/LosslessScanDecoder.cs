@@ -36,6 +36,8 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
 
     private readonly ScanComponent[] scanComponents = new ScanComponent[MaxScanComponents];
 
+    private LosslessPrediction prediction;
+
     private JpegFrame header;
 
     private LosslessJpegFrame frame;
@@ -100,6 +102,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
     /// <param name="tables">The result of <see cref="LoadTables"/> whose tables apply until the stream defines others, or null.</param>
     /// <param name="selectRows">The function that limits the frame, or null. See <see cref="JpegDecoderCore.SelectRows"/>.</param>
+    /// <param name="prediction">Which samples of a component with more than one line in an MCU predict from each other.</param>
     /// <returns>The decoded frame. The caller disposes it.</returns>
     /// <exception cref="InvalidImageContentException">The stream is not a valid lossless JPEG.</exception>
     /// <exception cref="InvalidMemoryOperationException">The frame exceeds <see cref="LosslessJpegFrame.MaxSamples"/>.</exception>
@@ -109,9 +112,10 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
         BufferedReadStream stream,
         CancellationToken cancellationToken,
         LosslessScanDecoder tables = null,
-        Func<JpegFrame, int> selectRows = null)
+        Func<JpegFrame, int> selectRows = null,
+        LosslessPrediction prediction = LosslessPrediction.ComponentLines)
     {
-        var scanDecoder = new LosslessScanDecoder(configuration.MemoryAllocator, stream, cancellationToken);
+        var scanDecoder = new LosslessScanDecoder(configuration.MemoryAllocator, stream, cancellationToken) { prediction = prediction };
         using var decoder = new JpegDecoderCore(configuration, new JpegDecoder { IgnoreMetadata = true }) { SelectRows = selectRows };
         try
         {
@@ -144,7 +148,7 @@ internal sealed class LosslessScanDecoder : IJpegScanDecoder
     public void InjectFrameData(JpegFrame frame, IRawJpegData jpegData)
     {
         this.header = frame;
-        this.frame = new LosslessJpegFrame(this.allocator, frame);
+        this.frame = new LosslessJpegFrame(this.allocator, frame, this.prediction);
     }
 
     /// <inheritdoc/>

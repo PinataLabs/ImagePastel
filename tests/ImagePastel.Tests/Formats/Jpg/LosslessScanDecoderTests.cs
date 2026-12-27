@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder.Lossless;
 using PinataLabs.ImagePastel.IO;
 using Xunit;
@@ -108,6 +109,31 @@ public partial class LosslessScanDecoderTests
         }
     }
 
+    // A 4x4 frame of 8 bits with 2x2 luma, so two MCUs of six samples a row. Every luma sample is one more than
+    // its prediction and every chroma sample equals it. The predictor is 1, and the first prediction is 128.
+    [Fact]
+    public void DecodeFrame_CodedOrder_PredictsTheSecondLineOfAnMcuFromTheEndOfItsFirst()
+    {
+        byte[] jpeg = new byte[] { 0xFF, JpegConstants.Markers.SOI }
+            .Concat(new byte[] { 0xFF, JpegConstants.Markers.SOF3, 0, 17, 8, 0, 4, 0, 4, 3, 1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0 })
+            .Concat(new byte[] { 0xFF, JpegConstants.Markers.DHT, 0, 21, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 })
+            .Concat(new byte[] { 0xFF, JpegConstants.Markers.SOS, 0, 12, 3, 1, 0, 2, 0, 3, 0, 1, 0, 0 })
+
+            // An MCU is 011 four times, a difference of one, then 00 twice, a difference of zero.
+            .Concat(Enumerable.Repeat(new byte[] { 0x6D, 0xB0 }, 4).SelectMany(mcu => mcu))
+            .Concat(new byte[] { 0xFF, JpegConstants.Markers.EOI })
+            .ToArray();
+
+        using LosslessJpegFrame coded = Decode(jpeg, TestContext.Current.CancellationToken, LosslessPrediction.CodedOrder);
+        using LosslessJpegFrame lines = Decode(jpeg, TestContext.Current.CancellationToken, LosslessPrediction.ComponentLines);
+
+        Assert.Equal(new ushort[] { 129, 130, 131, 132, 128, 128, 133, 134, 135, 136, 128, 128 }, coded.Samples.DangerousGetRowSpan(0).ToArray());
+        Assert.Equal(new ushort[] { 130, 131, 132, 133, 128, 128, 134, 135, 136, 137, 128, 128 }, coded.Samples.DangerousGetRowSpan(1).ToArray());
+        Assert.Equal(new ushort[] { 129, 130, 130, 131, 128, 128, 131, 132, 132, 133, 128, 128 }, lines.Samples.DangerousGetRowSpan(0).ToArray());
+        Assert.Equal(new ushort[] { 131, 132, 132, 133, 128, 128, 133, 134, 134, 135, 128, 128 }, lines.Samples.DangerousGetRowSpan(1).ToArray());
+        Assert.True(coded.IsComplete);
+    }
+
     [Fact]
     public void EveryCommittedImageIsTested()
     {
@@ -120,11 +146,11 @@ public partial class LosslessScanDecoderTests
 
     private static byte[] ReadImage(string name) => TestFile.Create(Directory + name + ".jpg").Bytes;
 
-    private static LosslessJpegFrame Decode(byte[] jpeg, CancellationToken cancellationToken)
+    private static LosslessJpegFrame Decode(byte[] jpeg, CancellationToken cancellationToken, LosslessPrediction prediction = LosslessPrediction.ComponentLines)
     {
         using var memoryStream = new MemoryStream(jpeg);
         using var stream = new BufferedReadStream(Configuration.Default, memoryStream);
-        return LosslessScanDecoder.DecodeFrame(Configuration.Default, stream, cancellationToken);
+        return LosslessScanDecoder.DecodeFrame(Configuration.Default, stream, cancellationToken, prediction: prediction);
     }
 
     /// <summary>

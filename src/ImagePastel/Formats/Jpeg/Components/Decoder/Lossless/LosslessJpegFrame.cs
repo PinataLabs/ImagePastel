@@ -22,8 +22,9 @@ internal sealed class LosslessJpegFrame : IDisposable
     /// </summary>
     /// <param name="allocator">The allocator of the sample buffer.</param>
     /// <param name="frame">The parsed frame header.</param>
+    /// <param name="prediction">Which samples of a component with more than one line in an MCU predict from each other.</param>
     /// <exception cref="InvalidMemoryOperationException">The frame needs more than <see cref="MaxSamples"/> samples.</exception>
-    public LosslessJpegFrame(MemoryAllocator allocator, JpegFrame frame)
+    public LosslessJpegFrame(MemoryAllocator allocator, JpegFrame frame, LosslessPrediction prediction = LosslessPrediction.ComponentLines)
     {
         this.Width = frame.PixelWidth;
         this.Height = frame.PixelHeight;
@@ -59,20 +60,25 @@ internal sealed class LosslessJpegFrame : IDisposable
             int h = component.HorizontalSamplingFactor;
             int v = component.VerticalSamplingFactor;
 
+            // ITU T.81 A.1.1: component dimensions are ceil(X * Hi / Hmax) by ceil(Y * Vi / Vmax).
+            int width = DivideCeil(this.Width * h, maxH);
+            int height = DivideCeil(this.Height * v, maxV);
+            if (prediction == LosslessPrediction.CodedOrder)
+            {
+                // The samples of an MCU keep their places in the buffer, so only their neighbours change.
+                h *= v;
+                v = 1;
+                width = this.McusPerLine * h;
+                height = this.McusPerColumn;
+            }
+
             int[] sampleColumns = new int[this.McusPerLine * h];
             for (int x = 0; x < sampleColumns.Length; x++)
             {
                 sampleColumns[x] = ((x / h) * samplesPerMcu) + mcuOffset + (x % h);
             }
 
-            // ITU T.81 A.1.1: component dimensions are ceil(X * Hi / Hmax) by ceil(Y * Vi / Vmax).
-            this.Components[i] = new LosslessJpegComponent(
-                component.Id,
-                h,
-                v,
-                DivideCeil(this.Width * h, maxH),
-                DivideCeil(this.Height * v, maxV),
-                sampleColumns);
+            this.Components[i] = new LosslessJpegComponent(component.Id, h, v, width, height, sampleColumns);
 
             mcuOffset += h * v;
         }
