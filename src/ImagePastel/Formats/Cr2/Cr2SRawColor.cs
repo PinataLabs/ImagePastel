@@ -13,15 +13,14 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 internal readonly struct Cr2SRawColor
 {
     /// <summary>
-    /// The value of a colour difference of zero on the 40D and 5D Mark III samples. The 5D Mark III sample
-    /// shows it: its blown highlights, which the camera stores without colour, hold exactly this value in
-    /// both differences.
+    /// The value of a colour difference of zero with the <see cref="Cr2SRawMatrix.FullDifference"/> matrix. The
+    /// 5D Mark III and 5DS samples show it: their blown highlights, which the camera stores without colour, hold
+    /// exactly this value in both differences.
     /// </summary>
     public const int ChromaMidpoint = 16384;
 
     /// <summary>
-    /// The luma of white, above black, of a layout with no clipped sample. LibRaw 0.22.3 puts white there on
-    /// all four samples, so such a photo is as bright as LibRaw makes it.
+    /// The luma of white, above black, where LibRaw 0.22.3 puts it on every sample.
     /// </summary>
     public const int ReferenceWhite = 14348;
 
@@ -35,8 +34,10 @@ internal readonly struct Cr2SRawColor
     }
 
     /// <summary>
-    /// Gets what the layout of an unknown camera generation is taken to be: the layout of the newest
-    /// generation with a sample, the EOS 5D Mark III. No sample supports it for any other camera.
+    /// Gets what a ColorData version without a <see cref="Cr2SRawLayout"/> is taken to be: the matrix, the black and
+    /// the chroma zero that every known version from 10 on has. No sample supports it. With the layout
+    /// of the EOS 40D a photo comes out hazy this way, and with that of the EOS 50D almost grey, and nothing in the
+    /// file tells the matrices apart (build/cr2-sraw.md).
     /// </summary>
     public static Cr2SRawColor Unknown => new(0, ReferenceWhite, ChromaMidpoint, Cr2SRawMatrix.FullDifference, null);
 

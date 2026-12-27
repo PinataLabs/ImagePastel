@@ -152,8 +152,14 @@ public class Cr2SRawConverterTests
     [Theory]
     [InlineData(3, 512 + 14348)]
     [InlineData(6, 12930)]
-    [InlineData(10, 13354)]
     [InlineData(7, 14348)]
+    [InlineData(9, 14348)]
+    [InlineData(10, 13354)]
+    [InlineData(11, 14348)]
+    [InlineData(12, 13408)]
+    [InlineData(13, 13920)]
+    [InlineData(15, 14348)]
+    [InlineData(8, 14348)]
     public void DetectWhite_NoClippedHighlight_IsThatOfTheColorDataVersion(ushort version, int expected)
     {
         using Cr2YccImage image = Flat(64, 64, 3000);
@@ -163,13 +169,17 @@ public class Cr2SRawConverterTests
         Assert.Equal(expected, white);
     }
 
-    // The clip luma and the colour differences there of the 50D, 5D Mark III and EOS 6D files (build/cr2-sraw.md).
+    // The clip luma and the colour differences there of the 50D, 5D Mark III, EOS 6D, 5DS, EOS-1D X Mark II and
+    // 5D Mark IV files (build/cr2-sraw.md).
     // Twenty pixels are five at each CFA place, too few for RawWhiteLevel.
     [Theory]
     [InlineData(6, 12930, 18, 24)]
     [InlineData(6, 12932, 19, 24)]
     [InlineData(10, 13450, 0, 0)]
     [InlineData(10, 13354, 0, 0)]
+    [InlineData(12, 13408, 0, 0)]
+    [InlineData(13, 13920, 876, 876)]
+    [InlineData(13, 14708, 384, 384)]
     public void FewBlownPixels_DevelopToNeutralWhiteUnderAnyWhiteBalance(ushort version, ushort clip, int cb, int cr)
     {
         Cr2SRawColor color = ReadColor(version);
@@ -238,12 +248,12 @@ public class Cr2SRawConverterTests
         Assert.Equal(0.6F, planes.Plane(2)[0, 2], Tolerance);
     }
 
-    // The tolerance is a sixteenth of the range from black to white.
+    // The tolerance is a twelfth of the range from black to white.
     [Theory]
-    [InlineData(-124, true)]
-    [InlineData(124, true)]
-    [InlineData(-126, false)]
-    [InlineData(126, false)]
+    [InlineData(-166, true)]
+    [InlineData(166, true)]
+    [InlineData(-167, false)]
+    [InlineData(167, false)]
     public void ToCameraRgb_LumaAtWhite_IsLiftedOnlyNearNoColour(int cr, bool lifted)
     {
         var color = new Cr2SRawColor(500, Cr2SRawColor.ReferenceWhite, Zero, Cr2SRawMatrix.FullDifference, new Vector3(0.5F, 1, 0.5F));
@@ -269,16 +279,16 @@ public class Cr2SRawConverterTests
         Assert.Equal(14348, white);
     }
 
-    // How the 40D sample is read once its ColorData has another version, with the levels of the 5D Mark III sample
-    // where version 10 holds them.
+    // How the 40D sample is read once its ColorData has another version. Its own levels lie where versions 3 to 9 hold
+    // them, and those of the 5D Mark III sample are put where a later version does.
     private static Cr2SRawColor ReadColor(ushort version)
     {
         Cr2FileEditor file = Cr2FileEditor.Load("eos-40d-sraw2");
         file.SetUInt16(file.ColorData, version);
         ushort[] levels = { 836, 1170, 1170, 437 };
-        for (int i = 0; version == 10 && i < levels.Length; i++)
+        for (int i = 0; version >= 10 && i < levels.Length; i++)
         {
-            file.SetUInt16(file.ColorData + ((0x7B + i) * sizeof(ushort)), levels[i]);
+            file.SetUInt16(file.ColorData + (((version < 12 ? 0x7B : 0x80) + i) * sizeof(ushort)), levels[i]);
         }
 
         using var stream = new BufferedReadStream(Configuration.Default, new MemoryStream(file.Bytes));

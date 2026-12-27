@@ -2,7 +2,7 @@
 """Refits how a Canon sRAW or mRAW file stores its colours, from the sample files alone.
 
 For each sRAW and mRAW sample of tests/Images/Input/Cr2/source.json the script reads the stored luma and
-colour differences with its own lossless JPEG reader (ITU T.81, plus the two Canon deviations the samples
+colour differences with its own lossless JPEG reader (ITU T.81, plus the Canon deviations the samples
 show), runs the pinned LibRaw dcraw_emu as a black box, and fits LibRaw's unconverted and converted output
 against the stored samples. It then checks the result against the raw file of the same scene, which LibRaw's
 sRAW handling plays no part in. See build/cr2-sraw.md for what each number settles.
@@ -35,19 +35,44 @@ PAIRS = {
     "eos-50d-sraw2": "eos-50d",
     "eos-50d-mraw": "eos-50d",
     "eos-5d-mark-iii-sraw2": "eos-5d-mark-iii",
+    "eos-7d-sraw2": "eos-7d",
+    "eos-60d-sraw2": "eos-60d",
+    "eos-7d-mark-ii-mraw": "eos-7d-mark-ii",
+    "eos-5ds-sraw2": "eos-5ds",
+    "eos-5d-mark-iv-mraw": "eos-5d-mark-iv",
+    "eos-6d-mark-ii-sraw2": "eos-6d-mark-ii",
 }
+
+# Raw files that only this script uses, so they are not samples of the corpus. All are CC0 1.0 files of
+# raw.pixls.us, from the same contributor as the sRAW sample.
+RAW_ONLY_HERE = [
+    {"id": "eos-7d", "url": "https://raw.pixls.us/getfile.php/131/nice/Canon%20-%20EOS%207D%20-%20RAW%20%283%3A2%29.CR2",
+     "sha256": "b5e47c5fcf7332ac03e0134926f17a338a42e68c1fd7f83e16f45f4b767544e8"},
+    {"id": "eos-60d", "url": "https://raw.pixls.us/getfile.php/993/nice/Canon%20-%20EOS%2060D%20-%20RAW%20%283%3A2%29.CR2",
+     "sha256": "865236ece3bf1f2f19a15001a8f0f99badf71e34b9eed1fead04d15daf87a154"},
+    {"id": "eos-5ds", "url": "https://raw.pixls.us/getfile.php/2083/nice/Canon%20-%20EOS%205DS%20-%20RAW%20%283%3A2%29.CR2",
+     "sha256": "3fdb8b7ada3b4a69ed5756fa814bee9bd51c1c22b40e70252a46890e2855df07"},
+    {"id": "eos-6d-mark-ii", "url": "https://raw.pixls.us/getfile.php/1625/nice/Canon%20-%20EOS%206D%20Mark%20II%20-%20RAW%20%283%3A2%29.CR2",
+     "sha256": "712815b910fa473f7aaeb97c0804292d996b16dd6b974a3ab9a7195a2e41d90c"},
+]
 
 CHROMA_MIDPOINT = 16384
 LEVEL_UNIT = 1024
 
-# What ships in src/ImagePastel/Formats/Cr2: Cr2ColorData.ReadSRawColor and Cr2SRawConverter. The script
+# What ships in src/ImagePastel/Formats/Cr2: Cr2SRawLayout and Cr2SRawConverter. The script
 # reports how far each fit lies from these, and uses them for the check against the raw file.
 # ColorData version: (index of the levels, luma of black, drop of the chroma zero per luma row, matrix, white of a
 # file that shows no clip).
 SHIPPED_LAYOUTS = {
     3: (0x4E, 512, 0, "FullDifference", 512 + 14348),
     6: (0x4E, 0, 2, "QuarterDifference", 12930),
+    7: (0x4E, 0, 1, "QuarterDifference", 14348),
+    9: (0x4E, 0, 1, "QuarterDifference", 14348),
     10: (0x7B, 0, 0, "FullDifference", 13354),
+    11: (0x7B, 0, 0, "FullDifference", 14348),
+    12: (0x80, 0, 0, "FullDifference", 13408),
+    13: (0x80, 0, 0, "FullDifference", 13920),
+    15: (0x80, 0, 0, "FullDifference", 14348),
 }
 SHIPPED_MATRICES = {
     "FullDifference": [[0.0, 1.0], [-0.18992, -0.49994], [1.0, 0.0]],
@@ -88,12 +113,12 @@ def read_longs(data, entry):
     return list(struct.unpack_from(f"<{n}I", data, inline if n * 4 <= 4 else value))
 
 
-def color_data(data):
-    """MakerNote tag 0x4001 as unsigned 16-bit values (ExifTool: Canon ColorData)."""
+def maker_note_shorts(data, tag):
+    """The 16-bit values of a tag of Canon's MakerNote."""
     ifd0 = read_ifd(data, struct.unpack_from("<I", data, 4)[0])
     exif = read_ifd(data, ifd0[0x8769][2])
     maker_note = read_ifd(data, exif[0x927C][2])
-    return read_shorts(data, maker_note[0x4001])
+    return read_shorts(data, maker_note[tag])
 
 
 def parse_lossless_jpeg(data, start, end):
@@ -179,9 +204,15 @@ class Stored:
         if len(sampling) != 3 or sampling[1:] != [(1, 1), (1, 1)]:
             raise SystemExit(f"{path} is not an sRAW or mRAW file")
         self.h, self.v = sampling[0]
-        self.mcus_per_line = samples // self.h
-        self.mcu_rows = lines // self.v
-        self.color_data = color_data(data)
+        # ExifTool's names of the MakerNote tags: 0x00E0 is SensorInfo, with the width and height at 1 and 2,
+        # and 0x4001 is ColorData.
+        sensor_width, sensor_height = maker_note_shorts(data, 0xE0)[1:3]
+        self.color_data = maker_note_shorts(data, 0x4001)
+        self.frame = [samples, lines]
+        self.scan_mcus_per_line, self.scan_mcu_rows = samples // self.h, lines // self.v
+        self.mcus_per_line, self.mcu_rows = sensor_width // self.h, sensor_height // self.v
+        if self.scan_mcus_per_line * self.scan_mcu_rows != self.mcus_per_line * self.mcu_rows:
+            raise SystemExit(f"{path}: a frame of {samples}x{lines} does not hold the {sensor_width}x{sensor_height} image")
         lookups = {slot: huffman_lookup(*table) for slot, table in tables.items()}
         per_mcu = [lookups[selectors[0]]] * (self.h * self.v) + [lookups[selectors[1]], lookups[selectors[2]]]
         differences = decode_differences(entropy, per_mcu, self.mcus_per_line * self.mcu_rows)
@@ -202,7 +233,7 @@ class Stored:
         count as one line of luma, so a luma sample predicts from the luma sample coded before it, and the
         first of an MCU row from the first of the MCU row above. The two orders are the same for 2x1.
         """
-        h, v, per_line, rows = self.h, self.v, self.mcus_per_line, self.mcu_rows
+        h, v, per_line, rows = self.h, self.v, self.scan_mcus_per_line, self.scan_mcu_rows
         luma = [array.array("H", bytes(2 * per_line * h)) for _ in range(rows * v)]
         cb = [array.array("H", bytes(2 * per_line)) for _ in range(rows)]
         cr = [array.array("H", bytes(2 * per_line)) for _ in range(rows)]
@@ -239,8 +270,9 @@ class Stored:
         return luma, cb, cr
 
     def unslice(self, luma, cb, cr):
-        """Moves each MCU to its place. The scan holds the first slice top to bottom, then the slice to its
-        right. The slice widths of tag 0xC640 count samples, so an MCU of n samples takes n of them."""
+        """Moves each MCU to its place. The scan is one run of MCUs, whatever the shape of its frame: the
+        first slice of the image top to bottom, then the slice to its right. The slice widths of tag 0xC640
+        count samples, so an MCU of n samples takes n of them."""
         h, v, per_line, rows = self.h, self.v, self.mcus_per_line, self.mcu_rows
         per_mcu = h * v + 2
         count, width, last = self.slices
@@ -255,8 +287,8 @@ class Stored:
             for r in range(rows):
                 done = 0
                 while done < slice_width:
-                    scan_row, scan_mcu = divmod(k, per_line)
-                    n = min(slice_width - done, per_line - scan_mcu)
+                    scan_row, scan_mcu = divmod(k, self.scan_mcus_per_line)
+                    n = min(slice_width - done, self.scan_mcus_per_line - scan_mcu)
                     at = left + done
                     out_cb[r][at:at + n] = cb[scan_row][scan_mcu:scan_mcu + n]
                     out_cr[r][at:at + n] = cr[scan_row][scan_mcu:scan_mcu + n]
@@ -406,7 +438,26 @@ def highest_luma(stored):
                 cr.append(stored.cr[y // stored.v][x // stored.h] - CHROMA_MIDPOINT)
     cb.sort()
     cr.sort()
-    return {"luma": value, "pixels": count, "highest": top, "cbMedian": cb[len(cb) // 2], "crMedian": cr[len(cr) // 2]}
+    middle = len(cb) // 2
+    return {"luma": value, "pixels": count, "highest": top, "cbMedian": cb[middle] if cb else None, "crMedian": cr[middle] if cr else None}
+
+
+def darkest_groups(stored):
+    """The mean colour differences of the darkest groups of pixels, at least 200 and one in 2000. Where the scene is
+    black, they show the zero of the colour differences, without LibRaw."""
+    groups = []
+    for y, (cb, cr) in enumerate(zip(stored.cb, stored.cr)):
+        lines = stored.luma[y * stored.v:(y + 1) * stored.v]
+        for x in range(stored.width // stored.h):
+            groups.append((sum(sum(line[x * stored.h:(x + 1) * stored.h]) for line in lines), cb[x], cr[x]))
+    groups.sort()
+    # Every group as dark as the last one counts, so the order of the ties does not matter.
+    limit = groups[max(200, len(groups) // 2000) - 1][0]
+    darkest = [group for group in groups if group[0] <= limit]
+    n = len(darkest)
+    return {"groups": n, "lumaMean": round(sum(g[0] for g in darkest) / n / (stored.h * stored.v), 1),
+            "cbMean": round(sum(g[1] for g in darkest) / n - CHROMA_MIDPOINT, 2),
+            "crMean": round(sum(g[2] for g in darkest) / n - CHROMA_MIDPOINT, 2)}
 
 
 def blown_pixels(stored, layout, highest):
@@ -560,8 +611,8 @@ def analyse(corpus, tools, sample_id, paths, work):
     layout = SHIPPED_LAYOUTS[version]
     levels = stored.color_data[layout[0]:layout[0] + 4]
     record = {"sampling": f"{stored.h}x{stored.v}", "stored": [stored.mcus_per_line * stored.h, stored.height],
-              "imageArea": [stored.width, stored.height], "slices": stored.slices,
-              "colorDataVersion": version, "levels": levels}
+              "frame": stored.frame, "imageArea": [stored.width, stored.height], "slices": stored.slices,
+              "colorDataVersion": version, "levelsIndex": layout[0], "levels": levels}
 
     plain = libraw_image(corpus, dcraw_emu, path, work, ["-dsrawrgb2"])
     record["storedSamples"] = compare_planes(stored, plain)
@@ -590,6 +641,7 @@ def analyse(corpus, tools, sample_id, paths, work):
     conversion["lumaBlack"] = round(black, 2)
     conversion["cbZero"] = round(CHROMA_MIDPOINT + zero_cb, 2)
     conversion["crZero"] = round(CHROMA_MIDPOINT + zero_cr, 2)
+    conversion["shippedMatrix"] = layout[3]
     conversion["shippedLumaBlack"] = layout[1]
     conversion["shippedChromaZero"] = CHROMA_MIDPOINT - layout[2] * stored.v
     # LibRaw's gain is level / 1024 times 65535 / white: the white that LibRaw's output is scaled to.
@@ -599,6 +651,7 @@ def analyse(corpus, tools, sample_id, paths, work):
     record["highestLuma"] = highest_luma(stored)
     record["blownPixels"] = blown_pixels(stored, layout, record["highestLuma"])
     record["shippedUnclippedWhite"] = layout[4]
+    record["darkestGroups"] = darkest_groups(stored)
 
     scale = [levels[0] / LEVEL_UNIT, (levels[1] + levels[2]) / 2 / LEVEL_UNIT, levels[3] / LEVEL_UNIT]
     raw, black, highest = raw_cells(corpus, unprocessed_raw, paths[PAIRS[sample_id]], work)
@@ -617,7 +670,8 @@ def main():
     corpus = load_corpus_script()
     manifest = json.loads((corpus.CORPUS / "source.json").read_text(encoding="utf-8"))
     wanted = set(PAIRS) | set(PAIRS.values())
-    paths = {s["id"]: corpus.ensure_sample(s) for s in manifest["samples"] if s["id"] in wanted}
+    only_here = [{**s, "fileName": f"{s['id']}.cr2", "tier": "Fetched"} for s in RAW_ONLY_HERE]
+    paths = {s["id"]: corpus.ensure_sample(s) for s in manifest["samples"] + only_here if s["id"] in wanted}
     tools = corpus.ensure_tools(args.tools_dir)
 
     report = {"tools": {"libraw": corpus.LIBRAW_VERSION}, "samples": {}}
@@ -633,6 +687,7 @@ def main():
             print(f"  luma black {conversion['lumaBlack']}, zero of Cb {conversion['cbZero']}, of Cr {conversion['crZero']}, LibRaw's white {conversion['libRawWhite']}")
             print(f"  highest luma {record['highestLuma']}, siting {record['siting']}")
             print(f"  blown pixels {record['blownPixels']}, white without a clip {record['shippedUnclippedWhite']}")
+            print(f"  darkest groups {record['darkestGroups']}")
             print(f"  raw file {record['rawFileOfTheSameScene']}")
 
     text = json.dumps(report, indent=2) + "\n"

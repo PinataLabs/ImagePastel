@@ -10,13 +10,14 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 internal enum Cr2SRawMatrix
 {
     /// <summary>
-    /// The colour differences are blue minus luma and red minus luma at full size (the EOS 40D and
-    /// EOS 5D Mark III samples).
+    /// The colour differences are blue minus luma and red minus luma at full size (the EOS 40D sample, and
+    /// those from the EOS 5D Mark III on).
     /// </summary>
     FullDifference,
 
     /// <summary>
-    /// The colour differences are about a quarter of the size JFIF gives them (the EOS 50D samples).
+    /// The colour differences are about a quarter of the size JFIF gives them (the EOS 50D, 7D
+    /// and 60D samples).
     /// </summary>
     QuarterDifference,
 }

@@ -42,6 +42,8 @@ public class Cr2ColorMatrixTests
         ["eos-5d-mark-iii-sraw2"] = Cr2ColorMatrixSource.Model,
         ["eos-5d-mark-iv"] = Cr2ColorMatrixSource.Model,
         ["eos-5d-mark-iv-dpr"] = Cr2ColorMatrixSource.Model,
+        ["eos-5d-mark-iv-mraw"] = Cr2ColorMatrixSource.Model,
+        ["eos-5ds-sraw2"] = Cr2ColorMatrixSource.Model,
         ["eos-800d"] = Cr2ColorMatrixSource.SensorSibling,
         ["powershot-g12"] = Cr2ColorMatrixSource.SensorSibling,
     };

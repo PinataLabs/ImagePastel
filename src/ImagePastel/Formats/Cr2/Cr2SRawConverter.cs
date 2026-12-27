@@ -15,7 +15,7 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 /// and 1 as the saturation level, as <see cref="RawDeveloper"/> takes it after demosaicing.
 /// </summary>
 /// <remarks>
-/// Every number here comes from the four sample files (build/cr2-sraw.md), fitted against the output of
+/// Every number here comes from the sample files (build/cr2-sraw.md), fitted against the output of
 /// LibRaw 0.22.3 and checked against raw files of the same scenes.
 /// </remarks>
 internal static class Cr2SRawConverter
@@ -23,21 +23,21 @@ internal static class Cr2SRawConverter
     private const int RowBand = 32;
 
     /// <summary>
-    /// The highest luma that can be a clipped highlight. On the three cameras with a sample, the stored image
+    /// The highest luma that can be a clipped highlight. On the cameras with a sample, the stored image
     /// times <see cref="Cr2SRawColor.CameraScale"/> is in the counts of the camera's 14-bit raw mosaic.
     /// </summary>
     private const int MaxLuma = (1 << 14) - 1;
 
     /// <summary>
     /// How far a channel may lie from luma where a colour difference counts as colourless, as a share of the
-    /// range from black to white. For each blown pixel of the samples, the least coloured of the stored colour
-    /// differences around it has a share of at most 0.037, and 0.050 in the other files that were measured
-    /// (build/cr2-sraw.md).
+    /// range from black to white. For each blown pixel of the measured files, the least coloured of the stored colour
+    /// differences around it has a share of at most 0.076, and most blown pixels of the EOS-1D X Mark II have 0.063
+    /// (build/cr2-sraw.md). The EOS 7D is the exception: its blown pixels keep a colour.
     /// </summary>
-    private const float ColourlessTolerance = 1 / 16F;
+    private const float ColourlessTolerance = 1 / 12F;
 
     // Rows are red, green and blue; columns are luma, the blue difference and the red difference.
-    // Residuals of the fit: at most 5.2 of 65535 on any sample.
+    // Residuals of the fit: at most 5.3 of 65535 on any sample.
     private static readonly float[] FullDifference =
     {
         1, 0, 1,
@@ -56,7 +56,7 @@ internal static class Cr2SRawConverter
     /// Finds the luma at which the camera clipped the highlights.
     /// </summary>
     /// <remarks>
-    /// The camera stores a blown highlight as one luma value with no colour: 13450 on the 5D Mark III
+    /// The camera stores a blown highlight as one luma value with little or no colour: 13450 on the 5D Mark III
     /// sample, 12932 on the 50D sRAW sample and 12930 to 12932 on the 50D mRAW sample. That value is close
     /// to where the sensor saturates in a raw file of the same camera (13417 and 12117 to 12409 above
     /// black), so it is the saturation level of the developed image, as the clip of the photosites is for
