@@ -1,6 +1,8 @@
 // Copyright (c) Six Labors.
 // Licensed under the Apache License, Version 2.0.
 
+using System;
+using System.Security.Cryptography;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Processing;
 using PinataLabs.ImagePastel.Processing.Processors.Normalization;
@@ -291,6 +293,96 @@ public class HistogramEqualizationTests
 
         Assert.Equal(new L8(0), image[20, 20]);
         Assert.Equal(new L8(255), image[21, 20]);
+    }
+
+    [Theory]
+    [InlineData(1, 40)]
+    [InlineData(6, 40)]
+    [InlineData(10, 40)]
+    [InlineData(15, 40)]
+    [InlineData(40, 1)]
+    [InlineData(40, 3)]
+    [InlineData(100, 11)]
+    [InlineData(1000, 50)]
+    public void HistogramEqualization_SlidingWindow_SmallImage_UsesTheFullRange(int width, int height)
+    {
+        using var image = new Image<L8>(width, height);
+        FillAlternating(image);
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveSlidingWindow, NumberOfTiles = 8 }));
+
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < image.Width; x++)
+            {
+                Assert.Equal(new L8((x + y) % 2 == 0 ? (byte)0 : (byte)255), image[x, y]);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1, 40)]
+    [InlineData(6, 40)]
+    [InlineData(10, 40)]
+    [InlineData(15, 40)]
+    [InlineData(40, 1)]
+    [InlineData(40, 3)]
+    [InlineData(100, 11)]
+    [InlineData(1000, 50)]
+    public void HistogramEqualization_SlidingWindow_SmallImage_DoesNotThrow(int width, int height)
+    {
+        using var image = new Image<L8>(width, height);
+        FillAlternating(image);
+
+        foreach (int tiles in new[] { 2, 8, 100 })
+        {
+            foreach (bool clipHistogram in new[] { false, true })
+            {
+                using Image<L8> result = image.Clone(x => x.HistogramEqualization(new HistogramEqualizationOptions
+                {
+                    Method = HistogramEqualizationMethod.AdaptiveSlidingWindow,
+                    NumberOfTiles = tiles,
+                    ClipHistogram = clipHistogram
+                }));
+            }
+        }
+    }
+
+    // The hashes are of the output before the window got a minimum size (#555).
+    [Theory]
+    [InlineData(16, 40, false, "CF15C4D1A18A6F19976E06D992FF018F57C52A897CB1B761BE5FD1AACA481CF7")]
+    [InlineData(16, 40, true, "CF15C4D1A18A6F19976E06D992FF018F57C52A897CB1B761BE5FD1AACA481CF7")]
+    [InlineData(17, 40, false, "A87A559ADC76ADD975624F2741E1E622079D6CF7085E5325FD2AF273E4130736")]
+    [InlineData(17, 40, true, "A87A559ADC76ADD975624F2741E1E622079D6CF7085E5325FD2AF273E4130736")]
+    [InlineData(40, 40, false, "DAD019AA92CF5043A2B5BC2826F019C3124A2231AB85947C32BD6149B86D37CA")]
+    [InlineData(40, 40, true, "1DC113596C47DD4FAFF988F0F35661B445BEBBCEA7EDE86E324A647664DB8FF4")]
+    [InlineData(100, 12, false, "DC871B7983D286152868765909A3C61388D323F12540253319B33DFE45AA877F")]
+    [InlineData(100, 12, true, "B4FAFBA7FFBEF66EAC527DE2A59A4EEB94E1E4C5C863D5F1572B0CE6C46C2027")]
+    [InlineData(1000, 124, false, "7170A18251A10C4A83DA1EDE80EA27237E2A425C3822D02E29829C6A98CEBE45")]
+    [InlineData(1000, 124, true, "014F3904BF674F46E0D2BC267CB79F5D4527A2C256699C9B03E0EE45E0887926")]
+    public void HistogramEqualization_SlidingWindow_LargeEnoughImage_KeepsPixels(int width, int height, bool clipHistogram, string expectedHash)
+    {
+        using var image = new Image<L8>(width, height);
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                image[x, y] = new L8((byte)((x * 37) + (y * 91) + (x * y)));
+            }
+        }
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions
+        {
+            Method = HistogramEqualizationMethod.AdaptiveSlidingWindow,
+            NumberOfTiles = 8,
+            ClipHistogram = clipHistogram,
+            ClipLimit = 2
+        }));
+
+        byte[] pixels = new byte[width * height];
+        image.CopyPixelDataTo(pixels);
+        Assert.Equal(expectedHash, Convert.ToHexString(SHA256.HashData(pixels)));
     }
 
     private static void FillAlternating(Image<L8> image)
