@@ -17,7 +17,7 @@ namespace PinataLabs.ImagePastel.Processing.Processors.Normalization;
 /// Applies an adaptive histogram equalization to the image using an sliding window approach.
 /// </summary>
 /// <typeparam name="TPixel">The pixel format.</typeparam>
-internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : HistogramEqualizationProcessor<TPixel>
+internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : AdaptiveHistogramEqualizationProcessorBase<TPixel>
     where TPixel : unmanaged, IPixel<TPixel>
 {
     /// <summary>
@@ -53,16 +53,20 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
     private int Tiles { get; }
 
     /// <inheritdoc/>
-    protected override void OnFrameApply(ImageFrame<TPixel> source)
+    protected override void EqualizeFrame(ImageFrame<TPixel> source)
     {
         MemoryAllocator memoryAllocator = this.Configuration.MemoryAllocator;
 
         var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = this.Configuration.MaxDegreeOfParallelism };
-        int tileWidth = source.Width / this.Tiles;
-        int tileHeight = tileWidth;
+
+        // A smaller window has no rows, and a window higher than the image needs rows that mirroring cannot give.
+        int tileWidth = Math.Max(2, source.Width / this.Tiles);
+        int halfTileWidth = tileWidth / 2;
+        int halfTileHeight = Math.Max(1, Math.Min(halfTileWidth, source.Height / 2));
+
+        // The window has an even number of rows, also for an odd tile width.
+        int tileHeight = halfTileHeight * 2;
         int pixelInTile = tileWidth * tileHeight;
-        int halfTileHeight = tileHeight / 2;
-        int halfTileWidth = halfTileHeight;
         var slidingWindowInfos = new SlidingWindowInfos(tileWidth, tileHeight, halfTileWidth, halfTileHeight, pixelInTile);
 
         // TODO: If the process was able to be switched to operate in parallel rows instead of columns
@@ -181,7 +185,7 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
     {
         if (y < 0)
         {
-            y = Numerics.Abs(y);
+            y = Math.Min(-y, source.Height - 1);
         }
         else if (y >= source.Height)
         {
@@ -196,7 +200,7 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
             int idx = 0;
             for (int dx = x; dx < x + tileWidth; dx++)
             {
-                rowPixels[idx] = source[Numerics.Abs(dx), y].ToVector4();
+                rowPixels[idx] = source[Math.Min(Numerics.Abs(dx), source.Width - 1), y].ToScaledVector4();
                 idx++;
             }
 
@@ -211,11 +215,11 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
                 if (dx >= source.Width)
                 {
                     int diff = dx - source.Width;
-                    rowPixels[idx] = source[dx - diff - 1, y].ToVector4();
+                    rowPixels[idx] = source[source.Width - diff - 1, y].ToScaledVector4();
                 }
                 else
                 {
-                    rowPixels[idx] = source[dx, y].ToVector4();
+                    rowPixels[idx] = source[dx, y].ToScaledVector4();
                 }
 
                 idx++;
@@ -244,7 +248,7 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
         int y,
         int tileWidth,
         Configuration configuration)
-        => PixelOperations<TPixel>.Instance.ToVector4(configuration, source.DangerousGetRowSpan(y).Slice(start: x, length: tileWidth), rowPixels);
+        => PixelOperations<TPixel>.Instance.ToVector4(configuration, source.DangerousGetRowSpan(y).Slice(start: x, length: tileWidth), rowPixels, PixelConversionModifiers.Scale);
 
     /// <summary>
     /// Adds a column of grey values to the histogram.
@@ -335,6 +339,12 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
         [MethodImpl(InliningOptions.ShortMethod)]
         public void Invoke(int x)
         {
+            // An image 1 pixel high has no inner rows, and the initial histogram would read outside it.
+            if (this.yStart >= this.yEnd)
+            {
+                return;
+            }
+
             using (IMemoryOwner<int> histogramBuffer = this.memoryAllocator.Allocate<int>(this.processor.LuminanceLevels, AllocationOptions.Clean))
             using (IMemoryOwner<int> histogramBufferCopy = this.memoryAllocator.Allocate<int>(this.processor.LuminanceLevels, AllocationOptions.Clean))
             using (IMemoryOwner<int> cdfBuffer = this.memoryAllocator.Allocate<int>(this.processor.LuminanceLevels, AllocationOptions.Clean))
@@ -380,21 +390,22 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
                                      ? this.processor.CalculateCdf(ref cdfBase, ref histogramCopyBase, histogram.Length - 1)
                                      : this.processor.CalculateCdf(ref cdfBase, ref histogramBase, histogram.Length - 1);
 
-                    float numberOfPixelsMinusCdfMin = this.swInfos.PixelInTile - cdfMin;
+                    // A window with one color gives 0, not 0 / 0.
+                    float numberOfPixelsMinusCdfMin = Math.Max(1, this.swInfos.PixelInTile - cdfMin);
 
                     // Map the current pixel to the new equalized value.
                     int luminance = GetLuminance(this.source[x, y], this.processor.LuminanceLevels);
                     float luminanceEqualized = Unsafe.Add(ref cdfBase, luminance) / numberOfPixelsMinusCdfMin;
-                    this.targetPixels[x, y].FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, this.source[x, y].ToVector4().W));
+                    this.targetPixels[x, y].FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, this.source[x, y].ToScaledVector4().W));
 
                     // Remove top most row from the histogram, mirroring rows which exceeds the borders.
                     if (this.useFastPath)
                     {
-                        this.processor.CopyPixelRowFast(this.source.PixelBuffer, pixelRow, x - this.swInfos.HalfTileWidth, y - this.swInfos.HalfTileWidth, this.swInfos.TileWidth, this.configuration);
+                        this.processor.CopyPixelRowFast(this.source.PixelBuffer, pixelRow, x - this.swInfos.HalfTileWidth, y - this.swInfos.HalfTileHeight, this.swInfos.TileWidth, this.configuration);
                     }
                     else
                     {
-                        this.processor.CopyPixelRow(this.source, pixelRow, x - this.swInfos.HalfTileWidth, y - this.swInfos.HalfTileWidth, this.swInfos.TileWidth, this.configuration);
+                        this.processor.CopyPixelRow(this.source, pixelRow, x - this.swInfos.HalfTileWidth, y - this.swInfos.HalfTileHeight, this.swInfos.TileWidth, this.configuration);
                     }
 
                     this.processor.RemovePixelsFromHistogram(ref pixelRowBase, ref histogramBase, this.processor.LuminanceLevels, pixelRow.Length);
@@ -402,11 +413,11 @@ internal class AdaptiveHistogramEqualizationSlidingWindowProcessor<TPixel> : His
                     // Add new bottom row to the histogram, mirroring rows which exceeds the borders.
                     if (this.useFastPath)
                     {
-                        this.processor.CopyPixelRowFast(this.source.PixelBuffer, pixelRow, x - this.swInfos.HalfTileWidth, y + this.swInfos.HalfTileWidth, this.swInfos.TileWidth, this.configuration);
+                        this.processor.CopyPixelRowFast(this.source.PixelBuffer, pixelRow, x - this.swInfos.HalfTileWidth, y + this.swInfos.HalfTileHeight, this.swInfos.TileWidth, this.configuration);
                     }
                     else
                     {
-                        this.processor.CopyPixelRow(this.source, pixelRow, x - this.swInfos.HalfTileWidth, y + this.swInfos.HalfTileWidth, this.swInfos.TileWidth, this.configuration);
+                        this.processor.CopyPixelRow(this.source, pixelRow, x - this.swInfos.HalfTileWidth, y + this.swInfos.HalfTileHeight, this.swInfos.TileWidth, this.configuration);
                     }
 
                     this.processor.AddPixelsToHistogram(ref pixelRowBase, ref histogramBase, this.processor.LuminanceLevels, pixelRow.Length);

@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Bmp;
+using PinataLabs.ImagePastel.Formats.Cr2;
 using PinataLabs.ImagePastel.Formats.Gif;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
@@ -215,6 +216,7 @@ public sealed class Configuration
     /// <see cref="PbmConfigurationModule"/>.
     /// <see cref="TgaConfigurationModule"/>.
     /// <see cref="TiffConfigurationModule"/>.
+    /// <see cref="Cr2ConfigurationModule"/>.
     /// <see cref="WebpConfigurationModule"/>.
     /// <see cref="JxlConfigurationModule"/>.
     /// <see cref="Jpeg2000ConfigurationModule"/>.
@@ -228,6 +230,7 @@ public sealed class Configuration
             new PbmConfigurationModule(),
             new TgaConfigurationModule(),
             new TiffConfigurationModule(),
+            new Cr2ConfigurationModule(),
             new WebpConfigurationModule(),
             new JxlConfigurationModule(),
             new Jpeg2000ConfigurationModule());

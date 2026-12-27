@@ -1,25 +1,40 @@
 <#
 .SYNOPSIS
-Fuzzes the JPEG 2000 decoder with SharpFuzz and libFuzzer, or replays saved inputs through the same oracle.
+Fuzzes the JPEG 2000, CR2 and lossless JPEG decoders with SharpFuzz and libFuzzer, or replays saved inputs through the same oracle.
 
 .DESCRIPTION
 Publishes ImagePastel.Fuzz into a fresh folder under artifacts/fuzz, instruments PinataLabs.ImagePastel.dll with SharpFuzz, and
 runs libfuzzer-dotnet on it. Everything it writes is under the gitignored artifacts/fuzz.
 
-The first run of a target seeds its corpus with the JPEG 2000 fixtures, the regression inputs under
+The targets are codestream, jp2 and load for JPEG 2000, cr2 and cr2-fields for CR2, and lossless-jpeg.
+
+The first run of a target seeds its corpus. -Reseed seeds again.
+
+A JPEG 2000 corpus gets the JPEG 2000 fixtures, the regression inputs under
 tests/Images/Input/Jpeg2000/fuzz, and the T.803 conformance inputs that tests/Images/Input/Jpeg2000/Conformance/source.json
 pins. The conformance inputs are taken from the test cache, or downloaded and checked against their sha256. Their
-licence allows conformance testing only, so they stay out of git. -Reseed seeds again.
+licence allows conformance testing only, so they stay out of git.
+
+The cr2 corpus gets files of a few KB that Cr2SeedGenerator makes from the samples in tests/Images/Input/Cr2, whose
+10 MB are too much for a fuzzer. An input of cr2-fields is not a file: it names one of those seeds and the bytes to
+overwrite in it, so the directories stay whole while their fields change. -Replay writes the CR2 file of each such
+input to a folder with the name of the input's folder and "-expanded".
+
+The lossless-jpeg corpus gets the images in tests/Images/Input/Jpg/lossless. It and the cr2 corpus also get the
+regression inputs of their issues/fuzz folder, for lossless-jpeg those with a lossless frame. The CR2 and lossless JPEG targets run with a limit of 2 GB on managed memory.
 
 .EXAMPLE
 ./tests/ImagePastel.Fuzz/fuzz.ps1 -Target codestream -MaxTotalTime 1200
 
 .EXAMPLE
 ./tests/ImagePastel.Fuzz/fuzz.ps1 -Target codestream -Replay artifacts/fuzz/artifacts/codestream
+
+.EXAMPLE
+./tests/ImagePastel.Fuzz/fuzz.ps1 -Target cr2 -Replay tests/Images/Input/Cr2
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('codestream', 'jp2', 'load')]
+    [ValidateSet('codestream', 'jp2', 'load', 'cr2', 'cr2-fields', 'lossless-jpeg')]
     [string] $Target = 'codestream',
     [string] $Replay,
     [int] $MaxTotalTime = 0,
@@ -62,12 +77,45 @@ Invoke-Native 'dotnet' @('publish', (Join-Path $PSScriptRoot 'ImagePastel.Fuzz.c
 
 $harness = Join-Path $publishRoot ($IsWindows ? 'ImagePastel.Fuzz.exe' : 'ImagePastel.Fuzz')
 $env:IMAGEPASTEL_FUZZ_TARGET = $Target
+$heapLimit = $Target -in 'cr2', 'cr2-fields', 'lossless-jpeg' ? '0x80000000' : $env:DOTNET_GCHeapHardLimit
+$callerHeapLimit = $env:DOTNET_GCHeapHardLimit
+if ($Target -eq 'cr2-fields' -and -not $PSBoundParameters.ContainsKey('MaxLength')) { $MaxLength = 256 }
+
+# These run the harness, so they come before the instrumentation too.
+$samples = Join-Path $repoRoot 'tests/Images/Input/Cr2'
+if ($Target -eq 'cr2-fields') { Invoke-Native $harness @('seed-cr2', $samples, (Join-Path $publishRoot 'cr2-templates')) }
+$needsSeeds = -not $Replay -and ($Reseed -or @(Get-ChildItem -LiteralPath $corpus -File).Count -eq 0)
+if ($needsSeeds -and $Target -eq 'cr2') { Invoke-Native $harness @('seed-cr2', $samples, $corpus) }
+if ($needsSeeds -and $Target -eq 'cr2-fields') { Invoke-Native $harness @('seed-cr2-fields', $corpus) }
+if ($needsSeeds -and $Target -in 'cr2', 'lossless-jpeg') {
+    $inputs = Join-Path $repoRoot 'tests/Images/Input'
+    $regressions = Join-Path $inputs ($Target -eq 'cr2' ? 'Cr2/issues/fuzz' : 'Jpg/issues/fuzz')
+    if (Test-Path -LiteralPath $regressions) {
+        # Most of the JPEG regressions have no lossless frame (SOF3), and would draw the fuzzer to the DCT decoder.
+        Get-ChildItem -LiteralPath $regressions -File |
+            Where-Object { $Target -eq 'cr2' -or [Convert]::ToHexString([IO.File]::ReadAllBytes($_.FullName)).Contains('FFC3') } |
+            Copy-Item -Destination $corpus
+    }
+
+    if ($Target -eq 'lossless-jpeg') {
+        $images = @(Get-ChildItem -LiteralPath (Join-Path $inputs 'Jpg/lossless') -File -Filter '*.jpg')
+        $pointer = $images | Where-Object { [IO.File]::ReadAllBytes($_.FullName)[0] -ne 0xFF } | Select-Object -First 1
+        if ($pointer) { throw "$($pointer.FullName) is not a JPEG. Run 'git lfs pull'." }
+        $images | Copy-Item -Destination $corpus
+    }
+
+    Write-Host "Seeded $(@(Get-ChildItem -LiteralPath $corpus -File).Count) inputs into $corpus"
+}
 
 # Replay runs the harness uninstrumented: an instrumented build reports coverage to a libFuzzer that is not there.
 if ($Replay) {
     $env:IMAGEPASTEL_FUZZ_REPLAY = [IO.Path]::GetFullPath($Replay, $repoRoot)
+    $env:DOTNET_GCHeapHardLimit = $heapLimit
     try { & $harness; exit $LASTEXITCODE }
-    finally { Remove-Item Env:\IMAGEPASTEL_FUZZ_REPLAY -ErrorAction SilentlyContinue }
+    finally {
+        Remove-Item Env:\IMAGEPASTEL_FUZZ_REPLAY -ErrorAction SilentlyContinue
+        $env:DOTNET_GCHeapHardLimit = $callerHeapLimit
+    }
 }
 
 $libFuzzerName = $IsWindows ? 'libfuzzer-dotnet-windows.exe' : 'libfuzzer-dotnet-ubuntu'
@@ -95,7 +143,7 @@ if (-not (Test-Path -LiteralPath $sharpFuzz -PathType Leaf)) {
 
 Invoke-Native $sharpFuzz @((Join-Path $publishRoot 'PinataLabs.ImagePastel.dll'))
 
-if ($Reseed -or @(Get-ChildItem -LiteralPath $corpus -File).Count -eq 0) {
+if ($needsSeeds -and $Target -in 'codestream', 'jp2', 'load') {
     $extensions = @{ codestream = @('.j2k', '.j2c'); jp2 = @('.jp2'); load = @('.j2k', '.j2c', '.jp2') }[$Target]
     $inputs = Join-Path $repoRoot 'tests/Images/Input/Jpeg2000'
     Get-ChildItem -LiteralPath $inputs -File | Where-Object { $extensions -contains $_.Extension } | Copy-Item -Destination $corpus
@@ -132,19 +180,26 @@ if ($Reseed -or @(Get-ChildItem -LiteralPath $corpus -File).Count -eq 0) {
 $arguments = @("--target_path=$harness", "-timeout=$Timeout", "-max_len=$MaxLength",
     "-artifact_prefix=$artifacts$([IO.Path]::DirectorySeparatorChar)")
 if ($MaxTotalTime -gt 0) { $arguments += "-max_total_time=$MaxTotalTime" }
+
+# Several mutations in one step nearly always break an offset of the CR2 container.
+if ($Target -eq 'cr2') { $arguments += '-mutate_depth=1' }
 if ($LibFuzzerArgument) { $arguments += $LibFuzzerArgument }
 $arguments += $corpus
 
-if ($MaxTotalTime -le 0) { Invoke-Native $libFuzzer $arguments; return }
+$env:DOTNET_GCHeapHardLimit = $heapLimit
+try {
+    if ($MaxTotalTime -le 0) { Invoke-Native $libFuzzer $arguments; return }
 
-# If the harness dies at startup, libFuzzer waits for it forever and ignores -max_total_time.
-$grace = 120
-$process = Start-Process -FilePath $libFuzzer -ArgumentList $arguments -NoNewWindow -PassThru
-if (-not $process.WaitForExit(($MaxTotalTime + $grace) * 1000)) {
-    try { $process.Kill($true) } catch { Write-Warning $_.Exception.Message }
-    throw "libFuzzer overran -max_total_time ($MaxTotalTime s) by more than $grace s and was killed. The harness most likely failed at startup; replay the corpus to see why: ./tests/ImagePastel.Fuzz/fuzz.ps1 -Target $Target -Replay $corpus"
-}
+    # If the harness dies at startup, libFuzzer waits for it forever and ignores -max_total_time.
+    $grace = 120
+    $process = Start-Process -FilePath $libFuzzer -ArgumentList $arguments -NoNewWindow -PassThru
+    if (-not $process.WaitForExit(($MaxTotalTime + $grace) * 1000)) {
+        try { $process.Kill($true) } catch { Write-Warning $_.Exception.Message }
+        throw "libFuzzer overran -max_total_time ($MaxTotalTime s) by more than $grace s and was killed. The harness most likely failed at startup; replay the corpus to see why: ./tests/ImagePastel.Fuzz/fuzz.ps1 -Target $Target -Replay $corpus"
+    }
 
-if ($process.ExitCode -ne 0) {
-    throw "libFuzzer exited $($process.ExitCode). It most likely wrote a crash input to $artifacts; replay it: ./tests/ImagePastel.Fuzz/fuzz.ps1 -Target $Target -Replay $artifacts"
+    if ($process.ExitCode -ne 0) {
+        throw "libFuzzer exited $($process.ExitCode). It most likely wrote a crash input to $artifacts; replay it: ./tests/ImagePastel.Fuzz/fuzz.ps1 -Target $Target -Replay $artifacts"
+    }
 }
+finally { $env:DOTNET_GCHeapHardLimit = $callerHeapLimit }

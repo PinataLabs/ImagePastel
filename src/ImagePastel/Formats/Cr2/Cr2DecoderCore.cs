@@ -20,15 +20,31 @@ using PinataLabs.ImagePastel.PixelFormats;
 namespace PinataLabs.ImagePastel.Formats.Cr2;
 
 /// <summary>
-/// Reads a Canon CR2 file into its raw mosaic.
+/// Reads a Canon CR2 file.
 /// </summary>
 internal sealed class Cr2DecoderCore : IImageDecoderInternals
 {
     private const int MosaicBitsPerPixel = 16;
 
+    private const int DevelopedBitsPerPixel = 48;
+
+    // The first directory of a CR2 file is the embedded preview, and these say how the file stores it. They are
+    // wrong for every image this decoder returns, and in a saved copy the offsets would point at other data.
+    private static readonly ExifTag[] PreviewStorageTags =
+    {
+        ExifTag.ImageWidth,
+        ExifTag.ImageLength,
+        ExifTag.BitsPerSample,
+        ExifTag.Compression,
+        ExifTag.StripOffsets,
+        ExifTag.StripByteCounts,
+    };
+
     private readonly Cr2DecodeTarget target;
 
     private readonly bool ignoreMetadata;
+
+    private readonly RawDevelopmentOptions development;
 
     public Cr2DecoderCore(Configuration configuration)
         : this(configuration, null)
@@ -38,7 +54,8 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
     public Cr2DecoderCore(Configuration configuration, ICr2DecoderOptions options)
     {
         this.Configuration = configuration ?? Configuration.Default;
-        this.target = options?.Target ?? Cr2DecodeTarget.RawMosaic;
+        this.target = options?.Target ?? Cr2DecodeTarget.Developed;
+        this.development = options?.Development ?? new RawDevelopmentOptions();
         this.ignoreMetadata = options?.IgnoreMetadata ?? false;
     }
 
@@ -53,9 +70,12 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         Cr2Container container = Cr2Container.Read(stream, this.Configuration.MemoryAllocator);
-        return this.target == Cr2DecodeTarget.EmbeddedPreview
-            ? this.DecodePreview<TPixel>(container, stream, cancellationToken)
-            : this.DecodeRawMosaic<TPixel>(container, stream, cancellationToken);
+        return this.target switch
+        {
+            Cr2DecodeTarget.EmbeddedPreview => this.DecodePreview<TPixel>(container, stream, cancellationToken),
+            Cr2DecodeTarget.RawMosaic => this.DecodeRawMosaic<TPixel>(container, stream, cancellationToken),
+            _ => this.DecodeDeveloped<TPixel>(container, stream, cancellationToken),
+        };
     }
 
     /// <inheritdoc/>
@@ -70,11 +90,18 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
             return new ImageInfo(previewInfo.PixelType, previewInfo.Width, previewInfo.Height, this.CreateMetadata(container, null, null));
         }
 
-        // The whole sensor, as Decode returns it. Reading the raw strip to measure the levels is what Identify avoids.
-        Size sensor = container.SensorInfo.SensorSize;
-        this.Dimensions = sensor;
+        // Each target's size as Decode returns it. Reading the raw strip to measure the levels is what Identify avoids.
+        bool mosaic = this.target == Cr2DecodeTarget.RawMosaic;
+        Size size = mosaic ? container.SensorInfo.SensorSize : container.SensorInfo.ActiveArea.Size;
+        this.Dimensions = size;
 
-        return new ImageInfo(new PixelTypeInfo(MosaicBitsPerPixel), sensor.Width, sensor.Height, this.CreateMetadata(container, null, null));
+        ImageMetadata metadata = this.CreateMetadata(container, null, null);
+        if (!mosaic)
+        {
+            this.ChooseColorMatrix(container, metadata.GetCr2Metadata());
+        }
+
+        return new ImageInfo(new PixelTypeInfo(mosaic ? MosaicBitsPerPixel : DevelopedBitsPerPixel), size.Width, size.Height, metadata);
     }
 
     /// <summary>
@@ -85,7 +112,7 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
     /// <returns>The raw mosaic. The caller disposes it.</returns>
     /// <exception cref="InvalidImageContentException">The file is not a valid CR2 file.</exception>
     /// <exception cref="InvalidMemoryOperationException">The sensor has more than 2^28 photosites.</exception>
-    /// <exception cref="NotSupportedException">The file is an sRAW or mRAW file.</exception>
+    /// <exception cref="NotSupportedException">The file is an sRAW or mRAW file, which has no raw mosaic.</exception>
     public RawMosaic DecodeMosaic(BufferedReadStream stream, CancellationToken cancellationToken)
         => this.DecodeMosaic(Cr2Container.Read(stream, this.Configuration.MemoryAllocator), stream, cancellationToken);
 
@@ -123,6 +150,76 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         this.Dimensions = new Size(image.Width, image.Height);
         this.AddMetadata(image.Metadata, container, null, null);
         return image;
+    }
+
+    private Image<TPixel> DecodeDeveloped<TPixel>(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        if (container.FrameHeader.Kind != Cr2RawKind.Raw)
+        {
+            return this.DecodeDevelopedSRaw<TPixel>(container, stream, cancellationToken);
+        }
+
+        using RawMosaic mosaic = this.DecodeMosaic(container, stream, cancellationToken);
+
+        Cr2Metadata cr2 = this.CreateMetadata(container, mosaic.BlackLevel, mosaic.WhiteLevel).GetCr2Metadata();
+        RawDevelopmentParameters parameters = this.ChooseColorMatrix(container, cr2);
+        Image<TPixel> image = RawDeveloper.Develop<TPixel>(mosaic, parameters, this.development, this.Configuration, cancellationToken);
+        this.Dimensions = mosaic.ActiveArea.Size;
+
+        // The developed image already has its ICC profile, so the file's metadata is added to it.
+        this.AddMetadata(image.Metadata, container, mosaic.BlackLevel, mosaic.WhiteLevel);
+        image.Metadata.GetCr2Metadata().ColorMatrixSource = cr2.ColorMatrixSource;
+        return image;
+    }
+
+    private Image<TPixel> DecodeDevelopedSRaw<TPixel>(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        Cr2SRawColor color = container.ReadSRawColor();
+        CheckSensorSize(container.SensorInfo.SensorSize);
+
+        using RawRgbPlanes planes = this.DecodeCameraRgb(container, color, stream, out int white, cancellationToken);
+        var black = new CfaBlackLevel(color.LumaBlack, color.LumaBlack, color.LumaBlack, color.LumaBlack);
+
+        Cr2Metadata cr2 = this.CreateMetadata(container, black, white).GetCr2Metadata();
+        RawDevelopmentParameters parameters = this.ChooseColorMatrix(container, cr2);
+        Image<TPixel> image = RawDeveloper.Develop<TPixel>(planes, parameters, this.development, this.Configuration, cancellationToken);
+        this.Dimensions = container.SensorInfo.ActiveArea.Size;
+
+        this.AddMetadata(image.Metadata, container, black, white);
+        image.Metadata.GetCr2Metadata().ColorMatrixSource = cr2.ColorMatrixSource;
+        return image;
+    }
+
+    // The stored image is freed here, before development allocates its own buffers.
+    private RawRgbPlanes DecodeCameraRgb(Cr2Container container, Cr2SRawColor color, BufferedReadStream stream, out int white, CancellationToken cancellationToken)
+    {
+        Rectangle activeArea = container.SensorInfo.ActiveArea;
+        using Cr2YccImage stored = this.DecodeYcc(container, stream, cancellationToken);
+        white = Cr2SRawConverter.DetectWhite(stored, activeArea, color, this.Configuration.MemoryAllocator, cancellationToken);
+        return Cr2SRawConverter.ToCameraRgb(stored, activeArea, color, white, this.Configuration.MemoryAllocator, cancellationToken);
+    }
+
+    private Cr2YccImage DecodeYcc(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
+    {
+        Cr2RawKind kind = container.FrameHeader.Kind;
+        LosslessPrediction prediction = kind == Cr2RawKind.MRaw ? LosslessPrediction.CodedOrder : LosslessPrediction.ComponentLines;
+        using LosslessJpegFrame frame = DecodeRawStrip(this.Configuration, stream, container, prediction, cancellationToken);
+        return Cr2YccImage.Read(frame, container.Slices, container.SensorInfo.SensorSize, kind, this.Configuration.MemoryAllocator, cancellationToken);
+    }
+
+    // The model comes from the container's Exif, which is read whether or not the caller keeps the profile.
+    private RawDevelopmentParameters ChooseColorMatrix(Cr2Container container, Cr2Metadata metadata)
+    {
+        string model = container.ExifProfile.GetValue(ExifTag.Model)?.Value;
+        RawDevelopmentParameters parameters = Cr2ColorMatrices.CreateParameters(metadata, model);
+        if (this.development.OutputColorSpace == RawOutputColorSpace.CameraRgb)
+        {
+            metadata.ColorMatrixSource = Cr2ColorMatrixSource.None;
+        }
+
+        return parameters;
     }
 
     private Image<TPixel> DecodeRawMosaic<TPixel>(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
@@ -174,6 +271,11 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         {
             metadata.XmpProfile = new XmpProfile(xmp.Value);
         }
+
+        foreach (ExifTag tag in PreviewStorageTags)
+        {
+            metadata.ExifProfile.RemoveValue(tag);
+        }
     }
 
     private RawMosaic DecodeMosaic(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
@@ -181,19 +283,15 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         Size sensor = container.SensorInfo.SensorSize;
         this.Dimensions = sensor;
 
-        long photosites = (long)sensor.Width * sensor.Height;
-        if (photosites > Cr2Constants.MaxMosaicPixels)
-        {
-            throw new InvalidMemoryOperationException(
-                $"The CR2 sensor of {sensor.Width}x{sensor.Height} exceeds {Cr2Constants.MaxMosaicPixels} photosites.");
-        }
+        CheckSensorSize(sensor);
 
         if (container.FrameHeader.Kind != Cr2RawKind.Raw)
         {
-            throw new NotSupportedException("CR2 sRAW and mRAW files are not supported yet.");
+            throw new NotSupportedException(
+                "A CR2 sRAW or mRAW file has no raw mosaic: it stores a full-colour image. Set Cr2Decoder.Target to Cr2DecodeTarget.Developed for the photo, or to Cr2DecodeTarget.EmbeddedPreview for the camera's JPEG.");
         }
 
-        using LosslessJpegFrame frame = DecodeRawStrip(this.Configuration, stream, container, cancellationToken);
+        using LosslessJpegFrame frame = DecodeRawStrip(this.Configuration, stream, container, LosslessPrediction.ComponentLines, cancellationToken);
         CheckFrame(frame, container.Slices, sensor);
 
         Buffer2D<ushort> samples = this.Configuration.MemoryAllocator.Allocate2D<ushort>(sensor.Width, sensor.Height);
@@ -210,7 +308,7 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
             int sampleMaximum = (1 << frame.Precision) - 1;
             int whiteLevel = RawWhiteLevel.Detect(samples, activeArea, blackLevel, sampleMaximum, this.Configuration.MemoryAllocator, cancellationToken);
 
-            return new RawMosaic(samples, activeArea, container.CfaPattern, blackLevel, whiteLevel, sampleMaximum);
+            return new RawMosaic(samples, activeArea, container.CfaPattern, blackLevel, whiteLevel);
         }
         catch
         {
@@ -219,13 +317,27 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         }
     }
 
-    private static LosslessJpegFrame DecodeRawStrip(Configuration configuration, BufferedReadStream stream, Cr2Container container, CancellationToken cancellationToken)
+    private static void CheckSensorSize(Size sensor)
+    {
+        if ((long)sensor.Width * sensor.Height > Cr2Constants.MaxMosaicPixels)
+        {
+            throw new InvalidMemoryOperationException(
+                $"The CR2 sensor of {sensor.Width}x{sensor.Height} exceeds {Cr2Constants.MaxMosaicPixels} photosites.");
+        }
+    }
+
+    private static LosslessJpegFrame DecodeRawStrip(
+        Configuration configuration,
+        BufferedReadStream stream,
+        Cr2Container container,
+        LosslessPrediction prediction,
+        CancellationToken cancellationToken)
     {
         stream.Position = container.RawStripOffset;
         LosslessJpegFrame frame;
         try
         {
-            frame = LosslessScanDecoder.DecodeFrame(configuration, stream, cancellationToken);
+            frame = LosslessScanDecoder.DecodeFrame(configuration, stream, cancellationToken, prediction: prediction);
         }
         catch (NotSupportedException ex)
         {

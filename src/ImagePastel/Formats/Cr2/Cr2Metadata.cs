@@ -8,10 +8,10 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 
 /// <summary>
 /// What a CR2 file says about its raw image. The decoder fills it whether or not it ignores the Exif and
-/// XMP profiles. Only <see cref="BlackLevels"/> and <see cref="WhiteLevel"/> can be null: they need the raw
-/// mosaic, which <c>Identify</c> and the embedded preview target do not read.
+/// XMP profiles. Only <see cref="BlackLevels"/> and <see cref="WhiteLevel"/> can be null: they are measured
+/// on the raw image data, which <c>Identify</c> and <see cref="Cr2DecodeTarget.EmbeddedPreview"/> do not read.
 /// </summary>
-internal sealed class Cr2Metadata : IDeepCloneable
+public sealed class Cr2Metadata : IDeepCloneable
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="Cr2Metadata"/> class.
@@ -40,7 +40,7 @@ internal sealed class Cr2Metadata : IDeepCloneable
     public Cr2RawKind RawKind { get; set; }
 
     /// <summary>
-    /// Gets or sets the size of the whole sensor, masked borders included.
+    /// Gets or sets the size of the whole sensor, with the covered border that receives no light.
     /// </summary>
     public Size SensorSize { get; set; }
 
@@ -50,24 +50,30 @@ internal sealed class Cr2Metadata : IDeepCloneable
     public Rectangle ActiveArea { get; set; }
 
     /// <summary>
-    /// Gets or sets the CFA pattern, named from the top-left photosite of <see cref="ActiveArea"/>.
+    /// Gets or sets the colour filter pattern of the sensor, named from the top-left photosite of
+    /// <see cref="ActiveArea"/>. An sRAW or mRAW file stores every colour for every pixel, so the pattern
+    /// says nothing about its image.
     /// </summary>
     public CfaPattern CfaPattern { get; set; }
 
     /// <summary>
-    /// Gets or sets the black level at each place of the 2x2 CFA block, in raw counts: X is the top left,
-    /// Y the top right, Z the bottom left and W the bottom right. The decoder measures it on the masked
-    /// photosites of the raw mosaic, so it is null when the decoder did not read the mosaic: after
-    /// <c>Identify</c>, and with the embedded preview target.
+    /// Gets or sets the black level at each place of the repeating 2x2 block of <see cref="CfaPattern"/>, in raw
+    /// counts: X is the top left, Y the top right, Z the bottom left and W the bottom right. The decoder measures
+    /// it on the sensor's covered border, so it is null when the decoder did not read the raw image data: after
+    /// <c>Identify</c>, and with the embedded preview target. An sRAW or mRAW file has no covered border: all
+    /// four values are the luminance value of black, which the file's layout fixes (512 for the layout
+    /// of the EOS 40D, and 0 for every other).
     /// </summary>
     public Vector4? BlackLevels { get; set; }
 
     /// <summary>
-    /// Gets or sets the white level, in raw counts. The file names none, so the decoder measures the level
-    /// at which the sensor clips from the active area's samples of the raw mosaic, and falls back to the
-    /// largest value the lossless JPEG's precision allows when no CFA place shows clipping. It is null
-    /// when the decoder did not read the mosaic: after <c>Identify</c>, and with the embedded preview
-    /// target.
+    /// Gets or sets the white level, in raw counts: the value at which the sensor saturates. The file does not
+    /// record it, so the decoder measures it from clipped highlights in the image, and uses the largest value
+    /// <see cref="BitsPerSample"/> allows when the image has none. Development makes this level white,
+    /// so an image with clipped highlights can come out brighter than one without from the same camera. It is null
+    /// when the decoder did not read the raw image data: after <c>Identify</c>, and with the embedded preview target.
+    /// For an sRAW or mRAW file it is the luminance value at which the camera clipped the highlights. When the
+    /// image shows none, it is a fixed value for the camera's file layout, from 12930 to 14860.
     /// </summary>
     public int? WhiteLevel { get; set; }
 
@@ -88,7 +94,10 @@ internal sealed class Cr2Metadata : IDeepCloneable
     public Cr2WhiteBalanceSource WhiteBalanceSource { get; set; } = Cr2WhiteBalanceSource.Fallback;
 
     /// <summary>
-    /// Gets or sets which colour matrix development used.
+    /// Gets or sets which colour matrix converts the camera's colours for the developed image. <c>Identify</c>
+    /// with <see cref="Cr2DecodeTarget.Developed"/> reports the matrix for the camera. It is
+    /// <see cref="Cr2ColorMatrixSource.None"/> with the other targets, and when the output colour space is
+    /// <see cref="Formats.Raw.RawOutputColorSpace.CameraRgb"/>.
     /// </summary>
     public Cr2ColorMatrixSource ColorMatrixSource { get; set; }
 

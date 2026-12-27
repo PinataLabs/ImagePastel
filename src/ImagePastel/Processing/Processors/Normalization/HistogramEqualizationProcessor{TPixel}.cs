@@ -142,7 +142,7 @@ internal abstract class HistogramEqualizationProcessor<TPixel> : ImageProcessor<
     public static int GetLuminance(TPixel sourcePixel, int luminanceLevels)
     {
         // TODO: We need a bulk per span equivalent.
-        var vector = sourcePixel.ToVector4();
+        var vector = sourcePixel.ToScaledVector4();
         return ColorNumerics.GetBT709Luminance(ref vector, luminanceLevels);
     }
 }

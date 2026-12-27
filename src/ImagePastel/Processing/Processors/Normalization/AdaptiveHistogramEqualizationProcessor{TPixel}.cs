@@ -18,7 +18,7 @@ namespace PinataLabs.ImagePastel.Processing.Processors.Normalization;
 /// To calculate the final equalized pixel value, the cdf value of four adjacent tiles will be interpolated.
 /// </summary>
 /// <typeparam name="TPixel">The pixel format.</typeparam>
-internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualizationProcessor<TPixel>
+internal class AdaptiveHistogramEqualizationProcessor<TPixel> : AdaptiveHistogramEqualizationProcessorBase<TPixel>
     where TPixel : unmanaged, IPixel<TPixel>
 {
     /// <summary>
@@ -54,63 +54,71 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
     private int Tiles { get; }
 
     /// <inheritdoc/>
-    protected override void OnFrameApply(ImageFrame<TPixel> source)
+    protected override void EqualizeFrame(ImageFrame<TPixel> source)
     {
         int sourceWidth = source.Width;
         int sourceHeight = source.Height;
-        int tileWidth = (int)MathF.Ceiling(sourceWidth / (float)this.Tiles);
-        int tileHeight = (int)MathF.Ceiling(sourceHeight / (float)this.Tiles);
-        int tileCount = this.Tiles;
+
+        // The interpolation divides by the tile size minus 1.
+        int tileWidth = Math.Max(2, (int)MathF.Ceiling(sourceWidth / (float)this.Tiles));
+        int tileHeight = Math.Max(2, (int)MathF.Ceiling(sourceHeight / (float)this.Tiles));
+
+        // Fewer tiles than requested can cover the image.
+        int tileCountX = (int)Numerics.DivideCeil((uint)sourceWidth, (uint)tileWidth);
+        int tileCountY = (int)Numerics.DivideCeil((uint)sourceHeight, (uint)tileHeight);
         int halfTileWidth = tileWidth / 2;
         int halfTileHeight = tileHeight / 2;
         int luminanceLevels = this.LuminanceLevels;
 
         // The image is split up into tiles. For each tile the cumulative distribution function will be calculated.
-        using (var cdfData = new CdfTileData(this.Configuration, sourceWidth, sourceHeight, this.Tiles, this.Tiles, tileWidth, tileHeight, luminanceLevels))
+        using (var cdfData = new CdfTileData(this.Configuration, sourceWidth, sourceHeight, tileCountX, tileCountY, tileWidth, tileHeight, luminanceLevels))
         {
             cdfData.CalculateLookupTables(source, this);
 
             var tileYStartPositions = new List<(int Y, int CdfY)>();
             int cdfY = 0;
             int yStart = halfTileHeight;
-            for (int tile = 0; tile < tileCount - 1; tile++)
+            for (int tile = 0; tile < tileCountY - 1; tile++)
             {
                 tileYStartPositions.Add((yStart, cdfY));
                 cdfY++;
                 yStart += tileHeight;
             }
 
-            var operation = new RowIntervalOperation(cdfData, tileYStartPositions, tileWidth, tileHeight, tileCount, halfTileWidth, luminanceLevels, source.PixelBuffer);
-            ParallelRowIterator.IterateRowIntervals(
-                this.Configuration,
-                new Rectangle(0, 0, sourceWidth, tileYStartPositions.Count),
-                in operation);
+            if (tileYStartPositions.Count > 0)
+            {
+                var operation = new RowIntervalOperation(cdfData, tileYStartPositions, tileWidth, tileHeight, tileCountX, tileCountY, halfTileWidth, luminanceLevels, source.PixelBuffer);
+                ParallelRowIterator.IterateRowIntervals(
+                    this.Configuration,
+                    new Rectangle(0, 0, sourceWidth, tileYStartPositions.Count),
+                    in operation);
+            }
 
             // Fix left column
-            ProcessBorderColumn(source.PixelBuffer, cdfData, 0, sourceHeight, this.Tiles, tileHeight, xStart: 0, xEnd: halfTileWidth, luminanceLevels);
+            ProcessBorderColumn(source.PixelBuffer, cdfData, 0, sourceHeight, tileCountY, tileHeight, xStart: 0, xEnd: halfTileWidth, luminanceLevels);
 
             // Fix right column
-            int rightBorderStartX = ((this.Tiles - 1) * tileWidth) + halfTileWidth;
-            ProcessBorderColumn(source.PixelBuffer, cdfData, this.Tiles - 1, sourceHeight, this.Tiles, tileHeight, xStart: rightBorderStartX, xEnd: sourceWidth, luminanceLevels);
+            int rightBorderStartX = ((tileCountX - 1) * tileWidth) + halfTileWidth;
+            ProcessBorderColumn(source.PixelBuffer, cdfData, tileCountX - 1, sourceHeight, tileCountY, tileHeight, xStart: rightBorderStartX, xEnd: sourceWidth, luminanceLevels);
 
             // Fix top row
-            ProcessBorderRow(source.PixelBuffer, cdfData, 0, sourceWidth, this.Tiles, tileWidth, yStart: 0, yEnd: halfTileHeight, luminanceLevels);
+            ProcessBorderRow(source.PixelBuffer, cdfData, 0, sourceWidth, tileCountX, tileWidth, yStart: 0, yEnd: halfTileHeight, luminanceLevels);
 
             // Fix bottom row
-            int bottomBorderStartY = ((this.Tiles - 1) * tileHeight) + halfTileHeight;
-            ProcessBorderRow(source.PixelBuffer, cdfData, this.Tiles - 1, sourceWidth, this.Tiles, tileWidth, yStart: bottomBorderStartY, yEnd: sourceHeight, luminanceLevels);
+            int bottomBorderStartY = ((tileCountY - 1) * tileHeight) + halfTileHeight;
+            ProcessBorderRow(source.PixelBuffer, cdfData, tileCountY - 1, sourceWidth, tileCountX, tileWidth, yStart: bottomBorderStartY, yEnd: sourceHeight, luminanceLevels);
 
             // Left top corner
             ProcessCornerTile(source.PixelBuffer, cdfData, 0, 0, xStart: 0, xEnd: halfTileWidth, yStart: 0, yEnd: halfTileHeight, luminanceLevels);
 
             // Left bottom corner
-            ProcessCornerTile(source.PixelBuffer, cdfData, 0, this.Tiles - 1, xStart: 0, xEnd: halfTileWidth, yStart: bottomBorderStartY, yEnd: sourceHeight, luminanceLevels);
+            ProcessCornerTile(source.PixelBuffer, cdfData, 0, tileCountY - 1, xStart: 0, xEnd: halfTileWidth, yStart: bottomBorderStartY, yEnd: sourceHeight, luminanceLevels);
 
             // Right top corner
-            ProcessCornerTile(source.PixelBuffer, cdfData, this.Tiles - 1, 0, xStart: rightBorderStartX, xEnd: sourceWidth, yStart: 0, yEnd: halfTileHeight, luminanceLevels);
+            ProcessCornerTile(source.PixelBuffer, cdfData, tileCountX - 1, 0, xStart: rightBorderStartX, xEnd: sourceWidth, yStart: 0, yEnd: halfTileHeight, luminanceLevels);
 
             // Right bottom corner
-            ProcessCornerTile(source.PixelBuffer, cdfData, this.Tiles - 1, this.Tiles - 1, xStart: rightBorderStartX, xEnd: sourceWidth, yStart: bottomBorderStartY, yEnd: sourceHeight, luminanceLevels);
+            ProcessCornerTile(source.PixelBuffer, cdfData, tileCountX - 1, tileCountY - 1, xStart: rightBorderStartX, xEnd: sourceWidth, yStart: bottomBorderStartY, yEnd: sourceHeight, luminanceLevels);
         }
     }
 
@@ -147,7 +155,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             {
                 ref TPixel pixel = ref rowSpan[dx];
                 float luminanceEqualized = cdfData.RemapGreyValue(cdfX, cdfY, GetLuminance(pixel, luminanceLevels));
-                pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToVector4().W));
+                pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToScaledVector4().W));
             }
         }
     }
@@ -184,7 +192,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
         int y = halfTileHeight;
         for (int tile = 0; tile < tileCount - 1; tile++)
         {
-            int yLimit = Math.Min(y + tileHeight, sourceHeight - 1);
+            int yLimit = Math.Min(y + tileHeight, sourceHeight);
             int tileY = 0;
             for (int dy = y; dy < yLimit; dy++)
             {
@@ -193,7 +201,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                 {
                     ref TPixel pixel = ref rowSpan[dx];
                     float luminanceEqualized = InterpolateBetweenTwoTiles(pixel, cdfData, cdfX, cdfY, cdfX, cdfY + 1, tileY, tileHeight, luminanceLevels);
-                    pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToVector4().W));
+                    pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToScaledVector4().W));
                 }
 
                 tileY++;
@@ -240,12 +248,12 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             {
                 Span<TPixel> rowSpan = source.DangerousGetRowSpan(dy);
                 int tileX = 0;
-                int xLimit = Math.Min(x + tileWidth, sourceWidth - 1);
+                int xLimit = Math.Min(x + tileWidth, sourceWidth);
                 for (int dx = x; dx < xLimit; dx++)
                 {
                     ref TPixel pixel = ref rowSpan[dx];
                     float luminanceEqualized = InterpolateBetweenTwoTiles(pixel, cdfData, cdfX, cdfY, cdfX + 1, cdfY, tileX, tileWidth, luminanceLevels);
-                    pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToVector4().W));
+                    pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToScaledVector4().W));
                     tileX++;
                 }
             }
@@ -370,7 +378,8 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
         private readonly List<(int Y, int CdfY)> tileYStartPositions;
         private readonly int tileWidth;
         private readonly int tileHeight;
-        private readonly int tileCount;
+        private readonly int tileCountX;
+        private readonly int tileCountY;
         private readonly int halfTileWidth;
         private readonly int luminanceLevels;
         private readonly Buffer2D<TPixel> source;
@@ -383,7 +392,8 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             List<(int Y, int CdfY)> tileYStartPositions,
             int tileWidth,
             int tileHeight,
-            int tileCount,
+            int tileCountX,
+            int tileCountY,
             int halfTileWidth,
             int luminanceLevels,
             Buffer2D<TPixel> source)
@@ -392,7 +402,8 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             this.tileYStartPositions = tileYStartPositions;
             this.tileWidth = tileWidth;
             this.tileHeight = tileHeight;
-            this.tileCount = tileCount;
+            this.tileCountX = tileCountX;
+            this.tileCountY = tileCountY;
             this.halfTileWidth = halfTileWidth;
             this.luminanceLevels = luminanceLevels;
             this.source = source;
@@ -412,7 +423,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
 
                 int cdfX = 0;
                 int x = this.halfTileWidth;
-                for (int tile = 0; tile < this.tileCount - 1; tile++)
+                for (int tile = 0; tile < this.tileCountX - 1; tile++)
                 {
                     int tileY = 0;
                     int yEnd = Math.Min(y + this.tileHeight, this.sourceHeight);
@@ -427,8 +438,8 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                             float luminanceEqualized = InterpolateBetweenFourTiles(
                                 pixel,
                                 this.cdfData,
-                                this.tileCount,
-                                this.tileCount,
+                                this.tileCountX,
+                                this.tileCountY,
                                 tileX,
                                 tileY,
                                 cdfX,
@@ -437,7 +448,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                                 this.tileHeight,
                                 this.luminanceLevels);
 
-                            pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToVector4().W));
+                            pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, pixel.ToScaledVector4().W));
                             tileX++;
                         }
 
@@ -460,15 +471,14 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
         private readonly MemoryAllocator memoryAllocator;
 
         /// <summary>
-        /// Used for storing the minimum value for each CDF entry.
+        /// Used for storing the divisor that maps the CDF of each tile to the range from 0 to 1.
         /// </summary>
-        private readonly Buffer2D<int> cdfMinBuffer2D;
+        private readonly Buffer2D<float> cdfRangeBuffer2D;
 
         /// <summary>
         /// Used for storing the LUT for each CDF entry.
         /// </summary>
         private readonly Buffer2D<int> cdfLutBuffer2D;
-        private readonly int pixelsInTile;
         private readonly int sourceWidth;
         private readonly int tileWidth;
         private readonly int tileHeight;
@@ -488,12 +498,11 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             this.configuration = configuration;
             this.memoryAllocator = configuration.MemoryAllocator;
             this.luminanceLevels = luminanceLevels;
-            this.cdfMinBuffer2D = this.memoryAllocator.Allocate2D<int>(tileCountX, tileCountY);
+            this.cdfRangeBuffer2D = this.memoryAllocator.Allocate2D<float>(tileCountX, tileCountY);
             this.cdfLutBuffer2D = this.memoryAllocator.Allocate2D<int>(tileCountX * luminanceLevels, tileCountY);
             this.sourceWidth = sourceWidth;
             this.tileWidth = tileWidth;
             this.tileHeight = tileHeight;
-            this.pixelsInTile = tileWidth * tileHeight;
 
             // Calculate the start positions and rent buffers.
             this.tileYStartPositions = new List<(int Y, int CdfY)>();
@@ -510,7 +519,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             var operation = new RowIntervalOperation(
                 processor,
                 this.memoryAllocator,
-                this.cdfMinBuffer2D,
+                this.cdfRangeBuffer2D,
                 this.cdfLutBuffer2D,
                 this.tileYStartPositions,
                 this.tileWidth,
@@ -537,16 +546,13 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
         [MethodImpl(InliningOptions.ShortMethod)]
         public float RemapGreyValue(int tilesX, int tilesY, int luminance)
         {
-            int cdfMin = this.cdfMinBuffer2D[tilesX, tilesY];
             Span<int> cdfSpan = this.GetCdfLutSpan(tilesX, tilesY);
-            return (this.pixelsInTile - cdfMin) == 0
-                       ? cdfSpan[luminance] / this.pixelsInTile
-                       : cdfSpan[luminance] / (float)(this.pixelsInTile - cdfMin);
+            return cdfSpan[luminance] / this.cdfRangeBuffer2D[tilesX, tilesY];
         }
 
         public void Dispose()
         {
-            this.cdfMinBuffer2D.Dispose();
+            this.cdfRangeBuffer2D.Dispose();
             this.cdfLutBuffer2D.Dispose();
         }
 
@@ -554,7 +560,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
         {
             private readonly HistogramEqualizationProcessor<TPixel> processor;
             private readonly MemoryAllocator allocator;
-            private readonly Buffer2D<int> cdfMinBuffer2D;
+            private readonly Buffer2D<float> cdfRangeBuffer2D;
             private readonly Buffer2D<int> cdfLutBuffer2D;
             private readonly List<(int Y, int CdfY)> tileYStartPositions;
             private readonly int tileWidth;
@@ -568,7 +574,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             public RowIntervalOperation(
                 HistogramEqualizationProcessor<TPixel> processor,
                 MemoryAllocator allocator,
-                Buffer2D<int> cdfMinBuffer2D,
+                Buffer2D<float> cdfRangeBuffer2D,
                 Buffer2D<int> cdfLutBuffer2D,
                 List<(int Y, int CdfY)> tileYStartPositions,
                 int tileWidth,
@@ -578,7 +584,7 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
             {
                 this.processor = processor;
                 this.allocator = allocator;
-                this.cdfMinBuffer2D = cdfMinBuffer2D;
+                this.cdfRangeBuffer2D = cdfRangeBuffer2D;
                 this.cdfLutBuffer2D = cdfLutBuffer2D;
                 this.tileYStartPositions = tileYStartPositions;
                 this.tileWidth = tileWidth;
@@ -599,8 +605,11 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                     int cdfY = this.tileYStartPositions[index].CdfY;
                     int y = this.tileYStartPositions[index].Y;
                     int endY = Math.Min(y + this.tileHeight, this.sourceHeight);
-                    Span<int> cdfMinSpan = this.cdfMinBuffer2D.DangerousGetRowSpan(cdfY);
-                    cdfMinSpan.Clear();
+
+                    // The last tile can be narrower or lower than the others. Its histogram is of a full tile that ends at
+                    // the edge, because a strip of a few pixels can have one color, which would become black.
+                    int startY = Math.Max(0, endY - this.tileHeight);
+                    Span<float> cdfRangeSpan = this.cdfRangeBuffer2D.DangerousGetRowSpan(cdfY);
 
                     using IMemoryOwner<int> histogramBuffer = this.allocator.Allocate<int>(this.luminanceLevels);
                     Span<int> histogram = histogramBuffer.GetSpan();
@@ -613,10 +622,11 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                         ref int cdfBase = ref MemoryMarshal.GetReference(cdfLutSpan);
 
                         int xlimit = Math.Min(x + this.tileWidth, this.sourceWidth);
-                        for (int dy = y; dy < endY; dy++)
+                        int startX = Math.Max(0, xlimit - this.tileWidth);
+                        for (int dy = startY; dy < endY; dy++)
                         {
                             Span<TPixel> rowSpan = this.source.DangerousGetRowSpan(dy);
-                            for (int dx = x; dx < xlimit; dx++)
+                            for (int dx = startX; dx < xlimit; dx++)
                             {
                                 int luminance = GetLuminance(rowSpan[dx], this.luminanceLevels);
                                 histogram[luminance]++;
@@ -628,7 +638,11 @@ internal class AdaptiveHistogramEqualizationProcessor<TPixel> : HistogramEqualiz
                             this.processor.ClipHistogram(histogram, this.processor.ClipLimit);
                         }
 
-                        cdfMinSpan[cdfX] += this.processor.CalculateCdf(ref cdfBase, ref histogramBase, histogram.Length - 1);
+                        int cdfMin = this.processor.CalculateCdf(ref cdfBase, ref histogramBase, histogram.Length - 1);
+                        int pixelsInTile = (xlimit - startX) * (endY - startY);
+
+                        // A tile with one color gives 0, not 0 / 0.
+                        cdfRangeSpan[cdfX] = Math.Max(1, pixelsInTile - cdfMin);
 
                         cdfX++;
                     }

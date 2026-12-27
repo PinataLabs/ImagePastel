@@ -246,19 +246,19 @@ internal sealed class JxlTreeSamples
         foreach (List<ResidualToken> res in this.residuals)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            res.Capacity = Math.Max(res.Capacity, res.Count + extra);
+            EnsureCapacity(res, extra);
         }
 
         for (int i = 0; i < this.numStaticProps; ++i)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            this.staticProps[i].Capacity = Math.Max(this.staticProps[i].Capacity, this.staticProps[i].Count + extra);
+            EnsureCapacity(this.staticProps[i], extra);
         }
 
         foreach (List<byte> p in this.props)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            p.Capacity = Math.Max(p.Capacity, p.Count + extra);
+            EnsureCapacity(p, extra);
         }
 
         ulong totalNumSamples = extraNumSamples + (ulong)this.sampleCounts.Count;
@@ -554,6 +554,18 @@ internal sealed class JxlTreeSamples
         if (this.residuals.Count > count)
         {
             this.residuals.RemoveRange(count, this.residuals.Count - count);
+        }
+    }
+
+    // libjxl reserves exactly what each channel needs, which copies every sample so far for each channel.
+    // Growing by at least a quarter keeps the copies proportional to the samples. Doubling would use more memory.
+    private static void EnsureCapacity<T>(List<T> list, int extra)
+    {
+        int needed = list.Count + extra;
+        if (needed > list.Capacity)
+        {
+            const int maxArrayLength = 0x7FFFFFC7;
+            list.Capacity = Math.Max(needed, (int)Math.Min(list.Capacity * 5L / 4, maxArrayLength));
         }
     }
 

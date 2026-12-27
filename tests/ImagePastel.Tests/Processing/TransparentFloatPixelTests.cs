@@ -25,6 +25,7 @@ public class TransparentFloatPixelTests
         ["Resize"] = x => x.Resize(5, 5),
         ["GaussianBlur"] = x => x.GaussianBlur(2),
         ["BoxBlur"] = x => x.BoxBlur(),
+        ["BokehBlur"] = x => x.BokehBlur(4, 2, 3),
         ["ProjectiveTransform"] = x => x.Transform(new ProjectiveTransformBuilder().AppendTaper(TaperSide.Left, TaperCorner.Both, 0.5F)),
     };
 
@@ -32,13 +33,27 @@ public class TransparentFloatPixelTests
     public void TransparentImage_StaysTransparentBlack()
         => FeatureTestRunner.RunWithHwIntrinsicsFeature(
             () => VerifyTransparentPixels(default),
-            HwIntrinsics.AllowAll | HwIntrinsics.DisableAVX2);
+            HwIntrinsics.AllowAll | HwIntrinsics.DisableAVX2 | HwIntrinsics.DisableHWIntrinsic);
 
     [Fact]
     public void OpaqueImage_IsTransparentBlackWhereItHasNoPixels()
         => FeatureTestRunner.RunWithHwIntrinsicsFeature(
             () => VerifyTransparentPixels(new RgbaVector(1, 0.5F, 0.2F, 1)),
-            HwIntrinsics.AllowAll | HwIntrinsics.DisableAVX2);
+            HwIntrinsics.AllowAll | HwIntrinsics.DisableAVX2 | HwIntrinsics.DisableHWIntrinsic);
+
+    // Integer formats clamp a color that is infinite, so the transparent pixels became white.
+    [Fact]
+    public void BokehBlur_TransparentRgba64Image_StaysTransparentBlack()
+        => FeatureTestRunner.RunWithHwIntrinsicsFeature(
+            () =>
+            {
+                using var image = new Image<Rgba64>(10, 10);
+
+                image.Mutate(x => x.BokehBlur(4, 2, 3));
+
+                Assert.Equal(default, image[5, 5]);
+            },
+            HwIntrinsics.AllowAll | HwIntrinsics.DisableHWIntrinsic);
 
     private static void VerifyTransparentPixels(RgbaVector color)
     {

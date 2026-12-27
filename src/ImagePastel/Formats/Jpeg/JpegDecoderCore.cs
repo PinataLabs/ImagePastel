@@ -556,7 +556,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
                         if (metadataOnly)
                         {
-                            stream.Skip(markerContentByteSize);
+                            SkipHuffmanTables(stream, markerContentByteSize);
                         }
                         else
                         {
@@ -1535,7 +1535,8 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
             Span<byte> huffmanValuesSpan = bufferSpan.Slice(codeLengthsByteSize, codeValuesMaxByteSize);
             Span<uint> tableWorkspace = MemoryMarshal.Cast<byte, uint>(bufferSpan.Slice(codeLengthsByteSize + codeValuesMaxByteSize));
 
-            for (int i = 2; i < remaining;)
+            // Up to two bytes after the last table are not part of the segment: SkipHuffmanTables does the same.
+            while (length > 2)
             {
                 byte huffmanTableSpec = (byte)stream.ReadByte();
                 int tableType = huffmanTableSpec >> 4;
@@ -1570,7 +1571,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
                 stream.Read(huffmanValuesSpan, 0, codeLengthSum);
 
-                i += 17 + codeLengthSum;
+                length -= codeLengthSum;
 
                 this.scanDecoder.BuildHuffmanTable(
                     (HuffmanTableClass)tableType,
@@ -1579,6 +1580,39 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                     huffmanValuesSpan.Slice(0, codeLengthSum),
                     tableWorkspace);
             }
+        }
+    }
+
+    /// <summary>
+    /// Moves to where <see cref="ProcessDefineHuffmanTablesMarker"/> stops reading, so that Identify and Decode find the
+    /// same markers after a segment whose length is wrong. Tables that Decode rejects are skipped by that length.
+    /// </summary>
+    /// <param name="stream">The input stream.</param>
+    /// <param name="remaining">The remaining bytes in the segment block.</param>
+    private static void SkipHuffmanTables(BufferedReadStream stream, int remaining)
+    {
+        const int codeLengthsByteSize = 17;
+        Span<byte> header = stackalloc byte[codeLengthsByteSize];
+        while (remaining > 2)
+        {
+            if (remaining < codeLengthsByteSize)
+            {
+                stream.Skip(remaining);
+                return;
+            }
+
+            stream.Read(header);
+            remaining -= codeLengthsByteSize;
+
+            int valuesLength = 0;
+            foreach (byte count in header.Slice(1))
+            {
+                valuesLength += count;
+            }
+
+            valuesLength = Math.Min(valuesLength, remaining);
+            stream.Skip(valuesLength);
+            remaining -= valuesLength;
         }
     }
 

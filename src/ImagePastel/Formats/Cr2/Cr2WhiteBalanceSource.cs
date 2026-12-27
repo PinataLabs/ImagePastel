@@ -6,16 +6,16 @@ namespace PinataLabs.ImagePastel.Formats.Cr2;
 /// <summary>
 /// Where <see cref="Cr2Metadata.AsShotWhiteBalance"/> comes from.
 /// </summary>
-internal enum Cr2WhiteBalanceSource
+public enum Cr2WhiteBalanceSource
 {
     /// <summary>
-    /// The camera's as-shot white balance, from the MakerNote's ColorData.
+    /// The white balance the camera recorded for the shot.
     /// </summary>
     AsShot,
 
     /// <summary>
-    /// The file has no as-shot white balance that this reader understands, so development uses the colour
-    /// matrix's D65 neutral. The multipliers are all 1.
+    /// The file has no as-shot white balance that this reader understands, so development uses a daylight
+    /// white balance. <see cref="Cr2Metadata.AsShotWhiteBalance"/> is then all 1.
     /// </summary>
     Fallback,
 }

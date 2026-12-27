@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Numerics;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -19,11 +20,11 @@ public class HamiltonAdamsDemosaicerTests
 
     private static readonly RawDevelopmentOptions CameraRgb = new()
     {
-        ColorSpace = RawOutputColorSpace.CameraRgb,
+        OutputColorSpace = RawOutputColorSpace.CameraRgb,
         WhiteBalance = RawWhiteBalance.Custom,
-        CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1),
-        HighlightMode = RawHighlightMode.Preserve,
-        DemosaicQuality = RawDemosaicQuality.Fast,
+        CustomWhiteBalance = new Vector3(1, 1, 1),
+        Highlights = RawHighlightMode.Preserve,
+        Demosaic = RawDemosaicQuality.Fast,
     };
 
     // A 2x2 mosaic is all edge: every neighbour a filter asks for beyond it is a reflection. With R 0.2, the

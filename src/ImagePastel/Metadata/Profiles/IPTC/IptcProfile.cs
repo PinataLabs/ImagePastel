@@ -18,7 +18,14 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
 
     private const byte IptcTagMarkerByte = 0x1c;
 
-    private const uint MaxStandardDataTagSize = 0x7FFF;
+    private const int MaxStandardDataTagSize = 0x7FFF;
+
+    // The top bit of the size of an extended DataSet. The other bits hold the length of the size that follows.
+    private const int ExtendedDataSetFlag = 0x8000;
+
+    private const int StandardHeaderLength = 5;
+
+    private const int ExtendedSizeLength = 4;
 
     private const byte EnvelopeRecord = 1;
 
@@ -249,15 +256,16 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     /// DataSet declaring UTF-8, so other applications decode the text correctly. It is not written when all values
     /// are ASCII, which reads the same in every character set, or when a value holds non-ASCII text in another
     /// encoding, which a UTF-8 declaration would misdescribe.
+    /// A value over 32,767 bytes is written as an extended DataSet.
     /// </remarks>
     public void UpdateData()
     {
         bool declareUtf8 = this.ShouldDeclareUtf8();
 
-        int length = declareUtf8 ? Utf8CharacterSet.Length + 5 : 0;
+        int length = declareUtf8 ? StandardHeaderLength + Utf8CharacterSet.Length : 0;
         foreach (IptcValue value in this.Values)
         {
-            length += value.Length + 5;
+            length += GetHeaderLength(value.Length) + value.Length;
         }
 
         this.Data = new byte[length];
@@ -281,6 +289,9 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
         }
     }
 
+    private static int GetHeaderLength(int length)
+        => length > MaxStandardDataTagSize ? StandardHeaderLength + ExtendedSizeLength : StandardHeaderLength;
+
     private int WriteDataSetHeader(int offset, byte record, byte dataSet, int length)
     {
         // Standard DataSet Tag
@@ -303,8 +314,17 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
         this.Data[offset++] = IptcTagMarkerByte;
         this.Data[offset++] = record;
         this.Data[offset++] = dataSet;
-        this.Data[offset++] = (byte)(length >> 8);
-        this.Data[offset++] = (byte)length;
+
+        // An extended DataSet has the length of the size in octets 4 and 5, with the top bit set, and then the size.
+        bool isExtended = length > MaxStandardDataTagSize;
+        BinaryPrimitives.WriteUInt16BigEndian(this.Data.AsSpan(offset), (ushort)(isExtended ? ExtendedDataSetFlag | ExtendedSizeLength : length));
+        offset += 2;
+        if (isExtended)
+        {
+            BinaryPrimitives.WriteInt32BigEndian(this.Data.AsSpan(offset), length);
+            offset += ExtendedSizeLength;
+        }
+
         return offset;
     }
 
@@ -332,6 +352,36 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
         return hasUtf8;
     }
 
+    /// <summary>
+    /// Reads the size of an extended DataSet.
+    /// </summary>
+    /// <param name="sizeLength">The number of bytes that hold the size.</param>
+    /// <param name="offset">The offset of the size, moved to the data of the DataSet.</param>
+    /// <param name="byteCount">The size.</param>
+    /// <returns>False if the size or the data runs past the end of the profile.</returns>
+    private bool TryReadExtendedSize(int sizeLength, ref int offset, out int byteCount)
+    {
+        byteCount = 0;
+        int remaining = this.Data.Length - offset - sizeLength;
+        if (sizeLength == 0 || remaining < 0)
+        {
+            return false;
+        }
+
+        long size = 0;
+        for (int end = offset + sizeLength; offset < end; offset++)
+        {
+            size = (size << 8) | this.Data[offset];
+            if (size > remaining)
+            {
+                return false;
+            }
+        }
+
+        byteCount = (int)size;
+        return true;
+    }
+
     private void Initialize()
     {
         if (this.values != null)
@@ -341,7 +391,7 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
 
         this.values = new Collection<IptcValue>();
 
-        if (this.Data == null || this.Data[0] != IptcTagMarkerByte)
+        if (this.Data == null || this.Data.Length == 0 || this.Data[0] != IptcTagMarkerByte)
         {
             return;
         }
@@ -357,22 +407,22 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
             // 1:90 Coded Character Set that UpdateData writes, are skipped.
             bool isValidEntry = isValidTagMarker && recordNumber == ApplicationRecord;
 
-            uint byteCount = BinaryPrimitives.ReadUInt16BigEndian(this.Data.AsSpan(offset, 2));
+            int byteCount = BinaryPrimitives.ReadUInt16BigEndian(this.Data.AsSpan(offset, 2));
             offset += 2;
-            if (byteCount > MaxStandardDataTagSize)
+            if (byteCount > MaxStandardDataTagSize
+                && (!isValidTagMarker || !this.TryReadExtendedSize(byteCount & MaxStandardDataTagSize, ref offset, out byteCount)))
             {
-                // Extended data set tag's are not supported.
                 break;
             }
 
             if (isValidEntry && byteCount > 0 && (offset <= this.Data.Length - byteCount))
             {
                 var iptcData = new byte[byteCount];
-                Buffer.BlockCopy(this.Data, offset, iptcData, 0, (int)byteCount);
+                Buffer.BlockCopy(this.Data, offset, iptcData, 0, byteCount);
                 this.values.Add(new IptcValue(tag, iptcData, false));
             }
 
-            offset += (int)byteCount;
+            offset += byteCount;
         }
     }
 }

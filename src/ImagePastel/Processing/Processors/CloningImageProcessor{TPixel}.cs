@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Numerics;
 using PinataLabs.ImagePastel.PixelFormats;
 
 namespace PinataLabs.ImagePastel.Processing.Processors;
@@ -159,6 +160,11 @@ public abstract class CloningImageProcessor<TPixel> : ICloningImageProcessor<TPi
 
         // We will always be creating the clone even for mutate because we may need to resize the canvas.
         var destinationFrames = new ImageFrame<TPixel>[source.Frames.Count];
+
+        // The frames are filled with zeros, which is not transparent for the signed pixel formats.
+        TPixel transparent = default;
+        transparent.FromScaledVector4(Vector4.Zero);
+        bool shouldClear = !transparent.Equals(default);
         for (int i = 0; i < destinationFrames.Length; i++)
         {
             destinationFrames[i] = new ImageFrame<TPixel>(
@@ -166,6 +172,11 @@ public abstract class CloningImageProcessor<TPixel> : ICloningImageProcessor<TPi
                 destinationSize.Width,
                 destinationSize.Height,
                 source.Frames[i].Metadata.DeepClone());
+
+            if (shouldClear)
+            {
+                destinationFrames[i].Clear(transparent);
+            }
         }
 
         // Use the overload to prevent an extra frame being added.

@@ -8,6 +8,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Cr2;
+using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
@@ -228,7 +229,8 @@ public class Cr2BrokenFileTests
         SetSensorInfo(file, SensorWidth, 20000);
         SetSensorInfo(file, SensorHeight, 20000);
 
-        Assert.Throws<InvalidMemoryOperationException>(() => Decode(file).Dispose());
+        Assert.All(RawImageDecoders(), decoder =>
+            Assert.Throws<InvalidMemoryOperationException>(() => decoder.Decode(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken)));
     }
 
     [Fact]
@@ -238,7 +240,7 @@ public class Cr2BrokenFileTests
         SetSensorInfo(file, SensorWidth, 20000);
         SetSensorInfo(file, SensorHeight, 20000);
 
-        IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
+        IImageInfo info = Mosaic().Identify(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
 
         Assert.Equal(20000, info.Width);
         Assert.Equal(20000, info.Height);
@@ -308,7 +310,8 @@ public class Cr2BrokenFileTests
     {
         byte[] tiff = TestFile.Create(TestImages.Tiff.RgbUncompressed).Bytes;
 
-        Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(tiff), CancellationToken));
+        Assert.All(RawImageDecoders(), decoder =>
+            Assert.Throws<InvalidImageContentException>(() => decoder.Decode(Configuration.Default, new MemoryStream(tiff), CancellationToken)));
     }
 
     [Fact]
@@ -318,7 +321,8 @@ public class Cr2BrokenFileTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
-        Assert.ThrowsAny<OperationCanceledException>(() => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(file.Bytes), cancellation.Token));
+        Assert.All(RawImageDecoders(), decoder =>
+            Assert.ThrowsAny<OperationCanceledException>(() => decoder.Decode(Configuration.Default, new MemoryStream(file.Bytes), cancellation.Token)));
     }
 
     // Every length in the header and the directories, then steps through the rest of the file.
@@ -337,8 +341,8 @@ public class Cr2BrokenFileTests
             lengths.Add(length);
         }
 
-        Assert.All(lengths, length =>
-            Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(bytes, 0, length), CancellationToken)));
+        Assert.All(RawImageDecoders(), decoder => Assert.All(lengths, length =>
+            Assert.Throws<InvalidImageContentException>(() => decoder.Decode(Configuration.Default, new MemoryStream(bytes, 0, length), CancellationToken))));
     }
 
     // One byte changed at a time in the directories and the MakerNote directory, the bytes this slice
@@ -359,11 +363,14 @@ public class Cr2BrokenFileTests
             byte[] bytes = (byte[])original.Bytes.Clone();
             bytes[offset] = (byte)random.Next(256);
 
-            Exception exception = Record.Exception(() => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(bytes), CancellationToken).Dispose());
+            foreach (Cr2Decoder decoder in RawImageDecoders())
+            {
+                Exception exception = Record.Exception(() => decoder.Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken).Dispose());
 
-            Assert.True(
-                exception is null or InvalidImageContentException or InvalidMemoryOperationException,
-                $"Byte {offset} set to {bytes[offset]} threw {exception}");
+                Assert.True(
+                    exception is null or InvalidImageContentException or InvalidMemoryOperationException,
+                    $"Byte {offset} set to {bytes[offset]} threw {exception} for {decoder.Target}");
+            }
         }
     }
 
@@ -380,7 +387,7 @@ public class Cr2BrokenFileTests
         Assert.True((long)entries * bytes.Length > 64L << 20);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(bytes), CancellationToken));
+        Assert.Throws<InvalidImageContentException>(() => Mosaic().Decode<L16>(Configuration.Default, new MemoryStream(bytes), CancellationToken));
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.True(allocated < 16L << 20, $"{entries} entries allocated {allocated} bytes.");
@@ -433,7 +440,7 @@ public class Cr2BrokenFileTests
     {
         byte[] bytes = Cr2FileEditor.Load(SampleId).AddOverlappingDirectories(4, ushort.MaxValue).Bytes;
 
-        IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(bytes), TestContext.Current.CancellationToken);
+        IImageInfo info = Mosaic().Identify(Configuration.Default, new MemoryStream(bytes), TestContext.Current.CancellationToken);
 
         Assert.Equal(3516, info.Width);
     }
@@ -451,7 +458,7 @@ public class Cr2BrokenFileTests
             () =>
             {
                 long before = GC.GetAllocatedBytesForCurrentThread();
-                Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(bytes), TestContext.Current.CancellationToken));
+                Assert.Throws<InvalidImageContentException>(() => Mosaic().Identify(Configuration.Default, new MemoryStream(bytes), TestContext.Current.CancellationToken));
                 return GC.GetAllocatedBytesForCurrentThread() - before;
             },
             TestContext.Current.CancellationToken));
@@ -589,15 +596,19 @@ public class Cr2BrokenFileTests
             byte[] bytes = (byte[])original.Bytes.Clone();
             bytes[offset] = (byte)random.Next(256);
 
-            foreach (Cr2DecodeTarget target in new[] { Cr2DecodeTarget.EmbeddedPreview, Cr2DecodeTarget.RawMosaic })
+            foreach (Cr2DecodeTarget target in Enum.GetValues<Cr2DecodeTarget>())
             {
                 Exception exception = Record.Exception(() =>
                 {
-                    var decoder = new Cr2Decoder { Target = target };
+                    var decoder = new Cr2Decoder { Target = target, Development = FastDevelopment() };
                     decoder.Identify(Configuration.Default, new MemoryStream(bytes), CancellationToken);
-                    if (target == Cr2DecodeTarget.EmbeddedPreview)
+
+                    // The regions hold none of the raw samples. A developed image takes far longer than a preview
+                    // and reads nothing from the preview, so fewer mutations are developed.
+                    bool develop = target == Cr2DecodeTarget.Developed && i < 100 && start != original.PreviewOffset;
+                    if (target == Cr2DecodeTarget.EmbeddedPreview || develop)
                     {
-                        decoder.Decode<Rgb24>(Configuration.Default, new MemoryStream(bytes), CancellationToken).Dispose();
+                        decoder.Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken).Dispose();
                     }
                 });
 
@@ -606,6 +617,34 @@ public class Cr2BrokenFileTests
                     $"Byte {offset} set to {bytes[offset]} threw {exception} for {target}");
             }
         }
+    }
+
+    // The 350D's as-shot levels are red, green, green and blue from value 25 of its ColorData. Only
+    // development uses them, so only the developed target rejects them.
+    [Fact]
+    public void Decode_AsShotWhiteBalanceTooFarApart_ThrowsOnlyForTheDevelopedTarget()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt16(file.ColorData + (25 * sizeof(ushort)), ushort.MaxValue);
+        file.SetUInt16(file.ColorData + (28 * sizeof(ushort)), 1);
+
+        Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder().Decode(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken));
+        Decode(file).Dispose();
+    }
+
+    [Theory]
+    [InlineData(RawDemosaicQuality.Quality)]
+    [InlineData(RawDemosaicQuality.Fast)]
+    public void Decode_ActiveAreaOfTwoByTwo_Develops(RawDemosaicQuality demosaic)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        SetSensorInfo(file, RightBorder, 53);
+        SetSensorInfo(file, BottomBorder, 20);
+        var decoder = new Cr2Decoder { Development = new RawDevelopmentOptions { Demosaic = demosaic } };
+
+        using Image image = decoder.Decode(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
+
+        Assert.Equal(new Size(2, 2), image.Size());
     }
 
     private static Image<Rgb24> DecodePreview(Cr2FileEditor file)
@@ -659,14 +698,25 @@ public class Cr2BrokenFileTests
         return result.ToArray();
     }
 
+    private static Cr2Decoder Mosaic() => new() { Target = Cr2DecodeTarget.RawMosaic };
+
+    // Fast demosaicing: these tests are about what a broken file raises, and many of them still decode.
+    private static RawDevelopmentOptions FastDevelopment() => new() { Demosaic = RawDemosaicQuality.Fast };
+
+    // The two targets that read the raw strip.
+    private static Cr2Decoder[] RawImageDecoders()
+        => new[] { Mosaic(), new Cr2Decoder { Development = FastDevelopment() } };
+
     private static Image<L16> Decode(Cr2FileEditor file)
-        => new Cr2Decoder().Decode<L16>(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
+        => Mosaic().Decode<L16>(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
 
     private static void AssertInvalidContent(Cr2FileEditor file)
-        => Assert.Throws<InvalidImageContentException>(() => Decode(file).Dispose());
+        => Assert.All(RawImageDecoders(), decoder =>
+            Assert.Throws<InvalidImageContentException>(() => decoder.Decode(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken).Dispose()));
 
     private static void AssertIdentifyThrowsInvalidContent(Cr2FileEditor file)
-        => Assert.Throws<InvalidImageContentException>(() => new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken));
+        => Assert.All(RawImageDecoders(), decoder =>
+            Assert.Throws<InvalidImageContentException>(() => decoder.Identify(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken)));
 
     private static void SetSensorInfo(Cr2FileEditor file, int index, ushort value)
         => file.SetUInt16(file.SensorInfo + (index * 2), value);

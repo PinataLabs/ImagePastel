@@ -17,7 +17,7 @@ public class Cr2CorpusTests
 {
     private const int CommittedCount = 6;
 
-    private const int FetchedCount = 11;
+    private const int FetchedCount = 17;
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -28,7 +28,7 @@ public class Cr2CorpusTests
     public static TheoryData<string> FetchedIds => Cr2Corpus.Ids(Cr2Tier.Fetched);
 
     [Fact]
-    public void Manifest_ListsSixCommittedAndElevenFetchedSamples()
+    public void Manifest_ListsSixCommittedAndSeventeenFetchedSamples()
     {
         Assert.Equal(CommittedCount, Cr2Corpus.Samples.Count(s => s.Tier == Cr2Tier.Committed));
         Assert.Equal(FetchedCount, Cr2Corpus.Samples.Count(s => s.Tier == Cr2Tier.Fetched));
@@ -85,12 +85,20 @@ public class Cr2CorpusTests
         {
             Assert.Null(expected.Mosaic);
             Assert.False(string.IsNullOrWhiteSpace(expected.MosaicSkippedReason));
+
+            // The frame of an mRAW file can have another shape than its image, but it holds as many pixels.
+            int sensorWidth = expected.Exif.GetProperty("Canon:SensorWidth").GetInt32();
+            int sensorHeight = expected.Exif.GetProperty("Canon:SensorHeight").GetInt32();
+            Assert.Equal(sensorWidth * sensorHeight, sample.Header.SamplesPerLine * sample.Header.Lines);
+            Assert.InRange(expected.ImageArea.Width, 1, sensorWidth);
+            Assert.Equal(sensorHeight, expected.ImageArea.Height);
             return;
         }
 
         Cr2Mosaic mosaic = expected.Mosaic;
         Assert.NotNull(mosaic);
         Assert.Null(expected.MosaicSkippedReason);
+        Assert.Null(expected.ImageArea);
 
         long codedFrameSamples = (long)sample.Header.SamplesPerLine * sample.Header.Lines * sample.Header.Components;
         Assert.Equal(codedFrameSamples, (long)mosaic.Width * mosaic.Height);

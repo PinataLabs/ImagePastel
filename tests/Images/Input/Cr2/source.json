@@ -540,6 +540,198 @@
         "losslessImages": 1
       },
       "notes": "Two slices (1848, 1896). 12-bit, 2 components."
+    },
+    {
+      "id": "eos-7d-sraw2",
+      "fileName": "eos-7d-sraw2.cr2",
+      "camera": "Canon EOS 7D",
+      "variant": {
+        "kind": "SRaw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/129/nice/Canon%20-%20EOS%207D%20-%20sRAW2%20%28sRAW%29%20%283%3A2%29.CR2",
+      "catalogueId": 129,
+      "sha256": "3789b1ba5d880613104637c40a06619cd9f3b54b0cf62d2d95b9f9e885edcf6e",
+      "licence": "CC0-1.0",
+      "author": "Kees Guequierre",
+      "header": {
+        "slices": [
+          5,
+          864,
+          864
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          1
+        ],
+        "lines": 1728,
+        "samplesPerLine": 2592,
+        "losslessImages": 1
+      },
+      "notes": "sRAW (4:2:2), ColorData version 7, six slices of 864."
+    },
+    {
+      "id": "eos-60d-sraw2",
+      "fileName": "eos-60d-sraw2.cr2",
+      "camera": "Canon EOS 60D",
+      "variant": {
+        "kind": "SRaw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/995/nice/Canon%20-%20EOS%2060D%20-%20sRAW2%20%28sRAW%29%20%283%3A2%29.CR2",
+      "catalogueId": 995,
+      "sha256": "248945210b1edd43073499f8211707e06adf5a66e416ca9d1c86196e3f941d19",
+      "licence": "CC0-1.0",
+      "author": "Carlo Vaccari",
+      "header": {
+        "slices": [
+          5,
+          864,
+          864
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          1
+        ],
+        "lines": 1728,
+        "samplesPerLine": 2592,
+        "losslessImages": 1
+      },
+      "notes": "sRAW (4:2:2), ColorData version 9, six slices of 864."
+    },
+    {
+      "id": "eos-7d-mark-ii-mraw",
+      "fileName": "eos-7d-mark-ii-mraw.cr2",
+      "camera": "Canon EOS 7D Mark II",
+      "variant": {
+        "kind": "MRaw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/1065/nice/Canon%20-%20EOS%207D%20Mark%20II%20-%20sRAW1%20%28mRAW%29%20%283%3A2%29.cr2",
+      "catalogueId": 1065,
+      "sha256": "fca673cdec6a65c8fbafc5fd6416e2c9adbc214b86ea2a0db2daea958b70ffd6",
+      "licence": "CC0-1.0",
+      "author": "goued120",
+      "header": {
+        "slices": [
+          5,
+          2052,
+          2052
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          2
+        ],
+        "lines": 4104,
+        "samplesPerLine": 2736,
+        "losslessImages": 1
+      },
+      "notes": "mRAW (4:2:0), ColorData version 11, six slices of 2052. The frame is 2736x4104 and the image 4104x2736."
+    },
+    {
+      "id": "eos-5ds-sraw2",
+      "fileName": "eos-5ds-sraw2.cr2",
+      "camera": "Canon EOS 5DS",
+      "variant": {
+        "kind": "SRaw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/2085/nice/Canon%20-%20EOS%205DS%20-%20sRAW2%20%28sRAW%29%20%283%3A2%29.CR2",
+      "catalogueId": 2085,
+      "sha256": "32a2431603c83c370c52cb8b8f642c96f81f439456ba2463c7ab3c3ec7228bff",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          5,
+          1440,
+          1440
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          1
+        ],
+        "lines": 2880,
+        "samplesPerLine": 4320,
+        "losslessImages": 1
+      },
+      "notes": "sRAW (4:2:2), ColorData version 12, six slices of 1440."
+    },
+    {
+      "id": "eos-5d-mark-iv-mraw",
+      "fileName": "eos-5d-mark-iv-mraw.cr2",
+      "camera": "Canon EOS 5D Mark IV",
+      "variant": {
+        "kind": "MRaw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/982/nice/Canon%20-%20EOS%205D%20Mark%20IV%20-%20sRAW1%20%28mRAW%29%20%283%3A2%29.CR2",
+      "catalogueId": 982,
+      "sha256": "3ea2d03556747afcafa24f13fee69106f383dfaf3a2f436f8331f14518f20037",
+      "licence": "CC0-1.0",
+      "author": "Lothar Kimmeringer",
+      "header": {
+        "slices": [
+          7,
+          1890,
+          1890
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          2
+        ],
+        "lines": 6720,
+        "samplesPerLine": 2520,
+        "losslessImages": 1
+      },
+      "notes": "mRAW (4:2:0), ColorData version 13, eight slices of 1890. The frame is 2520x6720 and the image 5040x3360."
+    },
+    {
+      "id": "eos-6d-mark-ii-sraw2",
+      "fileName": "eos-6d-mark-ii-sraw2.cr2",
+      "camera": "Canon EOS 6D Mark II",
+      "variant": {
+        "kind": "SRaw",
+        "dpr": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/1623/nice/Canon%20-%20EOS%206D%20Mark%20II%20-%20sRAW2%20%28sRAW%29%20%283%3A2%29.CR2",
+      "catalogueId": 1623,
+      "sha256": "a4bf9842c2222b2eeb95ec71065f9d981c9b5be619b96db7f121e395968a119b",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "header": {
+        "slices": [
+          3,
+          1560,
+          1560
+        ],
+        "components": 3,
+        "bits": 15,
+        "sampling": [
+          2,
+          1
+        ],
+        "lines": 2082,
+        "samplesPerLine": 3120,
+        "losslessImages": 1
+      },
+      "notes": "sRAW (4:2:2), ColorData version 15, four slices of 1560."
     }
   ]
 }

@@ -4,27 +4,27 @@
 namespace PinataLabs.ImagePastel.Formats.Cr2;
 
 /// <summary>
-/// Which colour matrix development used.
+/// Which colour matrix converts the camera's colours to the output colour space.
 /// </summary>
-internal enum Cr2ColorMatrixSource
+public enum Cr2ColorMatrixSource
 {
     /// <summary>
-    /// No colour matrix: the image stays in camera RGB, or development has not chosen one.
+    /// No colour matrix: the image stays in the camera's own colours, or it is not a developed image.
     /// </summary>
     None,
 
     /// <summary>
-    /// The fitted matrix of the camera model.
+    /// The matrix made for this camera model.
     /// </summary>
     Model,
 
     /// <summary>
-    /// The matrix of a camera with the same sensor.
+    /// The matrix of another camera model with the same sensor.
     /// </summary>
     SensorSibling,
 
     /// <summary>
-    /// The average of the Canon matrices.
+    /// An average over Canon cameras, for a model without a matrix. Colours are less accurate.
     /// </summary>
     CanonAverage,
 }

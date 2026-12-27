@@ -99,12 +99,8 @@ The raw value a photosite reports when it receives no light, given per CFA colou
 _Avoid_: black point, offset, pedestal
 
 **White level**:
-The highest raw value a photosite can report: the value at which it saturates. When a file does not state it, the raw mosaic's own samples give it: the lowest value at which any CFA place of the active area piles up, or the largest value the bit depth allows when none does. Development does not scale by it: it scales by the **Sample maximum**, so a frame that clips is as bright as one that does not, and clips highlights at the white level's place in that range.
+The highest raw value a photosite can report: the value at which it saturates. When a file does not state it, the raw mosaic's own samples give it: the lowest value at which any CFA place of the active area piles up, or the largest value the bit depth allows when none does. Development scales by the range from the black level to it, so a saturated photosite is white. A frame that clips can therefore develop brighter than one that does not, from the same camera.
 _Avoid_: white point, max value, saturation (alone)
-
-**Sample maximum**:
-The highest raw count the encoding allows, `2^bits - 1`. Development normalises a raw value over the range from the black level to it.
-_Avoid_: white level (the clip point, which may be lower), max value
 
 **Development parameters**:
 Everything development needs about one raw file besides its pixels: black and white levels, as-shot white balance, and the camera colour matrix. A container reads them; development never reads the file.
@@ -119,7 +115,7 @@ The per-channel multipliers the camera recorded for the light it judged the scen
 _Avoid_: camera white balance, auto white balance
 
 **Camera RGB**:
-Three-channel linear colour in the camera's own colour space, before the camera colour matrix is applied. Demosaicing produces it from a raw mosaic; sRAW stores it in YCbCr form.
+Three-channel linear colour in the camera's own colour space, before the camera colour matrix is applied. Demosaicing produces it from a raw mosaic. An sRAW or mRAW file stores it as luma and two colour differences, with each channel scaled by the camera; undoing that scaling gives camera RGB.
 _Avoid_: sensor RGB, native RGB
 
 ### JPEG

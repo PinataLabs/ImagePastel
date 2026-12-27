@@ -42,6 +42,8 @@ public class Cr2ColorMatrixTests
         ["eos-5d-mark-iii-sraw2"] = Cr2ColorMatrixSource.Model,
         ["eos-5d-mark-iv"] = Cr2ColorMatrixSource.Model,
         ["eos-5d-mark-iv-dpr"] = Cr2ColorMatrixSource.Model,
+        ["eos-5d-mark-iv-mraw"] = Cr2ColorMatrixSource.Model,
+        ["eos-5ds-sraw2"] = Cr2ColorMatrixSource.Model,
         ["eos-800d"] = Cr2ColorMatrixSource.SensorSibling,
         ["powershot-g12"] = Cr2ColorMatrixSource.SensorSibling,
     };
@@ -90,7 +92,7 @@ public class Cr2ColorMatrixTests
         // A D65 neutral reads (r, 1, b) in camera RGB, scaled so that green is 8000 of a white level of 10000.
         ushort red = (ushort)Math.Round(neutral[0] * 8000);
         ushort blue = (ushort)Math.Round(neutral[2] * 8000);
-        var options = new RawDevelopmentOptions { ColorSpace = RawOutputColorSpace.LinearSrgb };
+        var options = new RawDevelopmentOptions { OutputColorSpace = RawOutputColorSpace.LinearSrgb };
         var asShot = new RawWhiteBalanceMultipliers((float)(1 / neutral[0]), 1, (float)(1 / neutral[2]));
 
         foreach (RawWhiteBalance balance in new[] { RawWhiteBalance.AsShot, RawWhiteBalance.Daylight })

@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
@@ -19,7 +20,7 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Raw;
 public class RawDevelopedHashTests
 {
     // The SHA-256 of eos-40d developed to camera RGB, Fast demosaicing, no white balance, Clip mode, as
-    // 16-bit samples. The sample never clips in its active area, so its white level is its sample maximum
+    // 16-bit samples. The sample never clips in its active area, so its white level is the 14-bit maximum
     // and its development is what it was before the white level was detected from the samples (hash taken
     // from origin/main at 35cad44f6; the centre pixel was then 289, 331, 127).
     private const string UnclippedSampleHash = "AA38E0C6A25DB6C9155F0F6CD6FCE37690820E82D86B4C62EBD3EEC04EB6197C";
@@ -32,11 +33,11 @@ public class RawDevelopedHashTests
         using RawMosaic mosaic = new Cr2DecoderCore(Configuration.Default).DecodeMosaic(stream, TestContext.Current.CancellationToken);
         var options = new RawDevelopmentOptions
         {
-            ColorSpace = RawOutputColorSpace.CameraRgb,
+            OutputColorSpace = RawOutputColorSpace.CameraRgb,
             WhiteBalance = RawWhiteBalance.Custom,
-            CustomWhiteBalance = new RawWhiteBalanceMultipliers(1, 1, 1),
-            DemosaicQuality = RawDemosaicQuality.Fast,
-            HighlightMode = RawHighlightMode.Clip,
+            CustomWhiteBalance = new Vector3(1, 1, 1),
+            Demosaic = RawDemosaicQuality.Fast,
+            Highlights = RawHighlightMode.Clip,
         };
 
         using Image<Rgb48> image = RawDeveloper.Develop<Rgb48>(mosaic, RawTestMosaic.Parameters(), options, Configuration.Default, TestContext.Current.CancellationToken);
@@ -54,7 +55,7 @@ public class RawDevelopedHashTests
         string actual = Convert.ToHexString(hash.GetHashAndReset());
         Assert.Equal((289, 331, 127), (mid.R, mid.G, mid.B));
 
-        Assert.Equal(mosaic.SampleMaximum, mosaic.WhiteLevel);
+        Assert.Equal(16383, mosaic.WhiteLevel);
         Assert.Equal(UnclippedSampleHash, actual);
     }
 }

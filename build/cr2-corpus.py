@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import shutil
+import statistics
 import struct
 import subprocess
 import sys
@@ -119,7 +120,7 @@ def ensure_tools(tools_dir):
     version = subprocess.run([exiftool, "-ver"], capture_output=True, text=True, check=True).stdout.strip()
     if version != EXIFTOOL_VERSION:
         raise SystemExit(f"exiftool reports {version}, expected {EXIFTOOL_VERSION}")
-    return exiftool, unprocessed_raw
+    return exiftool, unprocessed_raw, libraw_dir / "dcraw_emu.exe"
 
 
 def read_header(path):
@@ -205,9 +206,7 @@ def raw_mosaic(unprocessed_raw, path, work):
     shutil.copy(path, copy)
     result = subprocess.run([str(unprocessed_raw), str(copy)], capture_output=True, text=True, cwd=work)
     output = result.stdout + result.stderr
-    pgm = work / "input.cr2.pgm"
-    if not pgm.exists():
-        return None, output
+    copy.unlink()
 
     values = {}
     for line in result.stdout.splitlines():
@@ -218,7 +217,21 @@ def raw_mosaic(unprocessed_raw, path, work):
             top, left = (int(part.split("=")[1]) for part in line.split(":")[1].split(","))
             values["top"], values["left"] = top, left
 
-    data = pgm.read_bytes()
+    # The tool prints the area before it refuses an sRAW or mRAW file, so the area is known for those too.
+    if "left" not in values or "activeWidth" not in values:
+        raise SystemExit(f"{Path(unprocessed_raw).name} printed no image area for {path} (exit code {result.returncode}):\n{output.strip()}")
+
+    pgm = work / "input.cr2.pgm"
+    if not pgm.exists():
+        return RawMosaic(None, None, None, values), output
+
+    width, height, samples = read_netpbm(pgm, b"P5", channels=1)
+    pgm.unlink()
+    return RawMosaic(width, height, samples, values), output
+
+
+def read_netpbm(path, expected_magic, channels):
+    data = path.read_bytes()
     tokens, position = [], 0
     while len(tokens) < 4:
         while data[position:position + 1].isspace():
@@ -230,16 +243,33 @@ def raw_mosaic(unprocessed_raw, path, work):
         position = end
     position += 1
     magic, width, height, maximum = tokens[0], int(tokens[1]), int(tokens[2]), int(tokens[3])
-    if magic != b"P5" or maximum != 65535:
-        raise SystemExit(f"unexpected PGM header {tokens}")
-    # PGM stores 16-bit samples most significant byte first; the expected values use little-endian.
+    if magic != expected_magic or maximum != 65535:
+        raise SystemExit(f"unexpected header {tokens} in {path.name}")
+    # PGM and PPM store 16-bit samples most significant byte first.
     samples = array.array("H")
-    samples.frombytes(data[position:position + width * height * 2])
+    samples.frombytes(data[position:position + width * height * channels * 2])
     if sys.byteorder == "little":
         samples.byteswap()
-    pgm.unlink()
+    return width, height, samples
+
+
+def auto_maximum_scale(dcraw_emu, path, work):
+    """How much brighter LibRaw makes the file by lowering its maximum to the file's own highest sample.
+
+    LibRaw does this by default when that sample is above adjust_maximum_thr (0.75) of the maximum
+    (https://www.libraw.org/docs/API-datastruct.html). "-c 0" turns it off. Both runs are linear (-4), so
+    the ratio is one constant, taken as the median over samples that are neither dark nor clipped.
+    """
+    copy = work / "input.cr2"
+    shutil.copy(path, copy)
+    images = []
+    for name, options in (("default.ppm", []), ("off.ppm", ["-c", "0"])):
+        run([dcraw_emu, "-w", "-h", "-t", "0", "-4", *options, "-Z", work / name, copy], cwd=work)
+        images.append(read_netpbm(work / name, b"P6", channels=3)[2])
+        (work / name).unlink()
     copy.unlink()
-    return RawMosaic(width, height, samples, values), output
+    ratios = [a / b for a, b in zip(*images) if 4000 < a < 60000 and b > 0]
+    return round(statistics.median(ratios), 4)
 
 
 def spot_positions(width, height, active):
@@ -258,19 +288,22 @@ def spot_positions(width, height, active):
     return seen
 
 
+def area_record(values):
+    return {"left": values["left"], "top": values["top"], "width": values["activeWidth"], "height": values["activeHeight"]}
+
+
 def mosaic_record(result):
-    if result is None:
+    if result.samples is None:
         return None
     width, height, samples, values = result.width, result.height, result.samples, result.values
     little = array.array("H", samples)
     if sys.byteorder == "big":
         little.byteswap()
-    left, top = values["left"], values["top"]
-    active = [left, top, values["activeWidth"], values["activeHeight"]]
+    active = [values["left"], values["top"], values["activeWidth"], values["activeHeight"]]
     return {
         "width": width,
         "height": height,
-        "activeArea": {"left": left, "top": top, "width": active[2], "height": active[3]},
+        "activeArea": area_record(values),
         "maximum": max(samples),
         "minimum": min(samples),
         "sha256": hashlib.sha256(little.tobytes()).hexdigest(),
@@ -294,17 +327,24 @@ def preview_sha256(exiftool, path):
 
 
 def build_expected(sample, path, tools, work):
-    exiftool, unprocessed_raw = tools
+    exiftool, unprocessed_raw, dcraw_emu = tools
     mosaic, tool_output = raw_mosaic(unprocessed_raw, path, work)
     record = mosaic_record(mosaic)
-    return {
+    expected = {
         "id": sample["id"],
         "tools": {"libraw": LIBRAW_VERSION, "exiftool": EXIFTOOL_VERSION},
         "mosaic": record,
         "mosaicSkippedReason": None if record else tool_output.strip().splitlines()[-1],
+    }
+    if not record:
+        # A sample with a mosaic has this as mosaic.activeArea.
+        expected["imageArea"] = area_record(mosaic.values)
+    expected.update({
+        "autoMaximumScale": auto_maximum_scale(dcraw_emu, path, work),
         "previewSha256": preview_sha256(exiftool, path),
         "exif": exif_json(exiftool, path),
-    }
+    })
+    return expected
 
 
 def main():

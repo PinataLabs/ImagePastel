@@ -367,7 +367,7 @@ internal sealed class TgaEncoderCore : IImageEncoderInternals
     public static int GetLuminance<TPixel>(TPixel sourcePixel)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        var vector = sourcePixel.ToVector4();
+        var vector = sourcePixel.ToScaledVector4();
         return ColorNumerics.GetBT709Luminance(ref vector, 256);
     }
 }
