@@ -303,7 +303,7 @@ public class JpegRawDecoderTests
         Assert.False(transformZero.Samples.Span.SequenceEqual(plain.Samples.Span));
     }
 
-    // An APP14 segment with other data, long enough to hold an Adobe segment and too short for one.
+    // APP14 segments with other data. Two are long enough to hold an Adobe segment, and one is too short.
     [Theory]
     [InlineData(TestImages.Jpeg.Baseline.Ycck, "Other-data-14.")]
     [InlineData(TestImages.Jpeg.Baseline.Ycck, "NotAdobe-012")]

@@ -109,7 +109,7 @@
 
 - **`LmsAdaptationMatrix.CMCCAT2000` gives the right colors.** One value of the matrix was 0.239 instead of 0.0239, so chromatic adaptation with this matrix gave wrong saturated colors. White was right, and so is the default matrix, `Bradford` ([#546](https://github.com/PinataLabs/ImagePastel/pull/546)).
 
-- **A JPEG keeps its Adobe marker when another `APP14` segment follows it.** Other programs can store their own data in an `APP14` segment. Such a segment after the Adobe one discarded the Adobe marker, so YCCK and Adobe RGB files got wrong colors without an exception. This applied to `Image.Load` and `JpegRawDecoder` ([#561](https://github.com/PinataLabs/ImagePastel/issues/561)).
+- **A JPEG keeps its Adobe marker when another `APP14` segment follows it.** Other programs can store their own data in an `APP14` segment. Such a segment after the Adobe one discarded the Adobe marker, so YCCK files, and RGB files that only this marker identifies as RGB, got wrong colors without an exception. This applied to `Image.Load` and `JpegRawDecoder` ([#561](https://github.com/PinataLabs/ImagePastel/issues/561)).
 
 ## v3.1.0 - 2026-12-25
 
