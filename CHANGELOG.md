@@ -51,6 +51,8 @@
 
 - **`HistogramEqualization` uses the full range of brightness.** The global method, applied to a rectangle with `ApplyProcessor`, changed the wrong columns and made them too dark. The sliding window method made an image too dark if the width of a tile, which is the image width divided by `NumberOfTiles`, was odd ([#551](https://github.com/PinataLabs/ImagePastel/issues/551)).
 
+- **Sliding window `HistogramEqualization` works for small images.** An image narrower than two pixels for each tile became black, for example 15x40 pixels with 8 tiles. A wide, short image, such as 100x11 or 1000x50 pixels with 8 tiles, threw `AggregateException`. The window now has a minimum size, and its height is limited to that of the image. Other images give the same pixels as before ([#555](https://github.com/PinataLabs/ImagePastel/issues/555)).
+
 - **`Rotate`, `Skew`, `Transform` and `Pad` add transparent areas for signed pixel formats.** The new areas were gray and half transparent, or gray for formats without alpha. They are now transparent, or black for formats without alpha. `new Image<TPixel>(width, height)` does not change: it still fills the image with `default(TPixel)` ([#552](https://github.com/PinataLabs/ImagePastel/issues/552)).
 
 - **A Group 4 fax TIFF with fewer rows than declared loads.** If the data of a strip ended after a complete row, with or without the end marker (EOFB), the file threw `InvalidImageContentException`. The missing rows are now white runs, as TIFF 6.0 says and as Pillow and ImageMagick show them. In a `BlackIsZero` file, that color is black. A strip whose data ends inside a row still throws ([#501](https://github.com/PinataLabs/ImagePastel/issues/501)).
