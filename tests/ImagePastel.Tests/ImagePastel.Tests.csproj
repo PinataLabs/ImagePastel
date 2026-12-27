@@ -13,6 +13,8 @@
 
   <PropertyGroup>
     <TargetFrameworks>$(ImageSharpNetTargetFrameworks)</TargetFrameworks>
+    <TargetFrameworks Condition="'$(TestNetStandardLibrary)' == 'true'">net10.0</TargetFrameworks>
+    <DefineConstants Condition="'$(TestNetStandardLibrary)' == 'true'">$(DefineConstants);NETSTANDARD_LIBRARY</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -33,9 +35,14 @@
     The library builds its managed Brotli decoder for netstandard2.1 only. The tests compile the
     same files to check the decoder against BrotliDecoder on the .NET targets.
   -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(TestNetStandardLibrary)' != 'true'">
     <Compile Include="..\..\src\ImagePastel\Compression\Brotli\**\*.cs" Link="Compression\Brotli\Source\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\..\src\ImagePastel\Formats\Jxl\JxlManagedBrotliDecoder.cs" Link="Formats\Jxl\Source\JxlManagedBrotliDecoder.cs" />
+  </ItemGroup>
+
+  <!-- The netstandard2.1 build has the managed decoder but not the one that wraps BrotliDecoder. -->
+  <ItemGroup Condition="'$(TestNetStandardLibrary)' == 'true'">
+    <Compile Include="..\..\src\ImagePastel\Formats\Jxl\JxlSystemBrotliDecoder.cs" Link="Formats\Jxl\Source\JxlSystemBrotliDecoder.cs" />
   </ItemGroup>
 
   <ItemGroup>

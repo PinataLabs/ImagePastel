@@ -166,6 +166,7 @@ public class RgbToYCbCrConverterTests
         Assert.True(mismatches.Count == 0, mismatches.ToString());
     }
 
+#if !NETSTANDARD_LIBRARY
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -201,6 +202,7 @@ public class RgbToYCbCrConverterTests
             return 0.25f * (data[upIdx] + data[upIdx + 1] + data[lowIdx] + data[lowIdx + 1]);
         }
     }
+#endif
 
     private static void Verify444(
         ReadOnlySpan<Rgb24> data,

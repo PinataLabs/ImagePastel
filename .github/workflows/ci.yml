@@ -94,7 +94,7 @@ jobs:
           restore-keys: ${{ runner.os }}-nuget-
 
       # Builds net10.0, net11.0 and netstandard2.1 for the library; tests run on
-      # net10.0 and net11.0.
+      # net10.0 and net11.0. The netstandard job tests the netstandard2.1 build.
       - name: Build
         run: dotnet build ImagePastel.slnx -c Release -p:codecov=${{ matrix.coverage == true }}
 
@@ -329,6 +329,56 @@ jobs:
           CR2_CORPUS: '1'
         run: dotnet test tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release --no-build -f net11.0 --filter "Format=Cr2"
 
+  # Runs the test suite against the netstandard2.1 build of the library, on net10.0. The other legs
+  # test the net10.0 and net11.0 builds only. LibraryTargetFrameworkTests fails if another build loads.
+  netstandard:
+    name: Test the netstandard2.1 build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure Git
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # MinVer computes the version from tags.
+          fetch-depth: 0
+
+      - name: Restore LFS cache
+        uses: ./.github/actions/restore-lfs-cache
+
+      - name: Pull LFS files
+        run: git lfs pull
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+
+      - name: Restore NuGet cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('Directory.Packages.props', 'nuget.config', 'global.json') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: Build
+        run: dotnet build tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release -p:TestNetStandardLibrary=true
+
+      - name: Test
+        run: dotnet test tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release --no-build -p:TestNetStandardLibrary=true
+
+      - name: Upload failed test output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: actual-output-netstandard2.1
+          path: tests/Images/ActualOutput/
+
   # Runs the JPEG 2000 decoder against the T.803 conformance set from openjpeg-data. The files are not committed:
   # their licence allows use for conformance testing only. The other legs skip these tests.
   # See tests/Images/Input/Jpeg2000/Conformance/README.md.
@@ -400,7 +450,7 @@ jobs:
   # tried out. Nothing here publishes.
   pack:
     name: Pack
-    needs: [build, apicompat]
+    needs: [build, netstandard, apicompat]
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
 

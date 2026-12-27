@@ -126,6 +126,8 @@ public partial class UniformUnmanagedMemoryPoolTests
             }
         }
 
+#if !NETSTANDARD_LIBRARY
+        // netstandard2.1 has no GC.GetGCMemoryInfo, so that build cannot see the memory load.
         [Fact]
         public static void GC_Collect_OnHighLoad_TrimsEntirePool()
         {
@@ -157,6 +159,7 @@ public partial class UniformUnmanagedMemoryPoolTests
                 GC.KeepAlive(pool);
             }
         }
+#endif
 
         // Under memory pressure a pool drops all its unused buffers, whatever its period. No memory load
         // reaches this threshold, so a pool is trimmed only when its period has elapsed.
