@@ -112,7 +112,7 @@ internal static class FuzzTargets
         IImageInfo info;
         try
         {
-            info = decoder.Identify(Bounded.Configuration, new MemoryStream(file), CancellationToken.None);
+            info = decoder.Identify(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
         catch (Exception exception) when (IsCr2Rejection(exception))
         {
@@ -122,7 +122,7 @@ internal static class FuzzTargets
         Image image;
         try
         {
-            image = decoder.Decode(Bounded.Configuration, new MemoryStream(file), CancellationToken.None);
+            image = decoder.Decode(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
         catch (Exception exception) when (IsCr2Rejection(exception) || IsUnsupportedCr2(exception, decoder.Target, info))
         {
@@ -156,7 +156,7 @@ internal static class FuzzTargets
         IImageInfo info;
         try
         {
-            info = decoder.Identify(Bounded.Configuration, new MemoryStream(file), CancellationToken.None);
+            info = decoder.Identify(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
         catch (Exception exception) when (IsJpegRejection(exception))
         {
@@ -166,7 +166,7 @@ internal static class FuzzTargets
         Image image;
         try
         {
-            image = decoder.Decode(Bounded.Configuration, new MemoryStream(file), CancellationToken.None);
+            image = decoder.Decode(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
         catch (Exception exception) when (IsJpegRejection(exception))
         {
@@ -242,10 +242,19 @@ internal static class FuzzTargets
     // A nested class, so that Program can use the target names without running library code. See Program.Fuzz.
     private static class Bounded
     {
-        // Big enough for the committed CR2 samples, and small enough that a header cannot ask for gigabytes.
-        public static readonly Configuration Configuration = new()
+        // No input that a fuzzer makes is this long, but a replayed camera file is.
+        private const int CameraFileLength = 1 << 20;
+
+        private static readonly Configuration Small = Create(16);
+
+        private static readonly Configuration Camera = Create(128);
+
+        // A file of a few KB can claim a huge image that decodes to zeros. A low limit keeps such files from slowing the fuzzer.
+        public static Configuration For(byte[] file) => file.Length < CameraFileLength ? Small : Camera;
+
+        private static Configuration Create(int limitMegabytes) => new()
         {
-            MemoryAllocator = MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = 128, MaximumPoolSizeMegabytes = 256 }),
+            MemoryAllocator = MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = limitMegabytes, MaximumPoolSizeMegabytes = 2 * limitMegabytes }),
         };
     }
 }
