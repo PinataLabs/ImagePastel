@@ -424,6 +424,38 @@ public partial class JpegDecoderTests
         TestImages.Jpeg.Progressive.Progress,
     };
 
+    // Decode used to read Huffman tables past the end of their segment, and loaded a file that Identify rejects.
+    [Fact]
+    public void Issue415_HuffmanTablePastItsSegment_Throws()
+    {
+        byte[] jpeg = TestFile.Create(TestImages.Jpeg.Issues.Fuzz.InvalidImageContentException415).Bytes;
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Identify(jpeg));
+        Assert.Throws<InvalidImageContentException>(() => Image.Load(jpeg));
+    }
+
+    // The length of the empty DHT segment covers the first byte of the frame header's marker. Decode accepts that.
+    [Fact]
+    public void Issue415_HuffmanSegmentThatIsTooLong_IdentifiesAsItDecodes()
+    {
+        using var stream = new MemoryStream();
+        using (var source = new Image<Rgb24>(16, 8))
+        {
+            source.SaveAsJpeg(stream);
+        }
+
+        List<byte> bytes = stream.ToArray().ToList();
+        int frameHeader = stream.ToArray().AsSpan().IndexOf(new byte[] { 0xFF, JpegConstants.Markers.SOF0 });
+        bytes.InsertRange(frameHeader, new byte[] { 0xFF, JpegConstants.Markers.DHT, 0, 4, 0 });
+        byte[] jpeg = bytes.ToArray();
+
+        IImageInfo info = Image.Identify(jpeg);
+        using Image image = Image.Load(jpeg);
+
+        Assert.Equal(new Size(16, 8), info.Size());
+        Assert.Equal(new Size(16, 8), image.Size());
+    }
+
     private static string GetIntrinsicsParityPath(string intrinsics)
         => Path.Combine(TestEnvironment.CreateOutputDirectory(nameof(JpegDecoderTests)), $"Decode_IsTheSameWithAndWithoutHardwareIntrinsics_{intrinsics}.txt");
 
