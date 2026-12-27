@@ -19,7 +19,7 @@
 
 - **The recorded white balance is read for some Canon cameras only.** These are the EOS 20D, 350D, 450D, 1000D, 40D, 50D, 800D, 1D Mark III, 5D Mark III and IV, 7D Mark II and the PowerShot G12, and cameras that store it in the same layout. Photos from other cameras are developed with a daylight white balance, so one taken in lamp light comes out orange. `Cr2Metadata.WhiteBalanceSource` is then `Fallback`. Set `RawDevelopmentOptions.WhiteBalance` to `Custom` to give your own multipliers.
 
-- **sRAW and mRAW are not supported yet.** Loading such a file throws `NotSupportedException`. `Identify` and the `EmbeddedPreview` target work.
+- **Canon sRAW and mRAW files are developed too.** `Image.Load` returns the photo for these smaller CR2 files, with every `RawDevelopmentOptions` setting. The demosaicing quality changes nothing, because such a file stores all three colours for each pixel. The file has no raw mosaic, so the `RawMosaic` target throws `NotSupportedException`. Its `BlackLevels` and `WhiteLevel` are those of its luminance. The decoder knows three layouts, those of the EOS 40D, 50D and 5D Mark III. It picks one by a version number in the file, not by the camera's name, so a camera with the same number gets the same layout. Any other file is read as one of the 5D Mark III, and its colours and brightness can be wrong: photos from the EOS 7D, 60D and 1D Mark IV come out almost grey. mRAW files of the EOS 6D and 70D cannot be read yet and throw `InvalidImageContentException` ([#413](https://github.com/PinataLabs/ImagePastel/issues/413)).
 
 ### 🐛 Bug Fixes
 
