@@ -107,19 +107,19 @@ internal class EntropyCropProcessor<TPixel> : ImageProcessor<TPixel>
         switch (channel)
         {
             case RgbaComponent.R:
-                delegateFunc = (pixels, x, y, b) => MathF.Abs(pixels[x, y].ToVector4().X - b) > Constants.Epsilon;
+                delegateFunc = (pixels, x, y, b) => MathF.Abs(pixels[x, y].ToScaledVector4().X - b) > Constants.Epsilon;
                 break;
 
             case RgbaComponent.G:
-                delegateFunc = (pixels, x, y, b) => MathF.Abs(pixels[x, y].ToVector4().Y - b) > Constants.Epsilon;
+                delegateFunc = (pixels, x, y, b) => MathF.Abs(pixels[x, y].ToScaledVector4().Y - b) > Constants.Epsilon;
                 break;
 
             case RgbaComponent.B:
-                delegateFunc = (pixels, x, y, b) => MathF.Abs(pixels[x, y].ToVector4().Z - b) > Constants.Epsilon;
+                delegateFunc = (pixels, x, y, b) => MathF.Abs(pixels[x, y].ToScaledVector4().Z - b) > Constants.Epsilon;
                 break;
 
             default:
-                delegateFunc = (pixels, x, y, b) => MathF.Abs(pixels[x, y].ToVector4().W - b) > Constants.Epsilon;
+                delegateFunc = (pixels, x, y, b) => MathF.Abs(pixels[x, y].ToScaledVector4().W - b) > Constants.Epsilon;
                 break;
         }
 

@@ -158,7 +158,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
 
             // Get the precalculated source sample row for this kernel row and copy to our buffer.
             Span<TPixel> sourceRow = this.sourcePixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
 
             ref Vector4 sourceBase = ref MemoryMarshal.GetReference(sourceBuffer);
             ref Vector4 targetStart = ref MemoryMarshal.GetReference(targetBuffer);
@@ -188,7 +188,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
 
             // Now we need to copy the original alpha values from the source row.
             sourceRow = this.sourcePixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
 
             targetStart = ref MemoryMarshal.GetReference(targetBuffer);
 
@@ -201,7 +201,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
             }
 
             Span<TPixel> targetRow = this.targetPixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRow);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRow, PixelConversionModifiers.Scale);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -220,7 +220,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
 
             // Get the precalculated source sample row for this kernel row and copy to our buffer.
             Span<TPixel> sourceRow = this.sourcePixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
 
             Numerics.Premultiply(sourceBuffer);
 
@@ -253,7 +253,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
             Numerics.UnPremultiply(targetBuffer);
 
             Span<TPixel> targetRow = this.targetPixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRow);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRow, PixelConversionModifiers.Scale);
         }
     }
 
@@ -329,7 +329,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
                 // Get the precalculated source sample row for this kernel row and copy to our buffer.
                 sourceRow = this.sourcePixels.DangerousGetRowSpan(sampleRowBase).Slice(boundsX, boundsWidth);
 
-                PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+                PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
 
                 ref Vector4 sourceBase = ref MemoryMarshal.GetReference(sourceBuffer);
                 ref Vector4 sourceEnd = ref Unsafe.Add(ref sourceBase, sourceBuffer.Length);
@@ -350,7 +350,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
 
             // Now we need to copy the original alpha values from the source row.
             sourceRow = this.sourcePixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+            PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
             {
                 ref Vector4 sourceBase = ref MemoryMarshal.GetReference(sourceBuffer);
                 ref Vector4 sourceEnd = ref Unsafe.Add(ref sourceBase, sourceBuffer.Length);
@@ -365,7 +365,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
             }
 
             Span<TPixel> targetRow = this.targetPixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRow);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRow, PixelConversionModifiers.Scale);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -394,7 +394,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
                 // Get the precalculated source sample row for this kernel row and copy to our buffer.
                 sourceRow = this.sourcePixels.DangerousGetRowSpan(sampleRowBase).Slice(boundsX, boundsWidth);
 
-                PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+                PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
 
                 Numerics.Premultiply(sourceBuffer);
 
@@ -418,7 +418,7 @@ internal class Convolution2PassProcessor<TPixel> : ImageProcessor<TPixel>
             Numerics.UnPremultiply(targetBuffer);
 
             Span<TPixel> targetRow = this.targetPixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRow);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRow, PixelConversionModifiers.Scale);
         }
     }
 }

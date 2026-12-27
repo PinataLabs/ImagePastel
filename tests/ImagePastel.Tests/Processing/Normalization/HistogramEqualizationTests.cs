@@ -238,8 +238,68 @@ public class HistogramEqualizationTests
         {
             for (int x = 0; x < image.Width; x++)
             {
-                float luminance = image[x, y].ToVector4().X;
+                float luminance = image[x, y].ToScaledVector4().X;
                 Assert.InRange(luminance, 0F, 1F);
+            }
+        }
+    }
+
+    // The luminance table of an area with one color has a range of 0.
+    [Theory]
+    [InlineData(HistogramEqualizationMethod.Global)]
+    [InlineData(HistogramEqualizationMethod.AdaptiveTileInterpolation)]
+    [InlineData(HistogramEqualizationMethod.AdaptiveSlidingWindow)]
+    public void HistogramEqualization_OneColor_GivesBlack(HistogramEqualizationMethod method)
+    {
+        using var image = new Image<RgbaVector>(16, 16, new RgbaVector(0.5F, 0.5F, 0.5F));
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = method, NumberOfTiles = 2 }));
+
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < image.Width; x++)
+            {
+                Assert.Equal(new RgbaVector(0, 0, 0), image[x, y]);
+            }
+        }
+    }
+
+    [Fact]
+    public void HistogramEqualization_Rectangle_UsesTheFullRange()
+    {
+        using var image = new Image<L8>(100, 100);
+        FillAlternating(image);
+
+        var processor = HistogramEqualizationProcessor.FromOptions(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.Global });
+        image.Mutate(x => x.ApplyProcessor(processor, new Rectangle(20, 20, 10, 10)));
+
+        Assert.Equal(new L8(0), image[20, 20]);
+        Assert.Equal(new L8(255), image[21, 20]);
+        Assert.Equal(new L8(150), image[19, 20]);
+    }
+
+    // With 8 tiles, a tile is 5 pixels wide. The window then has 4 rows of 5 pixels.
+    [Theory]
+    [InlineData(8)]
+    [InlineData(10)]
+    public void HistogramEqualization_SlidingWindow_UsesTheFullRange(int tiles)
+    {
+        using var image = new Image<L8>(40, 40);
+        FillAlternating(image);
+
+        image.Mutate(x => x.HistogramEqualization(new HistogramEqualizationOptions { Method = HistogramEqualizationMethod.AdaptiveSlidingWindow, NumberOfTiles = tiles }));
+
+        Assert.Equal(new L8(0), image[20, 20]);
+        Assert.Equal(new L8(255), image[21, 20]);
+    }
+
+    private static void FillAlternating(Image<L8> image)
+    {
+        for (int y = 0; y < image.Height; y++)
+        {
+            for (int x = 0; x < image.Width; x++)
+            {
+                image[x, y] = new L8((x + y) % 2 == 0 ? (byte)100 : (byte)150);
             }
         }
     }

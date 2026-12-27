@@ -136,7 +136,7 @@ internal class ConvolutionProcessor<TPixel> : ImageProcessor<TPixel>
                     // Get the precalculated source sample row for this kernel row and copy to our buffer.
                     int offsetY = Unsafe.Add(ref sampleRowBase, kY);
                     sourceRow = this.sourcePixels.DangerousGetRowSpan(offsetY).Slice(boundsX, boundsWidth);
-                    PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+                    PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
 
                     ref Vector4 sourceBase = ref MemoryMarshal.GetReference(sourceBuffer);
 
@@ -156,7 +156,7 @@ internal class ConvolutionProcessor<TPixel> : ImageProcessor<TPixel>
 
                 // Now we need to copy the original alpha values from the source row.
                 sourceRow = this.sourcePixels.DangerousGetRowSpan(y).Slice(boundsX, boundsWidth);
-                PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+                PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
 
                 for (int x = 0; x < sourceRow.Length; x++)
                 {
@@ -175,7 +175,7 @@ internal class ConvolutionProcessor<TPixel> : ImageProcessor<TPixel>
                     // Get the precalculated source sample row for this kernel row and copy to our buffer.
                     int offsetY = Unsafe.Add(ref sampleRowBase, kY);
                     Span<TPixel> sourceRow = this.sourcePixels.DangerousGetRowSpan(offsetY).Slice(boundsX, boundsWidth);
-                    PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer);
+                    PixelOperations<TPixel>.Instance.ToVector4(this.configuration, sourceRow, sourceBuffer, PixelConversionModifiers.Scale);
 
                     Numerics.Premultiply(sourceBuffer);
                     ref Vector4 sourceBase = ref MemoryMarshal.GetReference(sourceBuffer);
@@ -197,7 +197,7 @@ internal class ConvolutionProcessor<TPixel> : ImageProcessor<TPixel>
                 Numerics.UnPremultiply(targetBuffer);
             }
 
-            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRowSpan);
+            PixelOperations<TPixel>.Instance.FromVector4Destructive(this.configuration, targetBuffer, targetRowSpan, PixelConversionModifiers.Scale);
         }
     }
 }

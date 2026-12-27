@@ -47,8 +47,8 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
     protected override void OnFrameApply(ImageFrame<TPixel> source)
     {
         MemoryAllocator memoryAllocator = this.Configuration.MemoryAllocator;
-        int numberOfPixels = source.Width * source.Height;
         var interest = Rectangle.Intersect(this.SourceRectangle, source.Bounds());
+        int numberOfPixels = interest.Width * interest.Height;
 
         using IMemoryOwner<int> histogramBuffer = memoryAllocator.Allocate<int>(this.LuminanceLevels, AllocationOptions.Clean);
 
@@ -73,7 +73,8 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
             ref MemoryMarshal.GetReference(histogram),
             histogram.Length - 1);
 
-        float numberOfPixelsMinusCdfMin = numberOfPixels - cdfMin;
+        // An area with one color gives 0 for each pixel, not 0 / 0.
+        float numberOfPixelsMinusCdfMin = Math.Max(1, numberOfPixels - cdfMin);
 
         // Apply the cdf to each pixel of the image
         var cdfOperation = new CdfApplicationRowOperation(interest, cdfBuffer, source.PixelBuffer, this.LuminanceLevels, numberOfPixelsMinusCdfMin);
@@ -111,13 +112,13 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
         public void Invoke(int y)
         {
             ref int histogramBase = ref MemoryMarshal.GetReference(this.histogramBuffer.GetSpan());
-            Span<TPixel> pixelRow = this.source.DangerousGetRowSpan(y);
+            Span<TPixel> pixelRow = this.source.DangerousGetRowSpan(y).Slice(this.bounds.X, this.bounds.Width);
             int levels = this.luminanceLevels;
 
-            for (int x = 0; x < this.bounds.Width; x++)
+            for (int x = 0; x < pixelRow.Length; x++)
             {
                 // TODO: We should bulk convert here.
-                var vector = pixelRow[x].ToVector4();
+                var vector = pixelRow[x].ToScaledVector4();
                 int luminance = ColorNumerics.GetBT709Luminance(ref vector, levels);
                 Interlocked.Increment(ref Unsafe.Add(ref histogramBase, luminance));
             }
@@ -155,18 +156,18 @@ internal class GlobalHistogramEqualizationProcessor<TPixel> : HistogramEqualizat
         public void Invoke(int y)
         {
             ref int cdfBase = ref MemoryMarshal.GetReference(this.cdfBuffer.GetSpan());
-            Span<TPixel> pixelRow = this.source.DangerousGetRowSpan(y);
+            Span<TPixel> pixelRow = this.source.DangerousGetRowSpan(y).Slice(this.bounds.X, this.bounds.Width);
             int levels = this.luminanceLevels;
             float noOfPixelsMinusCdfMin = this.numberOfPixelsMinusCdfMin;
 
-            for (int x = 0; x < this.bounds.Width; x++)
+            for (int x = 0; x < pixelRow.Length; x++)
             {
                 // TODO: We should bulk convert here.
                 ref TPixel pixel = ref pixelRow[x];
-                var vector = pixel.ToVector4();
+                var vector = pixel.ToScaledVector4();
                 int luminance = ColorNumerics.GetBT709Luminance(ref vector, levels);
                 float luminanceEqualized = Unsafe.Add(ref cdfBase, luminance) / noOfPixelsMinusCdfMin;
-                pixel.FromVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, vector.W));
+                pixel.FromScaledVector4(new Vector4(luminanceEqualized, luminanceEqualized, luminanceEqualized, vector.W));
             }
         }
     }
