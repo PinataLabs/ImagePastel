@@ -24,7 +24,7 @@ internal readonly struct Cr2SRawColor
     /// </summary>
     public const int ReferenceWhite = 14348;
 
-    public Cr2SRawColor(int lumaBlack, int unclippedWhite, int chromaZero, Cr2SRawMatrix matrix, Vector3? cameraScale)
+    public Cr2SRawColor(int lumaBlack, int unclippedWhite, int chromaZero, Cr2SRawMatrix matrix, Vector3 cameraScale)
     {
         this.LumaBlack = lumaBlack;
         this.UnclippedWhite = unclippedWhite;
@@ -32,14 +32,6 @@ internal readonly struct Cr2SRawColor
         this.Matrix = matrix;
         this.CameraScale = cameraScale;
     }
-
-    /// <summary>
-    /// Gets what a ColorData version without a <see cref="Cr2SRawLayout"/> is taken to be: the matrix, the black and
-    /// the chroma zero that every known version from 10 on has. No sample supports it. With the layout
-    /// of the EOS 40D a photo comes out hazy this way, and with that of the EOS 50D almost grey, and nothing in the
-    /// file tells the matrices apart (build/cr2-sraw.md).
-    /// </summary>
-    public static Cr2SRawColor Unknown => new(0, ReferenceWhite, ChromaMidpoint, Cr2SRawMatrix.FullDifference, null);
 
     /// <summary>
     /// Gets the luma value of black.
@@ -60,7 +52,7 @@ internal readonly struct Cr2SRawColor
 
     /// <summary>
     /// Gets the factors for red, green and blue that turn the stored image into the counts above black of
-    /// the camera's raw mosaic, or null when the file does not give them in a layout this reader knows.
+    /// the camera's raw mosaic.
     /// </summary>
-    public Vector3? CameraScale { get; }
+    public Vector3 CameraScale { get; }
 }

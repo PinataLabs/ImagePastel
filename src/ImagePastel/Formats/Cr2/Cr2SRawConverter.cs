@@ -88,7 +88,6 @@ internal static class Cr2SRawConverter
     /// <param name="image">The stored image.</param>
     /// <param name="activeArea">The active area, inside the image.</param>
     /// <param name="color">How the file stores its colours.</param>
-    /// <param name="cameraScale">The factors from the stored image to camera counts above black.</param>
     /// <param name="white">The luma of white, from <see cref="DetectWhite"/>.</param>
     /// <param name="allocator">The allocator, whose limits apply.</param>
     /// <param name="cancellationToken">The token to monitor cancellation.</param>
@@ -98,13 +97,12 @@ internal static class Cr2SRawConverter
         Cr2YccImage image,
         Rectangle activeArea,
         Cr2SRawColor color,
-        Vector3 cameraScale,
         int white,
         MemoryAllocator allocator,
         CancellationToken cancellationToken)
     {
         float[] m = color.Matrix == Cr2SRawMatrix.QuarterDifference ? QuarterDifference : FullDifference;
-        Vector3 scale = cameraScale / (white - color.LumaBlack);
+        Vector3 scale = color.CameraScale / (white - color.LumaBlack);
         float tolerance = ColourlessTolerance * (white - color.LumaBlack);
         int chromaWidth = image.Cb.Width;
 

@@ -100,7 +100,7 @@ public class Cr2SRawConverterTests
     {
         using Cr2YccImage image = Image(new ushort[,] { { 1000, 1000, 1000, 1000 } }, new[,] { { 100, 300 } }, new[,] { { 0, 0 } });
 
-        using RawRgbPlanes planes = Cr2SRawConverter.ToCameraRgb(image, new Rectangle(1, 0, 2, 1), Full, Vector3.One, 2000, Allocator, Token);
+        using RawRgbPlanes planes = Cr2SRawConverter.ToCameraRgb(image, new Rectangle(1, 0, 2, 1), Full, 2000, Allocator, Token);
 
         AssertBlueRow(planes, 1200 / 2000F, 1300 / 2000F);
     }
@@ -159,7 +159,6 @@ public class Cr2SRawConverterTests
     [InlineData(12, 13408)]
     [InlineData(13, 13920)]
     [InlineData(15, 14348)]
-    [InlineData(8, 14348)]
     public void DetectWhite_NoClippedHighlight_IsThatOfTheColorDataVersion(ushort version, int expected)
     {
         using Cr2YccImage image = Flat(64, 64, 3000);
@@ -292,7 +291,7 @@ public class Cr2SRawConverterTests
         }
 
         using var stream = new BufferedReadStream(Configuration.Default, new MemoryStream(file.Bytes));
-        return Cr2Container.Read(stream, Allocator).SRawColor;
+        return Cr2Container.Read(stream, Allocator).ReadSRawColor();
     }
 
     private static Image<Rgb48> DevelopCameraRgb(Cr2YccImage image, Cr2SRawColor color, int white, Vector3 balance)
@@ -317,7 +316,7 @@ public class Cr2SRawConverterTests
     }
 
     private static RawRgbPlanes Convert(Cr2YccImage image, Cr2SRawColor color, int white)
-        => Cr2SRawConverter.ToCameraRgb(image, new Rectangle(0, 0, image.Luma.Width, image.Luma.Height), color, color.CameraScale.Value, white, Allocator, Token);
+        => Cr2SRawConverter.ToCameraRgb(image, new Rectangle(0, 0, image.Luma.Width, image.Luma.Height), color, white, Allocator, Token);
 
     private static Cr2YccImage Flat(int width, int height, ushort luma, int lumaRows = 1)
     {

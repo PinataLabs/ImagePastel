@@ -225,10 +225,7 @@ internal static class RawDeveloper
     /// The multipliers for which the camera's response to a D65 neutral comes out equal in all channels. The matrix
     /// maps that response to the D65 white, so the response is the matrix's inverse applied to the white.
     /// </summary>
-    /// <param name="parameters">The parameters that hold the camera colour matrix.</param>
-    /// <returns>The multipliers, with green as 1.</returns>
-    /// <exception cref="ArgumentException">The camera colour matrix cannot be used.</exception>
-    public static RawWhiteBalanceMultipliers DaylightMultipliers(RawDevelopmentParameters parameters)
+    private static RawWhiteBalanceMultipliers DaylightMultipliers(RawDevelopmentParameters parameters)
     {
         double[] response = NeutralResponse(parameters);
         return new RawWhiteBalanceMultipliers((float)(response[1] / response[0]), 1, (float)(response[1] / response[2]));

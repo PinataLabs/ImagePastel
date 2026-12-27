@@ -149,7 +149,6 @@ No value of the ColorData holds the clip level of any sample.
 | 3 | 512 + 14348 | No clipped sample. LibRaw's white |
 | 7 | 14348 | LibRaw's white. The clip of the 7D files is that of a coloured highlight, see below |
 | 9, 11, 15 | 14348 | No clipped sample. LibRaw's white |
-| Others | 14348 | No sample. LibRaw's white |
 
 **The EOS 7D** clips its highlights with a colour: at luma 11098 and 11080 in its sRAW and mRAW files of one scene, with Cb and Cr about 300 and 141 above 16384. The scene is lit by lamps and the camera was set to daylight. Where a white highlight would clip is not known. With white at 11080 the photo is 0.37 EV brighter than LibRaw's, and the 1D Mark IV files, which have the same version and no clip, too. So the code keeps LibRaw's white. The blown lamp reflections of this file then come out a warm white (255, 240, 201) instead of white. They are 10 pixels of 4.5 million.
 
@@ -213,10 +212,10 @@ The framing of the 5D Mark III, 7D, 60D and 5D Mark IV pairs differs, so their c
 
 ## What is not known
 
-- ColorData versions without a sample. `Cr2SRawColor.Unknown` takes them to be as the known versions from 10 on. See [Other versions](#other-versions).
+- How ColorData versions without a sample store the colours. The decoder does not develop such files. See [Other versions](#other-versions).
 - Whether the clip of luma changes with the ISO setting. Each camera has clipped files at one ISO setting only. It does change with the camera within one version: 13450 and 13354 in version 10, 14708 and 13920 in version 13.
 - Where a white highlight clips in versions 7, 9, 11 and 15. A clip below luma 12288 is not looked for, because `RawWhiteLevel` reads the top quarter of the range only.
-- The EOS-1D Mark III drops leading samples of each line of its mosaic. Whether its sRAW files do is not known. No sample exists.
+- The raw file of the EOS-1D Mark III stores two samples before the first pixel. Whether its sRAW files do is not known. No sample exists, and the decoder does not develop these files.
 
 ## Files of other cameras
 
@@ -245,9 +244,13 @@ The 7D's difference comes from the zero of the colour differences: with LibRaw's
 
 ### Other versions
 
-ExifTool 13.67 names two more versions of cameras of the 40D's time: 2 (EOS-1D Mark III) and 4 (EOS-1Ds Mark III). The archive has no sRAW file of either. The corpus's raw file of the 1D Mark III does not hold the four levels. The decoder reads such a file, and any other unknown version, with the `FullDifference` matrix, black at 0 and the photo balanced as shot.
+ExifTool 13.67 names two more versions of cameras of the 40D's time: 2 (EOS-1D Mark III) and 4 (EOS-1Ds Mark III). The archive has no sRAW file of either. The corpus's raw file of the 1D Mark III does not hold the four levels. The layout of such a file, and of any other version without a sample, is not known. A guess goes wrong in silence:
 
-- If the file has the layout of the 40D, the photo is hazy, because black is at 512.
-- If it has the `QuarterDifference` matrix, the photo is almost grey.
+- With the layout of the 5D Mark III, a file that has the layout of the 40D gives a hazy photo, because its black is at 512.
+- With the same layout, a file that has the `QuarterDifference` matrix gives an almost grey photo.
 
-Nothing cheap in the file tells these cases apart with certainty. The index of the levels does not: 0x4E goes with both matrices. The colours do not: small colour differences are either the other matrix or a scene without colour, such as fog or a page of text. A guess would give such a scene false colours. So the decoder does not guess, and the photo can be wrong without a warning. `Cr2Metadata` has `WhiteBalanceSource.Fallback` for a version whose white balance is unknown too, but version 2 has a known one.
+Nothing cheap in the file tells these cases apart with certainty. The index of the levels does not: 0x4E goes with both matrices. The colours do not: small colour differences are either the other matrix or a scene without colour, such as fog or a page of text. A guess would give such a scene false colours.
+
+So the decoder does not guess. The `Developed` target throws `NotSupportedException` for a version without a row in `Cr2SRawLayout`, and for a file without ColorData. The message names the `EmbeddedPreview` target, which gives the camera's JPEG. `Identify` works too. To support such a camera, add a sample file and fit it with this script.
+
+A file of a known version whose four levels are zero or cut off is damaged, and gives `InvalidImageContentException`.

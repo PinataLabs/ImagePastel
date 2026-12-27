@@ -176,45 +176,23 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
     private Image<TPixel> DecodeDevelopedSRaw<TPixel>(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        Cr2SRawColor color = container.ReadSRawColor();
         CheckSensorSize(container.SensorInfo.SensorSize);
 
         Rectangle activeArea = container.SensorInfo.ActiveArea;
-        Cr2SRawColor color = container.SRawColor;
         using Cr2YccImage stored = this.DecodeYcc(container, stream, cancellationToken);
         int white = Cr2SRawConverter.DetectWhite(stored, activeArea, color, this.Configuration.MemoryAllocator, cancellationToken);
+        using RawRgbPlanes planes = Cr2SRawConverter.ToCameraRgb(stored, activeArea, color, white, this.Configuration.MemoryAllocator, cancellationToken);
         var black = new CfaBlackLevel(color.LumaBlack, color.LumaBlack, color.LumaBlack, color.LumaBlack);
 
         Cr2Metadata cr2 = this.CreateMetadata(container, black, white).GetCr2Metadata();
         RawDevelopmentParameters parameters = this.ChooseColorMatrix(container, cr2);
-
-        using RawRgbPlanes planes = Cr2SRawConverter.ToCameraRgb(
-            stored,
-            activeArea,
-            color,
-            color.CameraScale ?? AssumedCameraScale(parameters),
-            white,
-            this.Configuration.MemoryAllocator,
-            cancellationToken);
         Image<TPixel> image = RawDeveloper.Develop<TPixel>(planes, parameters, this.development, this.Configuration, cancellationToken);
         this.Dimensions = activeArea.Size;
 
         this.AddMetadata(image.Metadata, container, black, white);
         image.Metadata.GetCr2Metadata().ColorMatrixSource = cr2.ColorMatrixSource;
         return image;
-    }
-
-    /// <summary>
-    /// The scale of a file whose own is unknown: the stored image is taken to be balanced for the white
-    /// balance that development applies by default, so that the photo keeps the camera's colours. No
-    /// sample supports this. On the 50D samples the file's own scale is within 1% of it, and on the 40D
-    /// and 5D Mark III samples it is up to 24% away.
-    /// </summary>
-    private static Vector3 AssumedCameraScale(RawDevelopmentParameters parameters)
-    {
-        RawWhiteBalanceMultipliers balance = parameters.AsShotWhiteBalance is { IsValid: true } asShot
-            ? asShot
-            : RawDeveloper.DaylightMultipliers(parameters);
-        return new Vector3(1 / balance.Red, 1 / balance.Green, 1 / balance.Blue);
     }
 
     private Cr2YccImage DecodeYcc(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)

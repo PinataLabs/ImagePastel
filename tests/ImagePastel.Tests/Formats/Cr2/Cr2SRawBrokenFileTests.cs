@@ -228,63 +228,71 @@ public class Cr2SRawBrokenFileTests
 
             Exception exception = Record.Exception(() => new Cr2Decoder().Decode(Configuration.Default, new MemoryStream(bytes), CancellationToken).Dispose());
 
+            // A change in the MakerNote's directory can hide the ColorData, and then the layout is not known.
+            bool isInMakerNote = i % regions.Length == 2;
             Assert.True(
-                exception is null or InvalidImageContentException or InvalidMemoryOperationException,
+                exception is null or InvalidImageContentException or InvalidMemoryOperationException || (isInMakerNote && exception is NotSupportedException),
                 $"Byte {offset} set to {bytes[offset]} threw {exception}");
         }
     }
 
-    // Without the levels the stored image is taken to be balanced as the photo will be (Cr2DecoderCore).
+    // A known layout says where the four levels lie, so a file without them is damaged.
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
+    [InlineData(2)]
     [InlineData(3)]
-    public void Decode_ColorDataWithAZeroSRawLevel_StillDevelops(int level)
+    public void Decode_ColorDataWithAZeroSRawLevel_Throws(int level)
     {
         Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
         file.SetUInt16(file.ColorData + ((SRawLevels + level) * sizeof(ushort)), 0);
 
-        using Image<Rgb48> image = Develop(file);
-
-        Assert.Equal(new Size(1936, 1288), image.Size());
+        AssertInvalidContent(file);
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(8)]
-    [InlineData(0xFFFF)]
-    public void Decode_ColorDataOfAnUnknownVersion_StillDevelops(ushort version)
-    {
-        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
-        file.SetUInt16(file.ColorData, version);
-
-        using Image<Rgb48> image = Develop(file);
-
-        Assert.Equal(new Size(1936, 1288), image.Size());
-    }
-
-    [Theory]
-    [InlineData(0)]
+    [InlineData(3)]
     [InlineData(SRawLevels + 3)]
-    public void Decode_ColorDataTooShortForTheSRawLevels_StillDevelops(uint count)
+    public void Decode_ColorDataCutBeforeTheEndOfTheSRawLevels_Throws(uint count)
     {
         Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
         file.SetUInt32(file.ColorDataEntry + 4, count);
 
-        using Image<Rgb48> image = Develop(file);
+        AssertInvalidContent(file);
+    }
 
-        Assert.Equal(new Size(1936, 1288), image.Size());
+    // 2 is the EOS-1D Mark III and 4 the EOS-1Ds Mark III (ExifTool, Canon tags, ColorDataVersion).
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(14)]
+    [InlineData(0xFFFF)]
+    public void ColorDataOfAnUnknownVersion_DevelopedNamesThePreviewWhichStillDecodes(ushort version)
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt16(file.ColorData, version);
+
+        AssertOnlyDevelopedIsNotSupported(file);
     }
 
     [Fact]
-    public void Decode_NoColorData_StillDevelops()
+    public void EmptyColorData_DevelopedNamesThePreviewWhichStillDecodes()
+    {
+        Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
+        file.SetUInt32(file.ColorDataEntry + 4, 0);
+
+        AssertOnlyDevelopedIsNotSupported(file);
+    }
+
+    [Fact]
+    public void NoColorData_DevelopedNamesThePreviewWhichStillDecodes()
     {
         Cr2FileEditor file = Cr2FileEditor.Load(SampleId);
         file.SetUInt16(file.ColorDataEntry, 0x4002);
 
-        using Image<Rgb48> image = Develop(file);
-
-        Assert.Equal(new Size(1936, 1288), image.Size());
+        AssertOnlyDevelopedIsNotSupported(file);
     }
 
     [Fact]
@@ -301,6 +309,18 @@ public class Cr2SRawBrokenFileTests
 
     private static void AssertInvalidContent(Cr2FileEditor file)
         => Assert.Throws<InvalidImageContentException>(() => Develop(file).Dispose());
+
+    private static void AssertOnlyDevelopedIsNotSupported(Cr2FileEditor file)
+    {
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Develop(file).Dispose());
+        Assert.Contains("Cr2DecodeTarget.EmbeddedPreview", exception.Message);
+
+        IImageInfo info = new Cr2Decoder().Identify(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
+        Assert.Equal(new Size(1936, 1288), new Size(info.Width, info.Height));
+
+        using Image preview = new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview }.Decode(Configuration.Default, new MemoryStream(file.Bytes), CancellationToken);
+        Assert.Equal(new Size(1936, 1288), preview.Size());
+    }
 
     // JPEG stores its numbers with the high byte first: the lines, then the samples per line.
     private static void SetFrameSize(Cr2FileEditor file, ushort width, ushort height)
