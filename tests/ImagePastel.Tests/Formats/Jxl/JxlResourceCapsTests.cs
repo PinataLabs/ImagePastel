@@ -124,11 +124,11 @@ public class JxlResourceCapsTests
         Assert.Contains("too large", ex.Message);
 #if NETSTANDARD_LIBRARY
         // The managed Brotli decoder allocates its window, which holds 8 MB here. BrotliDecoder's is native memory.
-        const int Limit = 12 << 20;
+        int limit = brotli ? 12 << 20 : 4 << 20;
 #else
-        const int Limit = 4 << 20;
+        const int limit = 4 << 20;
 #endif
-        Assert.True(allocated < Limit, $"Allocated {allocated} bytes");
+        Assert.True(allocated < limit, $"Allocated {allocated} bytes");
     }
 
     [Theory]

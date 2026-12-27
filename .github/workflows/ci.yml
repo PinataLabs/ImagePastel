@@ -331,8 +331,10 @@ jobs:
 
   # Runs the test suite against the netstandard2.1 build of the library, on net10.0. The other legs
   # test the net10.0 and net11.0 builds only. LibraryTargetFrameworkTests fails if another build loads.
+  # It waits for the build job, which saves the LFS cache, so it does not download the files again.
   netstandard:
     name: Test the netstandard2.1 build
+    needs: build
     runs-on: ubuntu-latest
 
     steps:

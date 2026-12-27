@@ -56,6 +56,9 @@ public class TestEnvironmentTests
     public void ActualOutputDirectoryFullPath_IsSeparatePerTargetFramework()
     {
         string targetFramework = new DirectoryInfo(AppContext.BaseDirectory).Name;
+#if NETSTANDARD_LIBRARY
+        targetFramework += "-netstandard2.1";
+#endif
         string actualOutput = TestEnvironment.ActualOutputDirectoryFullPath;
 
         this.Output.WriteLine(actualOutput);
