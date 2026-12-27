@@ -2,12 +2,15 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.IO;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using PinataLabs.ImagePastel.Advanced;
 using PinataLabs.ImagePastel.Formats.Cr2;
 using PinataLabs.ImagePastel.Formats.Raw;
+using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
 using Xunit;
 
@@ -93,6 +96,23 @@ public class Cr2SRawDevelopmentTests
         Assert.Equal(byte.MaxValue, image[100, 100].A);
     }
 
+    // A stored pixel takes 4 bytes of luma and colour differences, 12 bytes as camera RGB and 6 bytes in the photo.
+    // Development needs the last two only, so the peak must stay below the sum of all three.
+    [Fact]
+    public void Decode_PeakMemory_HoldsNoStoredImageDuringDevelopment()
+    {
+        var allocator = new PeakMemoryAllocator();
+        var configuration = new Configuration { MemoryAllocator = allocator };
+
+        using (Image<Rgb48> image = new Cr2Decoder().Decode<Rgb48>(configuration, new MemoryStream(Sample.Value), CancellationToken))
+        {
+            const long storedPixels = 1944 * 1296;
+            Assert.InRange(allocator.Peak, 0, 20 * storedPixels);
+        }
+
+        Assert.Equal(0, allocator.Live);
+    }
+
     private static Image<Rgb48> Develop(RawDevelopmentOptions development)
         => new Cr2Decoder { Development = development }.Decode<Rgb48>(Configuration.Default, new MemoryStream(Sample.Value), CancellationToken);
 
@@ -112,5 +132,45 @@ public class Cr2SRawDevelopmentTests
         }
 
         return sum / (count * (float)ushort.MaxValue);
+    }
+
+    private sealed class PeakMemoryAllocator : MemoryAllocator
+    {
+        private long live;
+
+        public long Live => Volatile.Read(ref this.live);
+
+        public long Peak { get; private set; }
+
+        public override IMemoryOwner<T> Allocate<T>(int length, AllocationOptions options = AllocationOptions.None)
+        {
+            long bytes = (long)length * Unsafe.SizeOf<T>();
+            long now = Interlocked.Add(ref this.live, bytes);
+            lock (this)
+            {
+                this.Peak = Math.Max(this.Peak, now);
+            }
+
+            return new Owner<T>(this, new T[length], bytes);
+        }
+
+        protected internal override int GetBufferCapacityInBytes() => int.MaxValue;
+
+        private sealed class Owner<T> : IMemoryOwner<T>
+        {
+            private readonly PeakMemoryAllocator allocator;
+            private long bytes;
+
+            public Owner(PeakMemoryAllocator allocator, T[] array, long bytes)
+            {
+                this.allocator = allocator;
+                this.Memory = array;
+                this.bytes = bytes;
+            }
+
+            public Memory<T> Memory { get; }
+
+            public void Dispose() => Interlocked.Add(ref this.allocator.live, -Interlocked.Exchange(ref this.bytes, 0));
+        }
     }
 }

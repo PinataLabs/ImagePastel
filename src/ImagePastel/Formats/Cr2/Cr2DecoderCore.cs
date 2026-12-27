@@ -179,20 +179,26 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         Cr2SRawColor color = container.ReadSRawColor();
         CheckSensorSize(container.SensorInfo.SensorSize);
 
-        Rectangle activeArea = container.SensorInfo.ActiveArea;
-        using Cr2YccImage stored = this.DecodeYcc(container, stream, cancellationToken);
-        int white = Cr2SRawConverter.DetectWhite(stored, activeArea, color, this.Configuration.MemoryAllocator, cancellationToken);
-        using RawRgbPlanes planes = Cr2SRawConverter.ToCameraRgb(stored, activeArea, color, white, this.Configuration.MemoryAllocator, cancellationToken);
+        using RawRgbPlanes planes = this.DecodeCameraRgb(container, color, stream, out int white, cancellationToken);
         var black = new CfaBlackLevel(color.LumaBlack, color.LumaBlack, color.LumaBlack, color.LumaBlack);
 
         Cr2Metadata cr2 = this.CreateMetadata(container, black, white).GetCr2Metadata();
         RawDevelopmentParameters parameters = this.ChooseColorMatrix(container, cr2);
         Image<TPixel> image = RawDeveloper.Develop<TPixel>(planes, parameters, this.development, this.Configuration, cancellationToken);
-        this.Dimensions = activeArea.Size;
+        this.Dimensions = container.SensorInfo.ActiveArea.Size;
 
         this.AddMetadata(image.Metadata, container, black, white);
         image.Metadata.GetCr2Metadata().ColorMatrixSource = cr2.ColorMatrixSource;
         return image;
+    }
+
+    // The stored image is freed here, before development allocates its own buffers.
+    private RawRgbPlanes DecodeCameraRgb(Cr2Container container, Cr2SRawColor color, BufferedReadStream stream, out int white, CancellationToken cancellationToken)
+    {
+        Rectangle activeArea = container.SensorInfo.ActiveArea;
+        using Cr2YccImage stored = this.DecodeYcc(container, stream, cancellationToken);
+        white = Cr2SRawConverter.DetectWhite(stored, activeArea, color, this.Configuration.MemoryAllocator, cancellationToken);
+        return Cr2SRawConverter.ToCameraRgb(stored, activeArea, color, white, this.Configuration.MemoryAllocator, cancellationToken);
     }
 
     private Cr2YccImage DecodeYcc(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
