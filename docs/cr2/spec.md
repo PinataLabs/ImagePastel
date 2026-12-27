@@ -123,3 +123,13 @@ P1 does not merge until both are recorded in its issue:
 | # | Ships | Done-check | C# (est.) | Agent hours (est.) |
 |---|---|---|---|---|
 | F1 ([#415](https://github.com/PinataLabs/ImagePastel/issues/415)) | A SharpFuzz harness (see the `dotnet-fuzzing` skill) with two targets, CR2 and standalone lossless JPEG, seeded with the committed samples and lossless test images. Oracle: only the allowed exceptions. Creates the harness project if JXL's F1 has not yet; shared either way. Runs locally or on demand, never in per-PR CI | One hour without a new failure. Any crashes found are fixed and committed as regression files in `tests/Images/Input/Cr2/issues/fuzz/` and `tests/Images/Input/Jpg/issues/fuzz/`. | ≈ 0.2K | ≈ 0.05 |
+
+**F1 as built.** `tests/ImagePastel.Fuzz/fuzz.ps1` runs the harness. Its help describes seeding and `-Replay`, which runs saved inputs through the same oracle. Three targets are for this work:
+
+- `cr2` takes a whole CR2 file. It decodes the file with each `Cr2DecodeTarget`, and with both demosaicing qualities, and identifies it.
+- `cr2-fields` does the same, but its input is a list of bytes to overwrite in a small seed file. Most mutations of a whole file move data and break the offsets in the directories, so the container rejects the file. This target keeps the directories whole and gets damaged fields into the raw decoder and the development.
+- `lossless-jpeg` decodes and identifies a standalone lossless JPEG with `JpegDecoder`.
+
+Only `InvalidImageContentException` and `InvalidMemoryOperationException` may escape. `OperationCanceledException` may not, because the targets pass no token that can be cancelled. `lossless-jpeg` also accepts `NotSupportedException`. The CR2 targets accept it only for a raw image that `Cr2Metadata.RawKind` says is sRAW or mRAW. A file that decodes must also identify, with the same size, and the size must agree with the CR2 metadata.
+
+The samples are too large to mutate, so `Cr2SeedGenerator` makes a seed of 4 to 8 KB from each: the camera's own directories, MakerNote and Huffman tables with a 32x24 crop of its raw mosaic and a small preview. The sRAW and mRAW seeds have synthetic samples. `fuzz.ps1` makes the seeds when it needs them, so they are not in git and cost no LFS quota. The allocator limit is 128 MB and the limit on managed memory is 2 GB, so a header that claims a huge image is rejected.

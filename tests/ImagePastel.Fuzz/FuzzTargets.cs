@@ -2,7 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.IO;
+using System.Threading;
+using PinataLabs.ImagePastel.Formats.Cr2;
+using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
+using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
 
@@ -18,7 +23,11 @@ internal static class FuzzTargets
     public const string Jp2 = "jp2";
     public const string Load = "load";
 
-    public static readonly string[] All = [Codestream, Jp2, Load];
+    public const string Cr2 = "cr2";
+    public const string Cr2Fields = "cr2-fields";
+    public const string LosslessJpeg = "lossless-jpeg";
+
+    public static readonly string[] All = [Codestream, Jp2, Load, Cr2, Cr2Fields, LosslessJpeg];
 
     private const long MaxSamples = 1L << 22;
     private const long MaxMemoryBytes = 256L * 1024 * 1024;
@@ -30,6 +39,9 @@ internal static class FuzzTargets
         Codestream => DecodeRaw(data, isJp2: false),
         Jp2 => DecodeRaw(data, isJp2: true),
         Load => LoadImage(data),
+        Cr2 => DecodeCr2(data.ToArray()),
+        Cr2Fields => DecodeCr2(Cr2Patcher.Apply(data)),
+        LosslessJpeg => DecodeLosslessJpeg(data),
         _ => throw new ArgumentException($"Unknown fuzz target '{target}'.", nameof(target)),
     };
 
@@ -79,6 +91,125 @@ internal static class FuzzTargets
         }
     }
 
+    private static string DecodeCr2(byte[] file)
+    {
+        string preview = DecodeCr2(file, new Cr2Decoder { Target = Cr2DecodeTarget.EmbeddedPreview }, out _);
+        string mosaic = DecodeCr2(file, new Cr2Decoder { Target = Cr2DecodeTarget.RawMosaic }, out bool hasMosaic);
+        string developed = DecodeCr2(file, new Cr2Decoder(), out bool hasPhoto);
+        DecodeCr2(file, new Cr2Decoder { Development = new RawDevelopmentOptions { Demosaic = RawDemosaicQuality.Fast } }, out bool hasFastPhoto);
+
+        if (hasPhoto != hasFastPhoto || (hasPhoto && !hasMosaic))
+        {
+            throw new FuzzAssertionException($"The raw mosaic decodes: {hasMosaic}, but it develops: {hasPhoto}, and with fast demosaicing: {hasFastPhoto}.");
+        }
+
+        return $"preview {preview}; mosaic {mosaic}; developed {developed}";
+    }
+
+    private static string DecodeCr2(byte[] file, Cr2Decoder decoder, out bool decoded)
+    {
+        decoded = false;
+        IImageInfo info;
+        try
+        {
+            info = decoder.Identify(Bounded.Configuration, new MemoryStream(file), CancellationToken.None);
+        }
+        catch (Exception exception) when (IsCr2Rejection(exception))
+        {
+            info = null;
+        }
+
+        Image image;
+        try
+        {
+            image = decoder.Decode(Bounded.Configuration, new MemoryStream(file), CancellationToken.None);
+        }
+        catch (Exception exception) when (IsCr2Rejection(exception) || IsUnsupportedCr2(exception, decoder.Target, info))
+        {
+            return "rejected: " + exception.GetType().Name;
+        }
+
+        using (image)
+        {
+            CheckIdentified(image, info);
+            Cr2Metadata metadata = image.Metadata.GetCr2Metadata();
+            Size expected = decoder.Target switch
+            {
+                Cr2DecodeTarget.Developed => metadata.ActiveArea.Size,
+                Cr2DecodeTarget.RawMosaic => metadata.SensorSize,
+                _ => image.Size(),
+            };
+            if (image.Size() != expected)
+            {
+                throw new FuzzAssertionException($"The {decoder.Target} image is {image.Size()}, but its metadata says {expected}.");
+            }
+
+            decoded = true;
+            return Loaded(image);
+        }
+    }
+
+    private static string DecodeLosslessJpeg(ReadOnlySpan<byte> data)
+    {
+        byte[] file = data.ToArray();
+        JpegDecoder decoder = new();
+        IImageInfo info;
+        try
+        {
+            info = decoder.Identify(Bounded.Configuration, new MemoryStream(file), CancellationToken.None);
+        }
+        catch (Exception exception) when (IsJpegRejection(exception))
+        {
+            info = null;
+        }
+
+        Image image;
+        try
+        {
+            image = decoder.Decode(Bounded.Configuration, new MemoryStream(file), CancellationToken.None);
+        }
+        catch (Exception exception) when (IsJpegRejection(exception))
+        {
+            return "rejected: " + exception.GetType().Name;
+        }
+
+        using (image)
+        {
+            CheckIdentified(image, info);
+            return Loaded(image);
+        }
+    }
+
+    private static string Loaded(Image image) => $"loaded {image.GetType().GenericTypeArguments[0].Name} {image.Width}x{image.Height}";
+
+    // Identify reads part of what Decode reads, so it cannot reject a file that decodes.
+    private static void CheckIdentified(Image image, IImageInfo info)
+    {
+        if (info is null)
+        {
+            throw new FuzzAssertionException($"A {image.Width}x{image.Height} image decodes, but Identify rejects it.");
+        }
+
+        if (info.Width != image.Width || info.Height != image.Height)
+        {
+            throw new FuzzAssertionException($"Identify says {info.Width}x{info.Height}, but the image is {image.Width}x{image.Height}.");
+        }
+    }
+
+    // #392. OperationCanceledException is legal for these decoders too, but the targets pass no token that can be cancelled.
+    private static bool IsCr2Rejection(Exception exception)
+        => exception is InvalidImageContentException or InvalidMemoryOperationException;
+
+    // Delete this with its call when #413 decodes sRAW and mRAW. If RawMosaic still refuses them, keep it for that target.
+    private static bool IsUnsupportedCr2(Exception exception, Cr2DecodeTarget target, IImageInfo info)
+        => exception is NotSupportedException
+            && target != Cr2DecodeTarget.EmbeddedPreview
+            && info?.Metadata.GetCr2Metadata().RawKind is Cr2RawKind.SRaw or Cr2RawKind.MRaw;
+
+    // #387, #429: a changed byte can turn the frame marker into one the decoder does not support, such as SOF7.
+    private static bool IsJpegRejection(Exception exception)
+        => exception is InvalidImageContentException or InvalidMemoryOperationException or NotSupportedException;
+
     private static bool IsRawRejection(Exception exception)
         => exception is InvalidImageContentException or NotSupportedException or InvalidMemoryOperationException;
 
@@ -106,5 +237,15 @@ internal static class FuzzTargets
                 throw new FuzzAssertionException($"A decoded sample is {sample}, outside {min} to {max}.");
             }
         }
+    }
+
+    // A nested class, so that Program can use the target names without running library code. See Program.Fuzz.
+    private static class Bounded
+    {
+        // Big enough for the committed CR2 samples, and small enough that a header cannot ask for gigabytes.
+        public static readonly Configuration Configuration = new()
+        {
+            MemoryAllocator = MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = 128, MaximumPoolSizeMegabytes = 256 }),
+        };
     }
 }

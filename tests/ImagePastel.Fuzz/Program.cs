@@ -11,14 +11,24 @@ using SharpFuzz;
 namespace PinataLabs.ImagePastel.Fuzz;
 
 /// <summary>
-/// The libFuzzer harness for the JPEG 2000 decoder. <c>IMAGEPASTEL_FUZZ_TARGET</c> picks the target. With
+/// The libFuzzer harness for the JPEG 2000, CR2 and lossless JPEG decoders. <c>IMAGEPASTEL_FUZZ_TARGET</c> picks the target. With
 /// <c>IMAGEPASTEL_FUZZ_REPLAY</c> set to a file or folder, it runs those inputs through the same target and groups the
-/// failures, instead of fuzzing. <c>fuzz.ps1</c> drives both.
+/// failures, instead of fuzzing. The arguments <c>seed-cr2</c> and <c>seed-cr2-fields</c> write
+/// the seeds of those targets. <c>fuzz.ps1</c> drives all of it.
 /// </summary>
 internal static class Program
 {
-    public static int Main()
+    public static int Main(string[] args)
     {
+        switch (args)
+        {
+            case ["seed-cr2", string samples, string corpus]:
+                return SeedCr2(samples, corpus);
+            case ["seed-cr2-fields", string corpus]:
+                Cr2Patcher.WriteSeeds(corpus);
+                return 0;
+        }
+
         string target = Environment.GetEnvironmentVariable("IMAGEPASTEL_FUZZ_TARGET") ?? FuzzTargets.Codestream;
         if (!FuzzTargets.IsKnown(target))
         {
@@ -41,6 +51,13 @@ internal static class Program
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SeedCr2(string samples, string corpus)
+    {
+        Cr2SeedGenerator.Write(samples, corpus);
+        return 0;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Replay(string target, string path)
     {
         string[] files = Directory.Exists(path) ? Directory.GetFiles(path).OrderBy(f => f, StringComparer.Ordinal).ToArray() : [path];
@@ -54,6 +71,14 @@ internal static class Program
         foreach (string file in files)
         {
             byte[] bytes = File.ReadAllBytes(file);
+            if (target == FuzzTargets.Cr2Fields)
+            {
+                // The CR2 file that the input stands for, which is what a regression test needs.
+                string expanded = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)), "expanded");
+                Directory.CreateDirectory(expanded);
+                File.WriteAllBytes(Path.Combine(expanded, Path.GetFileName(file) + ".cr2"), Cr2Patcher.Apply(bytes));
+            }
+
             string signature;
             try
             {
