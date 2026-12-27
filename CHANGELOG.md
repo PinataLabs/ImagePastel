@@ -107,6 +107,8 @@
 
 - **A JPEG whose Huffman table is longer than its segment is rejected.** The decoder read such a table past the end of the segment, so `Image.Load` could load a damaged file that `Image.Identify` rejects. `Image.Load` now throws `InvalidImageContentException` for such a file. `Image.Identify` now also reads a JPEG that has a Huffman segment up to two bytes too long, as `Image.Load` already does ([#415](https://github.com/PinataLabs/ImagePastel/issues/415)).
 
+- **`LmsAdaptationMatrix.CMCCAT2000` gives the right colors.** One value of the matrix was 0.239 instead of 0.0239, so chromatic adaptation with this matrix gave wrong saturated colors. White was right, and so is the default matrix, `Bradford` ([#546](https://github.com/PinataLabs/ImagePastel/pull/546)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
