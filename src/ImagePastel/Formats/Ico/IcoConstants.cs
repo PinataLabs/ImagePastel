@@ -22,6 +22,11 @@ internal static class IcoConstants
     public const int DirectoryRecordSize = 16;
 
     /// <summary>
+    /// The largest width and height that the directory can hold.
+    /// </summary>
+    public const int MaxSize = 256;
+
+    /// <summary>
     /// The file type of an icon.
     /// </summary>
     public const ushort IconFileType = 1;

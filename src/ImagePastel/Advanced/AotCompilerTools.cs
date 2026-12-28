@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Bmp;
 using PinataLabs.ImagePastel.Formats.Gif;
+using PinataLabs.ImagePastel.Formats.Ico;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components;
 using PinataLabs.ImagePastel.Formats.Pbm;
@@ -243,6 +244,8 @@ internal static class AotCompilerTools
         AotCompileImageEncoder<TPixel, PbmEncoder>();
         AotCompileImageEncoder<TPixel, PngEncoder>();
         AotCompileImageEncoder<TPixel, TgaEncoder>();
+        AotCompileImageEncoder<TPixel, IcoEncoder>();
+        AotCompileImageEncoder<TPixel, CurEncoder>();
         AotCompileImageEncoder<TPixel, TiffEncoder>();
     }
 
@@ -261,6 +264,7 @@ internal static class AotCompilerTools
         AotCompileImageDecoder<TPixel, PbmDecoder>();
         AotCompileImageDecoder<TPixel, PngDecoder>();
         AotCompileImageDecoder<TPixel, TgaDecoder>();
+        AotCompileImageDecoder<TPixel, IcoDecoder>();
         AotCompileImageDecoder<TPixel, TiffDecoder>();
     }
 
