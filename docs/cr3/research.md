@@ -168,7 +168,7 @@ Cameras: the catalogue has CR3 files for the EOS R, RP, R3, R5, R5 II, R6, R6 II
 
 | Datum | CR3 location | Differs from CR2 | What we have |
 |---|---|---|---|
-| Sensor size, active area | `CMT3` tag `0x00E0` `SensorInfo` **[V]** | Same tag and layout. The RP sample's borders give 3888x2592, the size of its JPEG | `Cr2SensorInfo` parses it as is |
+| Sensor size, active area | `CMT3` tag `0x00E0` `SensorInfo` **[V]** | Same tag and layout. The RP sample's borders give 3888x2592, the size of its JPEG | `CanonSensorInfo` parses it as is |
 | White balance | `ColorData` (`0x4001`) inside **`CTMD` record type 8**, not in `CMT3` **[V]** on five bodies | CR2 has it in the MakerNote | Parser must reach `CTMD`; `Cr2ColorData` knows no CR3 version |
 | Black level | `ColorData` `PerChannelBlackLevel` **[V]** | CR2 measures the masked border | `Cr2BlackLevel` could also work: the masked columns exist |
 | White level | `ColorData` `NormalWhiteLevel`, `SpecularWhiteLevel` **[V]** | CR2 detects it from the samples | `RawWhiteLevel` |
@@ -180,12 +180,12 @@ Cameras: the catalogue has CR3 files for the EOS R, RP, R3, R5, R5 II, R6, R6 II
 
 | Table | Versions | As-shot WB | Black | Normal / specular white | Checked on a sample |
 |---|---|---|---|---|---|
-| ColorData9 | 16 to 19 (M50, R, RP, 250D, 90D, ...) | 71 | 329 | 796 / 797 | 16, 17, 18 |
-| ColorData10 | 32, 33 (1D X III, R5, R6) | 85 | 343 | 810 / 811 | 33 |
-| ColorData11 | 34, 48 (R3, R7, R10, R50, R6 II) | 105 | 363 | 640 / 641 | none |
-| ColorData12 | 64 to 67 (R1, R5 II, R50 V, R6 III, R8 II) | 105 | 383 | 660 / 661 | 64 |
+| ColorData9 | 16 to 19 (M50, R, RP, 250D, 90D, ...) | 71 | 329 | 796 / 797 | 16, 17, 18, 19 |
+| ColorData10 | 32, 33 (1D X III, R5, R6) | 85 | 343 | 810 / 811 | 32, 33 |
+| ColorData11 | 34, 48 (R3, R7, R10, R50, R6 II) | 105 | 363 | 640 / 641 | 34, 48 |
+| ColorData12 | 64 to 67 (R1, R5 II, R50 V, R6 III, R8 II) | 105 | 383 | 660 / 661 | 64, 65, 66 |
 
-The checked files gave black levels of 509 to 513 and white balance levels with green 1024 **[V]**. Which white level development should use per model needs a check against reference output.
+The checked files gave black levels of 509 to 513, except 2047 on the EOS R3 file, and white balance levels with green 1024 **[V]**. Versions 19, 34 and 66 were checked on raw.pixls.us files 8470 (EOS M200), 5051 (EOS R3) and 8964 (EOS R6 Mark III), which are not in the corpus. No file has confirmed version 67. The R5 II, R6 III and V1 files also have a `CTMD` record of type 14, so skip unknown record types by their length **[V]**. Which white level development should use per model needs a check against reference output.
 
 ## 6. Colour matrices
 
@@ -202,7 +202,7 @@ Paths are under `src/ImagePastel/`.
 **As it is**
 
 - `Formats/Raw`: `RawMosaic` (`RawMosaic.cs:23`), `RawDeveloper` (`RawDeveloper.cs:51`), both demosaicers, `RawWhiteLevel.Detect` (`RawWhiteLevel.cs:87`), colour maths, options and output spaces. I found no functional assumption of CR2; the mentions are in comments **[V]**. The public option types shipped with CR2.
-- `Cr2SensorInfo.Parse` (`Formats/Cr2/Cr2SensorInfo.cs:73`).
+- `CanonSensorInfo.Parse` (`Formats/Canon/CanonSensorInfo.cs:73`).
 - `DirectoryReader` (`Formats/Tiff/Ifd/DirectoryReader.cs:37`) over a stream slice per `CMT` box; `ReadOnlyMemoryStream` in `Formats/Cr2`.
 - `JpegDecoder` for the JPEG previews.
 
@@ -320,7 +320,7 @@ Merge each on its own; keep types `internal` until a release slice, as CR2 did.
 - The content and status of the candidate patents listed in section 2, and whether that list is complete. Google Patents refused further fetches; Justia did too.
 - Whether ISO/IEC 14496-12 is free.
 - Adobe DNG Converter's CR3 support; LibRaw's output on these files (not run).
-- `ColorData11` offsets on real bytes; the meaning of the second dual pixel image; anything about RAW burst or `CRM` files.
+- the meaning of the second dual pixel image; anything about RAW burst or `CRM` files.
 - FlashRaw's provenance.
 
 ## How the byte checks were made
