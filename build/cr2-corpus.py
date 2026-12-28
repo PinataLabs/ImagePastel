@@ -23,47 +23,22 @@ import struct
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import zipfile
 from collections import namedtuple
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from corpus_tools import EXIFTOOL_VERSION, download, ensure_exiftool, exif_record, run, sha256_of  # noqa: E402
 
 LIBRAW_VERSION = "0.22.3"
 LIBRAW_URL = f"https://www.libraw.org/data/LibRaw-{LIBRAW_VERSION}-Win64.zip"
 # libraw.org publishes no checksum; this is the hash of the archive as first downloaded.
 LIBRAW_SHA256 = "4e2213a0b10e32199a30b9114a61376cdb40f94df861262b4a6dca659701276b"
 
-EXIFTOOL_VERSION = "13.67"
-EXIFTOOL_URL = f"https://sourceforge.net/projects/exiftool/files/exiftool-{EXIFTOOL_VERSION}_64.zip/download"
-# Published at https://exiftool.org/checksums.txt.
-EXIFTOOL_SHA256 = "659efe69bd57751854193c1a05d40f09489db82d9b8157ae95754a0c2ff0d182"
-
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "Images" / "Input" / "Cr2"
 CACHE = ROOT / "tests" / "Images" / "External" / "Cr2" / ".cache"
-
-VOLATILE_EXIF_GROUPS = ("System:", "ExifTool:")
-
-
-def sha256_of(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def download(url, destination, sha256):
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temp = destination.with_suffix(destination.suffix + ".tmp")
-    request = urllib.request.Request(url, headers={"User-Agent": "cr2-corpus-script"})
-    with urllib.request.urlopen(request) as response, open(temp, "wb") as stream:
-        shutil.copyfileobj(response, stream)
-    actual = sha256_of(temp)
-    if actual != sha256:
-        temp.unlink()
-        raise SystemExit(f"{url} has sha256 {actual}, expected {sha256}")
-    temp.replace(destination)
+USER_AGENT = "cr2-corpus-script"
 
 
 def sample_path(sample):
@@ -83,7 +58,7 @@ def ensure_sample(sample):
         if sample["tier"] == "Committed":
             raise SystemExit(f"{path} is missing; run git lfs pull")
         print(f"fetching {sample['id']}")
-        download(sample["url"], path, sample["sha256"])
+        download(sample["url"], path, sample["sha256"], USER_AGENT)
     elif sha256_of(path) != sample["sha256"]:
         raise SystemExit(f"{path} does not match the sha256 in source.json")
     return path
@@ -96,7 +71,7 @@ def ensure_tools(tools_dir):
     if not libraw_dir.exists():
         archive = tools_dir / f"LibRaw-{LIBRAW_VERSION}-Win64.zip"
         if not archive.exists() or sha256_of(archive) != LIBRAW_SHA256:
-            download(LIBRAW_URL, archive, LIBRAW_SHA256)
+            download(LIBRAW_URL, archive, LIBRAW_SHA256, USER_AGENT)
         with zipfile.ZipFile(archive) as zip_file:
             for member in zip_file.namelist():
                 if "/bin/" in member and not member.endswith("/"):
@@ -104,22 +79,8 @@ def ensure_tools(tools_dir):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(zip_file.read(member))
 
-    exiftool_dir = tools_dir / f"exiftool-{EXIFTOOL_VERSION}"
-    if not exiftool_dir.exists():
-        archive = tools_dir / f"exiftool-{EXIFTOOL_VERSION}_64.zip"
-        if not archive.exists() or sha256_of(archive) != EXIFTOOL_SHA256:
-            download(EXIFTOOL_URL, archive, EXIFTOOL_SHA256)
-        with zipfile.ZipFile(archive) as zip_file:
-            zip_file.extractall(exiftool_dir)
-        inner = next(exiftool_dir.iterdir())
-        # The "(-k)" build waits for a key press before it exits.
-        shutil.copy(inner / "exiftool(-k).exe", inner / "exiftool.exe")
-
-    exiftool = next(exiftool_dir.glob("*/exiftool.exe"))
+    exiftool = ensure_exiftool(tools_dir, USER_AGENT)
     unprocessed_raw = libraw_dir / "unprocessed_raw.exe"
-    version = subprocess.run([exiftool, "-ver"], capture_output=True, text=True, check=True).stdout.strip()
-    if version != EXIFTOOL_VERSION:
-        raise SystemExit(f"exiftool reports {version}, expected {EXIFTOOL_VERSION}")
     return exiftool, unprocessed_raw, libraw_dir / "dcraw_emu.exe"
 
 
@@ -192,10 +153,6 @@ def header_facts(path):
         "samplesPerLine": raw["samplesPerLine"],
         "losslessImages": len(images),
     }
-
-
-def run(command, **kwargs):
-    return subprocess.run([str(part) for part in command], capture_output=True, check=True, **kwargs)
 
 
 RawMosaic = namedtuple("RawMosaic", "width height samples values")
@@ -314,13 +271,6 @@ def mosaic_record(result):
     }
 
 
-def exif_json(exiftool, path):
-    output = run([exiftool, "-j", "-G1", "-a", path]).stdout.decode("utf-8")
-    record = json.loads(output)[0]
-    return {key: value for key, value in record.items()
-            if key != "SourceFile" and not key.startswith(VOLATILE_EXIF_GROUPS)}
-
-
 def preview_sha256(exiftool, path):
     data = run([exiftool, "-b", "-PreviewImage", path]).stdout
     return hashlib.sha256(data).hexdigest() if data else None
@@ -342,7 +292,7 @@ def build_expected(sample, path, tools, work):
     expected.update({
         "autoMaximumScale": auto_maximum_scale(dcraw_emu, path, work),
         "previewSha256": preview_sha256(exiftool, path),
-        "exif": exif_json(exiftool, path),
+        "exif": exif_record(exiftool, path, "-G1"),
     })
     return expected
 
