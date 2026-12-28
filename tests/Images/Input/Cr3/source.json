@@ -1,0 +1,294 @@
+{
+  "source": "https://raw.pixls.us/",
+  "samples": [
+    {
+      "id": "eos-r6-craw",
+      "fileName": "eos-r6-craw.cr3",
+      "camera": "Canon EOS R6",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/4659/nice/Canon%20-%20EOS%20R6%20-%203%3A2.CR3",
+      "catalogueId": 4659,
+      "sha256": "74abb0a113d075ad9887a058082f40dd2a938c4813a08474d82356f11a027778",
+      "licence": "CC0-1.0",
+      "author": "Johannes Kimmel",
+      "notes": "APS-C crop. CMP1 version 0x200, one tile."
+    },
+    {
+      "id": "eos-r6-raw",
+      "fileName": "eos-r6-raw.cr3",
+      "camera": "Canon EOS R6",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/4661/nice/Canon%20-%20EOS%20R6%20-%203%3A2.CR3",
+      "catalogueId": 4661,
+      "sha256": "6156ee9cfd1a61e08719a8309095d05162891fd2adb8dd1505b31d4716dcee05",
+      "licence": "CC0-1.0",
+      "author": "Johannes Kimmel",
+      "notes": "APS-C crop, one tile."
+    },
+    {
+      "id": "eos-r-craw",
+      "fileName": "eos-r-craw.cr3",
+      "camera": "Canon EOS R",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/4664/nice/Canon%20-%20EOS%20R%20-%203%3A2.CR3",
+      "catalogueId": 4664,
+      "sha256": "90bbf397b592f9ce9799477df4affbdf0025578c07eac26f928696b0d40d5121",
+      "licence": "CC0-1.0",
+      "author": "Alex Esseling",
+      "notes": "APS-C crop. CMP1 version 0x100, two tiles."
+    },
+    {
+      "id": "eos-r-raw",
+      "fileName": "eos-r-raw.cr3",
+      "camera": "Canon EOS R",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Committed",
+      "url": "https://raw.pixls.us/getfile.php/4668/nice/Canon%20-%20EOS%20R%20-%203%3A2.CR3",
+      "catalogueId": 4668,
+      "sha256": "78ef0efef541c2618b9f95915e825726fc31b06f7d61149167f5af620f6b4c30",
+      "licence": "CC0-1.0",
+      "author": "Alex Esseling",
+      "notes": "APS-C crop, two tiles."
+    },
+    {
+      "id": "eos-m50-craw",
+      "fileName": "eos-m50-craw.cr3",
+      "camera": "Canon EOS M50",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/4656/nice/Canon%20-%20EOS%20M50%20-%203%3A2.CR3",
+      "catalogueId": 4656,
+      "sha256": "27a88fdae82516ba136e12c2cc9b934f25dbaaac24d64ab4e5517f8524463594",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "CMP1 version 0x100, two tiles."
+    },
+    {
+      "id": "eos-m50-raw",
+      "fileName": "eos-m50-raw.cr3",
+      "camera": "Canon EOS M50",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/4657/nice/Canon%20-%20EOS%20M50%20-%203%3A2.CR3",
+      "catalogueId": 4657,
+      "sha256": "1ba9ad6b51b315b88820eb0fe5fd7f52bc136ba37b1a5ca76825ebfe25b18058",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "Two tiles."
+    },
+    {
+      "id": "powershot-sx70-hs-raw",
+      "fileName": "powershot-sx70-hs-raw.cr3",
+      "camera": "Canon PowerShot SX70 HS",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/3279/nice/Canon%20-%20PowerShot%20SX70%20HS%20-%20RAW%2C%201%3A1%20%281%3A1%29.CR3",
+      "catalogueId": 3279,
+      "sha256": "ca34fd5a464ddcca13ff66376da685630045e82050af3136570c7f804bc130c8",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "1:1 is a crop named in the metadata: 3888x3888 at column 648 of a 5184x3888 image."
+    },
+    {
+      "id": "powershot-sx70-hs-craw",
+      "fileName": "powershot-sx70-hs-craw.cr3",
+      "camera": "Canon PowerShot SX70 HS",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/3284/nice/Canon%20-%20PowerShot%20SX70%20HS%20-%20C-RAW%2C%201%3A1%20%281%3A1%29.CR3",
+      "catalogueId": 3284,
+      "sha256": "fef71beb2df8bd94ccf2bd9783e8d696a59f71cce494f94aca4c122fed911e1a",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "1:1 is a crop named in the metadata: 3888x3888 at column 648 of a 5184x3888 image."
+    },
+    {
+      "id": "eos-r8-hdr-raw",
+      "fileName": "eos-r8-hdr-raw.cr3",
+      "camera": "Canon EOS R8",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false,
+        "hdrPq": true
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/6585/nice/Canon%20-%20EOS%20R8%20-%203%3A2.CR3",
+      "catalogueId": 6585,
+      "sha256": "7d5c6dbb11ff7e6ee58715d90a20f5d801e8b103f4711ff6ea329ceafcef254c",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "HDR PQ, which the catalogue does not say: the previews are HEVC."
+    },
+    {
+      "id": "eos-r8-hdr-craw",
+      "fileName": "eos-r8-hdr-craw.cr3",
+      "camera": "Canon EOS R8",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": false,
+        "hdrPq": true
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/6587/nice/Canon%20-%20EOS%20R8%20-%203%3A2.CR3",
+      "catalogueId": 6587,
+      "sha256": "df33cf394573645ce03dea1b2e9f0b5cc2b7734e9e3391ee7114151414cf2812",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "HDR PQ, which the catalogue does not say: the previews are HEVC."
+    },
+    {
+      "id": "eos-r-dpr-craw",
+      "fileName": "eos-r-dpr-craw.cr3",
+      "camera": "Canon EOS R",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": true,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/4611/nice/Canon%20-%20EOS%20R%20-%203%3A2.CR3",
+      "catalogueId": 4611,
+      "sha256": "cfd118af4477ef37538eb953421572a7a5c80694e59764049223107cc0c9ae83",
+      "licence": "CC0-1.0",
+      "author": "Alex Esseling",
+      "notes": "Dual Pixel C-RAW, which the catalogue does not say: a second raw track."
+    },
+    {
+      "id": "eos-r5-dpr-raw",
+      "fileName": "eos-r5-dpr-raw.cr3",
+      "camera": "Canon EOS R5",
+      "variant": {
+        "kind": "Raw",
+        "dpr": true,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/4691/nice/Canon%20-%20EOS%20R5%20-%20RAW%2C%201.6%20crop%2C%20dual-pixel%20%283%3A2%29.CR3",
+      "catalogueId": 4691,
+      "sha256": "10a1116bd00e92314b09382b403f76706b1eeab3ce33234a6c75fe25ed289756",
+      "licence": "CC0-1.0",
+      "author": "Benjamin Grimm-Lebsanft",
+      "notes": "APS-C crop, Dual Pixel RAW: a second raw track."
+    },
+    {
+      "id": "eos-1d-x-mark-iii-raw",
+      "fileName": "eos-1d-x-mark-iii-raw.cr3",
+      "camera": "Canon EOS-1D X Mark III",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/4655/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203%3A2.CR3",
+      "catalogueId": 4655,
+      "sha256": "8f38b9de90eaebefcd54022fcbfdf38e05fb86831c4c976c8ac05c599e63535b",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "One tile."
+    },
+    {
+      "id": "eos-1d-x-mark-iii-craw",
+      "fileName": "eos-1d-x-mark-iii-craw.cr3",
+      "camera": "Canon EOS-1D X Mark III",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/4654/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203%3A2.CR3",
+      "catalogueId": 4654,
+      "sha256": "e5755d1414a2dd51fb0120b272058f00b0199861646070c00304d927eb119560",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "CMP1 version 0x200."
+    },
+    {
+      "id": "eos-r5-mark-ii-raw",
+      "fileName": "eos-r5-mark-ii-raw.cr3",
+      "camera": "Canon EOS R5 Mark II",
+      "variant": {
+        "kind": "Raw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/7883/nice/Canon%20-%20EOS%20R5%20Mark%20II%20-%20RAW%20%283%3A2%29.CR3",
+      "catalogueId": 7883,
+      "sha256": "9f88c0ff012924193b7f4497559d133dfe626766d600b5d67689156721739ead",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "APS-C crop. CTMD also holds a type 14 record."
+    },
+    {
+      "id": "eos-r5-mark-ii-craw",
+      "fileName": "eos-r5-mark-ii-craw.cr3",
+      "camera": "Canon EOS R5 Mark II",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/7884/nice/Canon%20-%20EOS%20R5%20Mark%20II%20-%20CRAW%20%283%3A2%29.CR3",
+      "catalogueId": 7884,
+      "sha256": "6a597497776a6abbfab8fcf12d0086ac7a3f8afea2879d61accf6bbf48d357d7",
+      "licence": "CC0-1.0",
+      "author": "Not stated in the file",
+      "notes": "APS-C crop. CMP1 version 0x200."
+    },
+    {
+      "id": "powershot-v1-craw",
+      "fileName": "powershot-v1-craw.cr3",
+      "camera": "Canon PowerShot V1",
+      "variant": {
+        "kind": "CRaw",
+        "dpr": false,
+        "hdrPq": false
+      },
+      "tier": "Fetched",
+      "url": "https://raw.pixls.us/getfile.php/8500/nice/Canon%20-%20PowerShot%20V1%20-%20CRAW%20%283%3A2%29.CR3",
+      "catalogueId": 8500,
+      "sha256": "0a0abfd81b3a34fa513ac8ed24c809275160d65b07e892c2eb4353b77c535a31",
+      "licence": "CC0-1.0",
+      "author": "DAN.KIM",
+      "notes": "CMP1 version 0x200. CTMD also holds a type 14 record."
+    }
+  ]
+}
