@@ -5,6 +5,7 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Bmp;
 using PinataLabs.ImagePastel.Formats.Png;
@@ -80,14 +81,6 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
                 this.OpenEntry(stream, fileStart, entry);
                 Image<Rgba32> image = this.DecodeOpenEntry<Rgba32>(stream, fileType, entry, cancellationToken);
                 entries.Add(new IconEntry(image, entry.Hotspot));
-
-                // The PNG decoder does not know the length of the entry. An entry that is longer than it says would
-                // get past the check of the total length.
-                if (stream.Position > fileStart + entry.Offset + entry.Length)
-                {
-                    throw new InvalidImageContentException(
-                        $"The image of the icon entry at offset {entry.Offset} is longer than its length of {entry.Length}.");
-                }
             }
         }
         catch
@@ -107,7 +100,8 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
     public IImageInfo Identify(BufferedReadStream stream, CancellationToken cancellationToken)
     {
         IconDirectoryEntry entry = this.OpenBestEntry(stream, out ushort fileType, cancellationToken);
-        IImageInfo info = this.entryDecoder.Identify(stream, cancellationToken);
+        using BufferedReadStream pngStream = this.CopyPngEntry(stream, entry);
+        IImageInfo info = this.entryDecoder.Identify(pngStream ?? stream, cancellationToken);
         SetMetadata(info.Metadata, fileType, entry);
         return info;
     }
@@ -197,9 +191,27 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
         CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        Image<TPixel> image = this.entryDecoder.Decode<TPixel>(stream, cancellationToken);
+        using BufferedReadStream pngStream = this.CopyPngEntry(stream, entry);
+        Image<TPixel> image = this.entryDecoder.Decode<TPixel>(pngStream ?? stream, cancellationToken);
         SetMetadata(image.Metadata, fileType, entry);
         return image;
+    }
+
+    /// <summary>
+    /// Copies the bytes of an open PNG entry to a stream of its own. The PNG decoder reads to the end of its stream,
+    /// so it would read the data of other entries after an entry without an end chunk.
+    /// </summary>
+    /// <returns>The stream, or null for a BMP entry, whose decoder knows the length.</returns>
+    private BufferedReadStream CopyPngEntry(BufferedReadStream stream, in IconDirectoryEntry entry)
+    {
+        if (entry.Encoding != IconEntryEncoding.Png)
+        {
+            return null;
+        }
+
+        byte[] data = new byte[entry.Length];
+        stream.Read(data, 0, data.Length);
+        return new BufferedReadStream(this.Configuration, new MemoryStream(data));
     }
 
     /// <summary>
