@@ -3,8 +3,11 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
+using PinataLabs.ImagePastel.Advanced;
 using PinataLabs.ImagePastel.Formats.Cr2;
+using PinataLabs.ImagePastel.Formats.Ico;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using PinataLabs.ImagePastel.Formats.Raw;
@@ -26,8 +29,9 @@ internal static class FuzzTargets
     public const string Cr2 = "cr2";
     public const string Cr2Fields = "cr2-fields";
     public const string LosslessJpeg = "lossless-jpeg";
+    public const string Ico = "ico";
 
-    public static readonly string[] All = [Codestream, Jp2, Load, Cr2, Cr2Fields, LosslessJpeg];
+    public static readonly string[] All = [Codestream, Jp2, Load, Cr2, Cr2Fields, LosslessJpeg, Ico];
 
     private const long MaxSamples = 1L << 22;
     private const long MaxMemoryBytes = 256L * 1024 * 1024;
@@ -42,6 +46,7 @@ internal static class FuzzTargets
         Cr2 => DecodeCr2(data.ToArray()),
         Cr2Fields => DecodeCr2(Cr2Patcher.Apply(data)),
         LosslessJpeg => DecodeLosslessJpeg(data),
+        Ico => DecodeIcon(data.ToArray()),
         _ => throw new ArgumentException($"Unknown fuzz target '{target}'.", nameof(target)),
     };
 
@@ -184,6 +189,104 @@ internal static class FuzzTargets
             CheckIdentified(image, info);
             return Loaded(image);
         }
+    }
+
+    private static string DecodeIcon(byte[] data)
+    {
+        PngChecksums.Repair(data);
+        Configuration configuration = Bounded.For(data);
+        IcoDecoder decoder = new();
+        IImageInfo info = Accept(() => decoder.Identify(configuration, new MemoryStream(data), CancellationToken.None));
+        using Image<Rgba32> best = Accept(() => decoder.Decode<Rgba32>(configuration, new MemoryStream(data), CancellationToken.None));
+        if (best is not null)
+        {
+            CheckIdentified(best, info);
+        }
+
+        using IconFile file = Accept(() => IconFile.Load(configuration, new MemoryStream(data)));
+        if (file is null)
+        {
+            return best is null ? "rejected" : $"{Loaded(best)}, but not every entry";
+        }
+
+        // IconFile decodes the entry that the decoder chooses, so it cannot accept more.
+        if (best is null || !file.Entries.Any(e => HaveSamePixels(best, (Image<Rgba32>)e.Image, ignoreTransparentColors: false)))
+        {
+            throw new FuzzAssertionException("IconFile loads the file, but no entry is the image that the decoder returns.");
+        }
+
+        if (file.Entries.Any(e => e.Image.Width > 256 || e.Image.Height > 256))
+        {
+            return $"{Loaded(best)}, too large to save";
+        }
+
+        // The library wrote these files, so nothing is a rejection here.
+        foreach (IconEntryEncoding? encoding in new IconEntryEncoding?[] { null, IconEntryEncoding.Bmp, IconEntryEncoding.Png })
+        {
+            using MemoryStream saved = new();
+            file.Save(saved, encoding);
+            saved.Position = 0;
+            using IconFile reloaded = IconFile.Load(configuration, saved);
+            CheckRoundTrip(file, reloaded, ignoreTransparentColors: encoding != IconEntryEncoding.Png);
+        }
+
+        return $"{Loaded(best)}, {file.Entries.Count} entries";
+    }
+
+    // InvalidMemoryOperationException is not a rejection: the icon decoder documents InvalidImageContentException for it.
+    private static T Accept<T>(Func<T> load)
+        where T : class
+    {
+        try
+        {
+            return load();
+        }
+        catch (Exception exception) when (exception is ImageFormatException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static void CheckRoundTrip(IconFile expected, IconFile actual, bool ignoreTransparentColors)
+    {
+        if (expected.Format != actual.Format || expected.Entries.Count != actual.Entries.Count)
+        {
+            throw new FuzzAssertionException($"{expected.Entries.Count} {expected.Format.Name} entries were saved, but {actual.Entries.Count} {actual.Format.Name} entries come back.");
+        }
+
+        for (int i = 0; i < expected.Entries.Count; i++)
+        {
+            IconEntry e = expected.Entries[i];
+            IconEntry a = actual.Entries[i];
+            if (e.Hotspot != a.Hotspot || !HaveSamePixels((Image<Rgba32>)e.Image, (Image<Rgba32>)a.Image, ignoreTransparentColors))
+            {
+                throw new FuzzAssertionException($"Entry {i} changes in a round trip.");
+            }
+        }
+    }
+
+    // A BMP entry does not keep the colour of fully transparent pixels.
+    private static bool HaveSamePixels(Image<Rgba32> expected, Image<Rgba32> actual, bool ignoreTransparentColors)
+    {
+        if (expected.Size() != actual.Size())
+        {
+            return false;
+        }
+
+        for (int y = 0; y < expected.Height; y++)
+        {
+            Span<Rgba32> e = expected.DangerousGetPixelRowMemory(y).Span;
+            Span<Rgba32> a = actual.DangerousGetPixelRowMemory(y).Span;
+            for (int x = 0; x < e.Length; x++)
+            {
+                if (e[x] != a[x] && (!ignoreTransparentColors || e[x].A != 0 || a[x].A != 0))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static string Loaded(Image image) => $"loaded {image.GetType().GenericTypeArguments[0].Name} {image.Width}x{image.Height}";

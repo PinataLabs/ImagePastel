@@ -107,6 +107,22 @@ public class IcoDecoderTests
     }
 
     [Fact]
+    public void Load_PngEntryWithoutEndChunk_DoesNotReadTheNextEntry()
+    {
+        using var expected = new Image<Rgba32>(20, 20, new Rgba32(10, 200, 30, 90));
+        using var other = new Image<Rgba32>(9, 9);
+        byte[] png = Png(expected);
+        byte[] file = new IconBuilder().Add(20, 20, png.AsSpan(0, png.Length - 12).ToArray()).Add(9, 9, Png(other)).Build();
+
+        using Image<Rgba32> image = Load(file);
+        using IconFile iconFile = IconFile.Load(new MemoryStream(file));
+
+        AssertSamePixels(expected, image);
+        AssertSamePixels(expected, (Image<Rgba32>)iconFile.Entries[0].Image);
+        Assert.Equal(new Size(20, 20), Image.Identify(file).Size());
+    }
+
+    [Fact]
     public void Load_LargestEntryIsNotFirst_ReturnsLargest()
     {
         byte[] file = new IconBuilder()

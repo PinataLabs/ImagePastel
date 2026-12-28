@@ -15,4 +15,8 @@
     <PackageReference Include="SharpFuzz" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../ImagePastel.Tests/Formats/Ico/IconBuilder.cs" Link="IconBuilder.cs" />
+  </ItemGroup>
+
 </Project>
