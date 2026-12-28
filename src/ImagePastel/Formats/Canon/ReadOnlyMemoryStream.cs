@@ -4,7 +4,7 @@
 using System;
 using System.IO;
 
-namespace PinataLabs.ImagePastel.Formats.Cr2;
+namespace PinataLabs.ImagePastel.Formats.Canon;
 
 /// <summary>
 /// A read-only, seekable stream over memory that need not be backed by an array.
