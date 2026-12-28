@@ -4,6 +4,7 @@
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Bmp;
 using PinataLabs.ImagePastel.Formats.Png;
@@ -15,7 +16,7 @@ using PinataLabs.ImagePastel.PixelFormats;
 namespace PinataLabs.ImagePastel.Formats.Ico;
 
 /// <summary>
-/// Reads the directory of an icon or cursor file, and decodes its best entry with the BMP or PNG decoder.
+/// Reads the directory of an icon or cursor file, and decodes its best entry or all entries with the BMP or PNG decoder.
 /// </summary>
 internal sealed class IcoDecoderCore : IImageDecoderInternals
 {
@@ -53,9 +54,53 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         IconDirectoryEntry entry = this.OpenBestEntry(stream, out ushort fileType, cancellationToken);
-        Image<TPixel> image = this.entryDecoder.Decode<TPixel>(stream, cancellationToken);
-        SetMetadata(image.Metadata, fileType, entry);
-        return image;
+        return this.DecodeOpenEntry<TPixel>(stream, fileType, entry, cancellationToken);
+    }
+
+    /// <summary>
+    /// Decodes every entry, in the order of the directory.
+    /// </summary>
+    /// <param name="stream">The stream, at the start of the file.</param>
+    /// <param name="format">The format of the file: icon or cursor.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+    /// <returns>The entries.</returns>
+    public List<IconEntry> DecodeAll(BufferedReadStream stream, out IImageFormat format, CancellationToken cancellationToken)
+    {
+        long fileStart = stream.Position;
+        IconDirectoryEntry[] directory = this.ReadDirectory(stream, fileStart, out ushort fileType, cancellationToken);
+        VerifyTotalLength(directory, stream.Length - fileStart);
+        format = fileType == IcoConstants.CursorFileType ? CurFormat.Instance : IcoFormat.Instance;
+
+        var entries = new List<IconEntry>();
+        try
+        {
+            foreach (IconDirectoryEntry entry in directory)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                this.OpenEntry(stream, fileStart, entry);
+                Image<Rgba32> image = this.DecodeOpenEntry<Rgba32>(stream, fileType, entry, cancellationToken);
+                entries.Add(new IconEntry(image, entry.Hotspot));
+
+                // The PNG decoder does not know the length of the entry. An entry that is longer than it says would
+                // get past the check of the total length.
+                if (stream.Position > fileStart + entry.Offset + entry.Length)
+                {
+                    throw new InvalidImageContentException(
+                        $"The image of the icon entry at offset {entry.Offset} is longer than its length of {entry.Length}.");
+                }
+            }
+        }
+        catch
+        {
+            foreach (IconEntry entry in entries)
+            {
+                entry.Image.Dispose();
+            }
+
+            throw;
+        }
+
+        return entries;
     }
 
     /// <inheritdoc/>
@@ -65,6 +110,24 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
         IImageInfo info = this.entryDecoder.Identify(stream, cancellationToken);
         SetMetadata(info.Metadata, fileType, entry);
         return info;
+    }
+
+    /// <summary>
+    /// Rejects entries that share data. Without this check, a small file could repeat one large image up to 65,535
+    /// times and fill the memory.
+    /// </summary>
+    private static void VerifyTotalLength(IconDirectoryEntry[] directory, long fileLength)
+    {
+        long total = IcoConstants.FileHeaderSize + ((long)directory.Length * IcoConstants.DirectoryRecordSize);
+        foreach (IconDirectoryEntry entry in directory)
+        {
+            total += entry.Length;
+        }
+
+        if (total > fileLength)
+        {
+            throw new InvalidImageContentException($"The {directory.Length} icon entries need {total} bytes, but the file has {fileLength}.");
+        }
     }
 
     private static void SetMetadata(ImageMetadata metadata, ushort fileType, in IconDirectoryEntry entry)
@@ -87,8 +150,25 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
     private IconDirectoryEntry OpenBestEntry(BufferedReadStream stream, out ushort fileType, CancellationToken cancellationToken)
     {
         long fileStart = stream.Position;
-        IconDirectoryEntry entry = this.FindBestEntry(stream, fileStart, out fileType, cancellationToken);
+        IconDirectoryEntry[] directory = this.ReadDirectory(stream, fileStart, out fileType, cancellationToken);
+        IconDirectoryEntry best = directory[0];
+        foreach (IconDirectoryEntry entry in directory)
+        {
+            if (entry.IsBetterThan(best))
+            {
+                best = entry;
+            }
+        }
 
+        this.OpenEntry(stream, fileStart, best);
+        return best;
+    }
+
+    /// <summary>
+    /// Creates the decoder of an entry and moves the stream to its image.
+    /// </summary>
+    private void OpenEntry(BufferedReadStream stream, long fileStart, in IconDirectoryEntry entry)
+    {
         long position = fileStart + entry.Offset;
         long end = position + entry.Length;
         if (end > stream.Length)
@@ -108,10 +188,24 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
             : new BmpDecoderCore(this.Configuration, new BmpDecoder { IgnoreMetadata = this.ignoreMetadata }, (int)entry.Length);
 
         stream.Position = position;
-        return entry;
     }
 
-    private IconDirectoryEntry FindBestEntry(
+    private Image<TPixel> DecodeOpenEntry<TPixel>(
+        BufferedReadStream stream,
+        ushort fileType,
+        in IconDirectoryEntry entry,
+        CancellationToken cancellationToken)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        Image<TPixel> image = this.entryDecoder.Decode<TPixel>(stream, cancellationToken);
+        SetMetadata(image.Metadata, fileType, entry);
+        return image;
+    }
+
+    /// <summary>
+    /// Reads the directory, which has at least one entry.
+    /// </summary>
+    private IconDirectoryEntry[] ReadDirectory(
         BufferedReadStream stream,
         long fileStart,
         out ushort fileType,
@@ -143,18 +237,14 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
         Span<byte> records = directory.GetSpan();
         stream.Read(records);
 
-        IconDirectoryEntry best = ReadEntry(stream, fileStart, fileType, records);
-        for (int i = 1; i < count; i++)
+        var entries = new IconDirectoryEntry[count];
+        for (int i = 0; i < count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IconDirectoryEntry entry = ReadEntry(stream, fileStart, fileType, records.Slice(i * IcoConstants.DirectoryRecordSize));
-            if (entry.IsBetterThan(best))
-            {
-                best = entry;
-            }
+            entries[i] = ReadEntry(stream, fileStart, fileType, records.Slice(i * IcoConstants.DirectoryRecordSize));
         }
 
-        return best;
+        return entries;
     }
 
     private static IconDirectoryEntry ReadEntry(BufferedReadStream stream, long fileStart, ushort fileType, ReadOnlySpan<byte> record)

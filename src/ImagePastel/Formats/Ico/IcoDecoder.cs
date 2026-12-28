@@ -13,7 +13,7 @@ namespace PinataLabs.ImagePastel.Formats.Ico;
 /// </summary>
 /// <remarks>
 /// Pixels that ask Windows to invert the screen become transparent. If the chosen entry is damaged, the decoder
-/// throws. It does not return a smaller entry instead.
+/// throws. It does not return a smaller entry instead. Use <see cref="IconFile"/> to get every entry.
 /// </remarks>
 public sealed class IcoDecoder : IImageDecoder, IImageInfoDetector
 {
