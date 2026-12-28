@@ -572,4 +572,26 @@ public partial class PngDecoderTests
         image.DebugSave(provider);
         image.CompareToReferenceOutput(provider);
     }
+
+    [Theory]
+    [InlineData(33)] // Directly after the first header.
+    [InlineData(-12)] // After the image data, before the end chunk.
+    public void Decode_SecondHeaderChunk_Throws(int position)
+    {
+        static byte[] Encode(int width, int height)
+        {
+            using var image = new Image<Rgba32>(width, height);
+            using var stream = new MemoryStream();
+            image.SaveAsPng(stream);
+            return stream.ToArray();
+        }
+
+        byte[] file = Encode(7, 5);
+        byte[] otherHeader = Encode(9, 9).AsSpan(8, 25).ToArray();
+        position = position < 0 ? file.Length + position : position;
+        byte[] data = file.Take(position).Concat(otherHeader).Concat(file.Skip(position)).ToArray();
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(data).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => Image.Identify(data));
+    }
 }

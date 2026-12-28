@@ -1177,6 +1177,12 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// <param name="data">The <see cref="T:ReadOnlySpan{byte}"/> containing data.</param>
     private void ReadHeaderChunk(PngMetadata pngMetadata, ReadOnlySpan<byte> data)
     {
+        // The buffers and the image have the size of the first header.
+        if (this.header.Width != 0)
+        {
+            PngThrowHelper.ThrowSecondHeader();
+        }
+
         this.header = PngHeader.Parse(data);
 
         this.header.Validate();
