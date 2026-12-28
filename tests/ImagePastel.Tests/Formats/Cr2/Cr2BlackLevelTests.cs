@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using PinataLabs.ImagePastel.Formats.Canon;
 using PinataLabs.ImagePastel.Formats.Cr2;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.IO;
@@ -74,7 +75,7 @@ public class Cr2BlackLevelTests
     [Fact]
     public void Measure_BorderWithLitColumnsAndBrightRows_GivesTheMaskedLevelOfEachCfaPlace()
     {
-        Cr2SensorInfo sensorInfo = SensorInfo();
+        CanonSensorInfo sensorInfo = SensorInfo();
         using Buffer2D<ushort> samples = CreateSensor(sensorInfo.ActiveArea);
 
         // The two columns next to the active area receive light, and so do the rows above it.
@@ -89,7 +90,7 @@ public class Cr2BlackLevelTests
     [Fact]
     public void Measure_BlackMaskNamedByTheCamera_UsesOnlyTheMask()
     {
-        Cr2SensorInfo sensorInfo = SensorInfo(blackMask: new Rectangle(4, Top, 4, 16));
+        CanonSensorInfo sensorInfo = SensorInfo(blackMask: new Rectangle(4, Top, 4, 16));
         using Buffer2D<ushort> samples = CreateSensor(sensorInfo.ActiveArea);
         Fill(samples, new Rectangle(0, 0, 4, Height), Lit);
         Fill(samples, new Rectangle(8, 0, 4, Height), Lit);
@@ -102,7 +103,7 @@ public class Cr2BlackLevelTests
     [Fact]
     public void Measure_NoMaskedColumns_IsZero()
     {
-        Cr2SensorInfo sensorInfo = SensorInfo(left: 0);
+        CanonSensorInfo sensorInfo = SensorInfo(left: 0);
         using Buffer2D<ushort> samples = CreateSensor(sensorInfo.ActiveArea);
 
         CfaBlackLevel blackLevel = Cr2BlackLevel.Measure(samples, sensorInfo);
@@ -126,9 +127,9 @@ public class Cr2BlackLevelTests
         return new Cr2DecoderCore(Configuration.Default).DecodeMosaic(stream, CancellationToken);
     }
 
-    private static Cr2SensorInfo SensorInfo(int left = Left, Rectangle blackMask = default)
+    private static CanonSensorInfo SensorInfo(int left = Left, Rectangle blackMask = default)
     {
-        ushort[] values = new ushort[Cr2SensorInfo.MaxValueCount];
+        ushort[] values = new ushort[CanonSensorInfo.MaxValueCount];
         values[1] = Width;
         values[2] = Height;
         values[5] = (ushort)left;
@@ -143,7 +144,7 @@ public class Cr2BlackLevelTests
             values[12] = (ushort)(blackMask.Bottom - 1);
         }
 
-        return Cr2SensorInfo.Parse(values);
+        return CanonSensorInfo.Parse(values);
     }
 
     /// <summary>

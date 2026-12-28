@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using PinataLabs.ImagePastel.Formats.Canon;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.Memory;
 
@@ -21,7 +22,7 @@ internal static class Cr2BlackLevel
     /// <returns>
     /// The black level. It is zero at a place that has no masked photosite, which leaves that place as it is.
     /// </returns>
-    public static CfaBlackLevel Measure(Buffer2D<ushort> samples, Cr2SensorInfo sensorInfo)
+    public static CfaBlackLevel Measure(Buffer2D<ushort> samples, CanonSensorInfo sensorInfo)
     {
         Rectangle activeArea = sensorInfo.ActiveArea;
         Rectangle masked = GetMaskedArea(sensorInfo);
@@ -71,7 +72,7 @@ internal static class Cr2BlackLevel
     /// sample the first three rows of the sensor have means near 8200, 3265 and 1049 against a black level
     /// of 1024, and the 350D, 1000D, 450D and 50D samples have such rows too.
     /// </remarks>
-    private static Rectangle GetMaskedArea(Cr2SensorInfo sensorInfo)
+    private static Rectangle GetMaskedArea(CanonSensorInfo sensorInfo)
     {
         Rectangle activeArea = sensorInfo.ActiveArea;
         Rectangle blackMask = sensorInfo.BlackMask;

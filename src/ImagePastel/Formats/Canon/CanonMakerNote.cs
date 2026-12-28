@@ -7,7 +7,7 @@ using System.IO;
 using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 
-namespace PinataLabs.ImagePastel.Formats.Cr2;
+namespace PinataLabs.ImagePastel.Formats.Canon;
 
 /// <summary>
 /// The directory of a Canon MakerNote. Its values lie in the file, so it reads them from the stream.
@@ -55,7 +55,7 @@ internal sealed class CanonMakerNote
     /// </summary>
     /// <remarks>
     /// The Canon MakerNote is a TIFF directory with no header of its own. A value longer than four bytes
-    /// lies at an offset from the start of the file: every sample's SensorInfo and ColorData, read there,
+    /// lies at an offset from the start of the file : every sample's SensorInfo and ColorData, read there,
     /// match what ExifTool reports for it.
     /// </remarks>
     /// <param name="tag">The tag.</param>

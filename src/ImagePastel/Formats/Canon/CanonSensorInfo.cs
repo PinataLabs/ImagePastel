@@ -3,12 +3,12 @@
 
 using System;
 
-namespace PinataLabs.ImagePastel.Formats.Cr2;
+namespace PinataLabs.ImagePastel.Formats.Canon;
 
 /// <summary>
 /// The Canon MakerNote's SensorInfo (tag 0x00E0): the size of the sensor and the area the camera uses.
 /// </summary>
-internal readonly struct Cr2SensorInfo
+internal readonly struct CanonSensorInfo
 {
     /// <summary>
     /// The number of values that hold the sensor size and the active area.
@@ -35,7 +35,7 @@ internal readonly struct Cr2SensorInfo
     private const int BlackMaskRightIndex = 11;
     private const int BlackMaskBottomIndex = 12;
 
-    private Cr2SensorInfo(Size sensorSize, Rectangle activeArea, Rectangle blackMask)
+    private CanonSensorInfo(Size sensorSize, Rectangle activeArea, Rectangle blackMask)
     {
         this.SensorSize = sensorSize;
         this.ActiveArea = activeArea;
@@ -70,19 +70,19 @@ internal readonly struct Cr2SensorInfo
     /// The sensor is empty, the active area is not inside the sensor or is smaller than 2x2, or the black
     /// mask is not inside the sensor.
     /// </exception>
-    public static Cr2SensorInfo Parse(ReadOnlySpan<ushort> values)
+    public static CanonSensorInfo Parse(ReadOnlySpan<ushort> values)
     {
         int width = values[WidthIndex];
         int height = values[HeightIndex];
         if (width == 0 || height == 0)
         {
-            throw new InvalidImageContentException("CR2 SensorInfo gives an empty sensor.");
+            throw new InvalidImageContentException("Canon SensorInfo gives an empty sensor.");
         }
 
         if (!TryGetArea(values.Slice(LeftIndex), width, height, out Rectangle activeArea) || activeArea.Width < 2 || activeArea.Height < 2)
         {
             throw new InvalidImageContentException(
-                $"CR2 SensorInfo borders do not give an active area of at least 2x2 inside the {width}x{height} sensor.");
+                $"Canon SensorInfo borders do not give an active area of at least 2x2 inside the {width}x{height} sensor.");
         }
 
         Rectangle blackMask = Rectangle.Empty;
@@ -90,10 +90,10 @@ internal readonly struct Cr2SensorInfo
             && (values[BlackMaskLeftIndex] | values[BlackMaskTopIndex] | values[BlackMaskRightIndex] | values[BlackMaskBottomIndex]) != 0
             && !TryGetArea(values.Slice(BlackMaskLeftIndex), width, height, out blackMask))
         {
-            throw new InvalidImageContentException($"CR2 SensorInfo black mask does not lie inside the {width}x{height} sensor.");
+            throw new InvalidImageContentException($"Canon SensorInfo black mask does not lie inside the {width}x{height} sensor.");
         }
 
-        return new Cr2SensorInfo(new Size(width, height), activeArea, blackMask);
+        return new CanonSensorInfo(new Size(width, height), activeArea, blackMask);
     }
 
     private static bool TryGetArea(ReadOnlySpan<ushort> borders, int width, int height, out Rectangle area)
