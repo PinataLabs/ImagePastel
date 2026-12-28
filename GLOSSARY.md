@@ -151,3 +151,41 @@ _Avoid_: partition, region
 **Discard levels**:
 How many of the highest resolution levels the decoder skips. Each one halves the decoded width and height, rounding up, so a large image drawn small never decodes at full size.
 _Avoid_: reduce factor, reduction (OpenJPEG's names), downscale
+
+### Photoshop documents
+
+**Merged image**:
+The flattened picture that a PSD or PSB file can store after its layers. Photoshop leaves it blank when the user turns off "Maximize Compatibility", and image resource 1057 then says that it is not real.
+_Avoid_: composite (that is what we compute), flattened image, preview
+
+**Composite**:
+The picture that the decoder computes from a PSD file's visible layers. For a file with a real merged image, the two should match.
+_Avoid_: merged image (the stored one), render
+
+**White matte**:
+The white that Photoshop blends into the colours of a merged image that has transparency. The decoder removes it to get the true colours.
+_Avoid_: premultiplied alpha (that blends with black), background
+
+**Clipping base**:
+The layer or group whose shape limits the clipped layers directly above it.
+_Avoid_: clipping mask, parent layer
+
+**Fill opacity**:
+A second opacity of a layer that fades its own pixels but not its effects. The layer's opacity fades both.
+_Avoid_: fill, inner opacity
+
+**Pass-through group**:
+A layer group whose children blend with everything below the group. The children of any other group blend with each other first, on a transparent canvas, and the result then blends as one layer.
+_Avoid_: non-isolated group (in names), normal group
+
+**Silhouette**:
+A layer's coverage, from its transparency and masks, that effects such as shadows and strokes are drawn from. It extends past the edge of the canvas.
+_Avoid_: outline, alpha (alone)
+
+**Layer pixels**:
+The raster that Photoshop stores for a layer. Text layers and smart objects always have it. Shape and fill layers have it only in 8-bit files with a real merged image.
+_Avoid_: layer image, cached render
+
+**Unsupported feature**:
+Something in a visible layer that the decoder does not composite, such as an adjustment layer or a bevel. The decoder never ignores one in silence.
+_Avoid_: unknown layer, warning

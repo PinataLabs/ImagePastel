@@ -1,0 +1,104 @@
+path	bytes	first_slice	real_merged_image	features	psd_tools_mean	psd_tools_max	sha256
+cmyk-spot.psd	402214	merged only	yes				d5164efc0221f84cd3cc9573db3d8a4805691e04e67b738b4160c042a7b9fb9d
+colormodes/100x20_1bit_bitmap_rle.psd	19008	merged only	yes				579787b33f69062b1cec82c3ddeeff1da33303f3379c96f516fdd07eab834fc6
+colormodes/20x5_1bit_bitmap.psd	18555	merged only	yes				edaf3b8cd5f621b4f35436778e91be2d487f76dc381caa1cc8bd17d325041f14
+colormodes/4x4_16bit_multichannel.psd	18190	merged only	yes				36730fdab702fbbde8f8b96451d1099186a4443d02180119542ed50aab34c88d
+colormodes/4x4_8bit_index_color.psd	22084	merged only	yes				1da88234b4c1d33ef2fed6a3a496f68e3c28c0bce420400917736e9b72f194cc
+16bit5x5.psb	23482	L2	yes		0.00	0	e0c9b37ffb5981aaedbeec2b2dfa3ad561b57e86e5e04758ed859ca819cd427c
+16bit5x5.psd	22592	L2	yes		0.00	0	c78689ea7b576f23bbd8b6b4f4993a365266c3ffc9aaa02cc20bef4a36a9d7a0
+1layer.psb	26636	L2	yes		0.00	0	85317ccdb7ec11a51f1983ad2055544a490839c01f8b313db8070c1b0f0b83f4
+1layer.psd	6476	L2	missing		0.00	0	c2b457581d549f4bea2e5c34a04b68b2917f640bce0e958b6bca9c65be75174b
+32bit5x5.psd	20012	L2	yes		0.00	0	66a4260e6bb8a60deff94031a66fa502c74870d75a723b4180aef02c35a97d0e
+blend-modes/color-burn.psd	31788	L2	yes		0.10	1	3a234f7b9664c07e2cb554fb92f464987e299d56aca8713519689afc2b7cde60
+blend-modes/color-dodge.psd	31807	L2	yes		0.12	1	0b320de07d9285ce6d718f1f99d762c96c6216a9f13582f6f2cd5c8a1dae6408
+blend-modes/color.psd	31843	L2	yes		0.21	3	8f9bc703572cadffcb2d0be9b3e54d98c26998008693bde6de42f6da542a00f2
+blend-modes/darken.psd	31456	L2	yes		0.09	1	83a49ce3fa585ec40dc6a89dc007546eb90a19c934ecb3c4ba4c6a0793f7b495
+blend-modes/darker-color.psd	31752	L2	yes		0.11	1	8a1a674394804c907478f67d6a410e12d4d44833d7804c5cbb78ad6f835f33d5
+blend-modes/difference.psd	31952	L2	yes		0.15	1	a4c341a91a074b97efb15463c9c1133d6827367b6985ee0c1eefcba8425eca41
+blend-modes/divide.psd	31678	L2	yes		0.13	2	59cccb4099dea57d63733fd675536f0a85af59986093b625734734e82f86de1f
+blend-modes/exclusion.psd	31959	L2	yes		0.15	1	9f9e7f72b28ea2a1179051e55995485c073a63627d880ef453e5fc7e0ffb9dcc
+blend-modes/hard-light.psd	31797	L2	yes		0.17	2	b45a66ad68a902a715c0db39eb1754f1c98b091245c50620eae800f3a2030d01
+blend-modes/hard-mix.psd	31796	L2	yes		0.10	1	574ac1260e30c3f8d6b2975ba98674b5e052f7838c3c0cd880299f8879ef7e74
+blend-modes/hue.psd	31871	L2	yes		0.18	2	e70d0ae7d708ef3b0bbb62ad03f0c3d00268a0d15c5a4bb0c0c2ccba0a78f924
+blend-modes/lighten.psd	31959	L2	yes		0.15	1	4fc0432c1a154cddc0a70f558281cf5034caf561d61b91a0409e6bdc89c613d8
+blend-modes/lighter-color.psd	31741	L2	yes		0.11	1	5ff8eddc32b369cbe24470727b01560174bc1a31a48cd90da766c29c79533823
+blend-modes/linear-burn.psd	31550	L2	yes		0.09	1	c9dab0d70793b22dbb73ebbdb71c25f771e483f50a0c55193f9ea6f544342558
+blend-modes/linear-dodge.psd	31952	L2	yes		0.15	1	1fd41e7c186f999d736dba2bd2d09624bcf307e15bd6dc03461b2194546ee06b
+blend-modes/linear-light.psd	31723	L2	yes		0.28	2	28ee78b412a63832317bdff2400844ab10a91cb4c4f28d52ef3695428a730b9e
+blend-modes/luminosity.psd	31873	L2	yes		0.19	2	bbb36bfc321189dde7212605681907bc627a38a7fc6a97d7a3bb90004173605a
+blend-modes/multiply.psd	31452	L2	yes		0.09	1	f0e16879b2cd78e7fa859ea00a22abfc601cb84347d9f854e055d3ed0ffd59a5
+blend-modes/normal.psd	30830	L2	yes		0.11	1	ad44357d551d7f59d496843f2260bf0e9645fcf63068d3535432383a0299292d
+blend-modes/overlay.psd	31673	L2	yes		0.11	2	21cc256ef3fa5806bfa45c7a69c92e2a2e78a03e9d12025ba8cfa76b07941362
+blend-modes/pass-through.psd	33882	L2	yes		0.11	1	b7b95e85a67d79c46e84757b0ddf84e5f0dd3229fce994507cabe176db6d82f0
+blend-modes/pin-light.psd	31789	L2	yes		0.12	1	c7e2b0aa5b3ca3eaed159b3783a2958053a25b27edf0a06922a826e59e231d9b
+blend-modes/saturation.psd	31719	L2	yes		0.20	2	b60e973294894556eef9e0bb65798e6ddfee3d71bd0389fef4813692b0e415f2
+blend-modes/screen.psd	31869	L2	yes		0.15	1	2786c78df04ff6724a112ca3eb2a9ba7468a4dcb3d5e8ab804c8e13711556195
+blend-modes/soft-light.psd	31712	L2	yes		0.18	2	3e68729590ac9e5031bd870301e7df2ada3490297d3d372d97015c09aa114a8c
+blend-modes/subtract.psd	31692	L2	yes		0.11	1	863638e0769d2bab51ce97f19184063cde4457bc5a8fa4c9024311f6251d8def
+blend-modes/vivid-light.psd	31730	L2	yes		0.11	1	e350f2bf3f0b756a3ba61eb6e62f8ff747561da095ca09d54e212835ed23161e
+hidden-groups.psd	33178	L2	yes		0.00	0	57ebb0195f61309c9c73fddec6a9c44ce931ccb3f165f8a78c73861a1fe3862d
+hidden-layer.psd	29810	L2	yes		0.00	0	3aaadd20b5ff9d5e778239ee734c9c2bf57fc56bccc82c1b003c3719df46dba0
+layers-minimal/pixel-layer.psd	24220	L2	no				5862b2f0cae962f73468cf32f4f1410fb785010201a074dba7102f83a15dfa00
+layers-minimal/smartobject-layer.psd	26144	L2	no				f451b816bb5292564eaad9a29eb7543c3b2ad6b5dc35d1babc0a4c799502ee01
+layers-minimal/type-layer.psd	43944	L2	no				b24e6f4c7277dd499ebb20c88ac06698f4563e75bfeb6aa6cb0d2466140fd81f
+mask-disabled.psd	91988	L2	yes		0.00	0	989e198abd0bc7e7573db1c5240ea713994113f03cb5a785be941679921561c2
+semi-transparent-layers.psd	37746	L2	yes		0.00	0	2d190efddf648408ad0115852f8a029eec44de10bd29f6ff222aaa574cc31bc1
+transparency/clip-opacity.psd	29440	L2	yes	fill128	0.26	1	01cdafadb5828ac23dd9b5ed4d308c00509f36f64da5760002b7e7f7e3d235d9
+transparentbg-gimp.psd	2912	L2	missing		0.00	0	9c700d3e7ad0429ac3ea83a40bb02f364a3d4e7713e7d608e23a8e03014d3b9c
+clipping-order/clipping-grouped-multiply-base.psd	33354	L3	yes	clip infx1	0.00	0	d4cf7db0869d38e6d76a3b62fae418a38ad4d6a4472a957b215b168998082ee3
+clipping-order/clipping-independent-multiply-base-half-opacity.psd	33610	L3	yes	clbl0 clip infx1	0.07	0	aebbfac2a8b406661132f719fb605f988f3c4c2ea61e70990c297359439ef8db
+clipping-order/clipping-independent-multiply-base-soft-edge.psd	44420	L3	yes	clbl0 clip infx1	0.13	1	579b452ec7baac69169a2411655cdd17c422dfef3f2a603412d1ffc6ac521230
+colormodes/4x4_8bit_cmyk.psd	577446	L3	yes	mask	0.13	1	1b662e547d5edc6e10e9a84a03434988c6133795f8b416a03004afa9dd0334fa
+colormodes/4x4_8bit_duotone.psd	21250	L3	yes	mask	0.31	1	4169c367a7e4698f55955901849c38b8bd284dd61f8ddcbef8bafa70e54bb19b
+colormodes/4x4_8bit_grayscale.psd	20688	L3	yes	mask	0.44	1	2811614db8536c363ffd4b9c97baf8965b58fda5c894ffeffe1067d1287edacf
+colormodes/4x4_8bit_lab.psd	20100	L3	yes	mask	0.00	0	48e52730a29cf715f9df9be12d6730af9e8125d27c5293910fedd7d621cf03e9
+colormodes/4x4_8bit_rgba.psd	23780	L3	yes	mask	0.15	1	1f87ed0f6bace7587c0ab3fb48ffe22a7796a42e11743b6a10c42a4d2bd56d0f
+fill-scaled-blend/colorburn-flag1-fill128-cmyk.psd	29741	L3	yes	fill128 special blend	0.05	1	723cca8f3006c41b6306c33f4cbece39a90572bdb43431683055e154bb8df4ea
+fill-scaled-blend/colordodge-flag1-fill128-gray.psd	23450	L3	yes	fill128 special blend	0.15	1	70569bc030b1e63311b737f7c9f43e80adb4782eda51e7d88347d39225ae6928
+fill-scaled-blend/linearburn-flag1-fill204-16bit.psd	26738	L3	yes	fill204 special blend	0.00	0	ceeca14118eec3c75a1cff8b401790720258fe168e69e0d2b3f6a7eb2a5de4d0
+fill-scaled-blend/lineardodge-flag1-fill204-vmask.psd	28708	L3	yes	fill204 special blend mask	0.06	1	635431694cc0857fe675a618f5161fa4b1d824376853060ceff8ec43f6d6b73e
+fill-scaled-blend/vivid-flag1-fill128-baseclip-ca128-u.psd	30984	L3	yes	clbl0 clip fill128 special blend	0.16	1	251e026f31de9fde79bf260e6e0452ec9d74fe27831d91b3d7bd09d922962a21
+mask-density-layermask.psd	33132	L3	yes	mask(shape) maskparams	0.07	1	7f4240b160a541a0aded458ffc83aaeb9c8d59306342f6065ec9cc0d41be21ec
+mask-density-vectormask.psd	27768	L3	yes	mask maskparams	0.02	0	efcce23eeca979a32c9a954b76a9f2948c656b7c48ec1b86606525949796364c
+mask.psd	72905	L3	yes	mask	0.00	0	a6928c0e306022d474876e61f4b1dc5b7c1ed1e1cb422e6e72511da0a6aae90b
+masks/mask-feather-4.psd	69750	L3	yes	mask maskparams	0.04	1	3f555bd3290a8dff5b610d52a538183f7ccaff9cf8fd270b2bebf5aca55c718c
+masks3.psd	28634	L3	yes	mask	0.15	1	00519ff3184b2f426258163b60437cc722dfdcd596a198f85ddd45c17b22fcd5
+opacity-fill.psd	23424	L3	yes	fill171 mask	0.22	0	b3568a8c6491d2da4b9e2aa8c6842b443c09b51aca6ffe44bcbfcc2ae17189ef
+passthrough_blendmodes1.psd	36162	L3	yes	mask	0.21	1	a9297d5920b230136e66b8cdc5b6f23b3780f55e2075010f938c9ca0ee7d0599
+passthrough_clipping_mask_blendmode.psd	31050	L3	yes	clip mask	0.08	0	27b434d10abcf08c7836ae0511437a3928cb9dd208e731c153d2d078508154e3
+layers-minimal/solid-color-fill.psd	22662	L4	no	solid fill without pixels mask			e22eebb32a29bf05072882b2de9f15132da70b90417784439798432a69ee6267
+clipping-order/clipping-grouped.psd	11896	E1	missing	ColorOverlay clip	0.00	0	057fd52866d86f315cd593fac900edfea7f71bda86865403b62a6c57106e5c74
+clipping-order/clipping-independent.psd	11896	E1	missing	ColorOverlay clbl0 clip	0.00	0	02858999d1cf27bb834eb736389a0c920c5408fabcf0917759b322090d3c0345
+clipping-order/clipping-interior-grouped.psd	11896	E1	missing	ColorOverlay clip infx1	0.00	0	24c9c00902e529350a5404bd6988741621b4a96801a44ff9ca101944595a8b5a
+clipping-order/clipping-interior-independent.psd	12856	E1	missing	ColorOverlay clbl0 clip infx1	0.00	0	b71da302278a530019b7cc915f00a6f313a0a1834caae0c85e2a3e05b2a2d824
+clipping-order/smart-partial-both.psd	17308	E1	missing	ColorOverlay clbl0 clip infx1 mask	0.14	0	b94c1b2d8a68440ede760fee0d2ee46b900ec0ada85456f95b9176e0d73dd063
+effects/center-stroke-sizes.psd	57550	E1	yes	Stroke	0.05	28	9ecadbb3216d4a5c2cd1df273b215635445afe7798dd0af204cf8d9d70f1eebc
+effects/double-stroke-effects.psd	32528	E1	yes	Stroke clip	0.00	1	f7c0631ead3370a97aa445f610665796d14475528acc1184e276dd5d3f47ca3e
+effects/group-stroke-off-canvas.psd	38698	E1	yes	Stroke	0.01	29	62c699af1abd88422787aad0014e923b4ac1aa7e10d460f0ef485cb6310dd379
+effects/inset-stroke-sizes.psd	55420	E1	yes	Stroke	0.00	0	341a20b123b85ca0a9bdae0df3d74d8831341371c774081a4638856a1821f7ea
+effects/stroke-effect-transparent-shape.psd	31776	E1	yes	Stroke fill0	0.00	0	bd6514a680c05740ec8392d7ca624a2a6a90e8bddfdb65a698fc184980344af1
+effects/drop-shadow-opacity.psd	123509	E2	yes	DropShadow fill0 fill128	0.22	7	a686694493f8d584c2a5f59d87a95a552e091c1a427c27b2abfa3f7f46d0c386
+effects/drop-shadow-spread.psd	248934	E2	yes	DropShadow			dbdfb766299489d0931e41ef6032ede972ce2c0c38fb8a6abb361d119329ab5f
+effects/drop-shadow-stroke-effect.psd	39650	E2	yes	DropShadow Stroke	0.05	70	ea69b8ab73b479b24b54396728d72c911c7e6ce8a8092e2a8a176a64a4f8db65
+effects/drop-shadow-stroke-outer.psd	37012	E2	yes	DropShadow			381afd8032311fc9db0c02c08529a905f9fc5c3129a94e824ab3953150efddaf
+effects/effects-combined.psd	43629	E2	yes	DropShadow OuterGlow Stroke	0.16	51	70ffa3cc3101e355b1b49317f4ca76d526fb0c8398866b8571dbf3246d17c62f
+effects/outer-glow-feathered.psd	54168	E2	yes	OuterGlow	0.14	2	abc38671805af39d992184750f23f78d79fa7700df244ebfb99f36d0e757ee85
+effects/outer-glow-softer-spread.psd	41580	E2	yes	OuterGlow	0.25	8	91147487169950deb84ca4c0c639d4875700f4260a6dfddb5e6503f451dd99f1
+effects/outer-glow-softer.psd	44628	E2	yes	OuterGlow	0.16	4	6647da67ea5ce79a5c097cc86b5fc7ac6cf5c40288cff175ac39a5ad37c58910
+masks/mask-fill-canvas-edge-shadow-45.psd	67708	E2	yes	DropShadow mask	0.19	67	0fe70922d81094bc46c32f65428359538f8af62112a3f894ed3fa86bea2aa5d1
+colormodes/4x4_16bit_cmyk.psd	577422	E3	yes	gradient fill without pixels mask	1.43	15	4b25f12981dd2d435ba2669e3e771198c76765d3934a6cf57c069e0ad009cf6e
+colormodes/4x4_16bit_grayscale.psd	20734	E3	yes	gradient fill without pixels mask	3.99	9	5ee15880f77c1a0e2566864d8770a26efe3aa261245e360267973ebdd542a49c
+colormodes/4x4_16bit_lab.psd	19170	E3	yes	gradient fill without pixels mask	2.58	9	35f1727b45b73eb6191a726937f336c8ef6515992bd4913c80e67f46dbc5f12b
+colormodes/4x4_16bit_rgb.psd	23310	E3	yes	gradient fill without pixels mask	0.01	0	5ac6e33ce952a5a6daf86144bedf849d60fd0008513f94c57fc1973960249a9a
+colormodes/4x4_32bit_grayscale.psd	20346	E3	yes	gradient fill without pixels mask	4.56	11	f46c66327138fd85986ad514b9002c2cf0f4d654223e2ef6652a907b110ab8cd
+effects/gradient-overlay-methods.psd	123336	E3	yes	GradientOverlay	0.01	1	988d25b69480a8aeb6fb89b25847c153df054080a8fa09fac9cec5ddb53edf06
+effects/gradient-scaled-lines.psd	203814	E3	yes	GradientOverlay	0.04	1	9b78b1fb2fbd1c9025b0aeb0ab16cf0c2658c0794ed1fa3764877464025f4023
+gradient-geometry/pixel-90-base.psd	30234	E3	yes	GradientOverlay mask	0.02	0	ea28da8a272868a192a71b31cee755593e898e44e3cba792f5ffd1763a8511ad
+gradient-geometry/pixel-90-multistop.psd	30664	E3	yes	GradientOverlay mask	0.02	1	9bf129449fa98db02ed4f9eb4776232a47180152c67c889e3517d8cc057db674
+gradient-geometry/shape-90-alpha-color.psd	31672	E3	yes	GradientOverlay	0.02	1	1032fe79a8f410c9dc17b52e0e890775d0ee5b540bd9092abe4644d739f182e0
+blend-modes/cmyk-blend-modes.psd	2330703	refused	yes	artboard dissolve	0.20	255	6032d73dd7a02f2a24d748fc74a79848279ccbe113c2fca143e653bfd5da6cc9
+blend-modes/gray-blend-modes.psd	1252775	refused	yes	artboard dissolve	0.26	255	28ac78b43922a11106a058a0c8368576083f4c57016e6e775bea3a9e9d2a046d
+fill-scaled-blend/vivid-flag0-fill128-cmyk.psd	29812	refused	yes	fill128 special blend tsly0	0.09	1	befbed101c30f6a027a4d15bbae5e58a2690fb428a03fba2775396db68f645c3
+layer_effects.psd	735149	refused	yes	BevelEmboss ColorOverlay DropShadow GradientOverlay InnerGlow InnerShadow OuterGlow PatternOverlay Satin Stroke brst fill252	5.11	133	6ab41ce6e17b3287c703dc4cf4d898506ffc1bd9babf20d0f1de5ef6df1d2e1e
+layers-minimal/shape-layer.psd	24146	refused	no	shape without pixels			53f4791a888269f835a65e30fd29d2cc775490c35cdefe16987129e00bbd9a18
+mask-density-layervectormask.psd	30792	refused	yes	density with a user mask and a vector mask	9.05	62	185ccf0a483da25af5c3a25942158d849f8bda24ab8be615088fab4f08d01730
