@@ -33,6 +33,12 @@ Install Git LFS before you clone the repository. If you do not, the test images 
 4. Run the source generator tests: `dotnet test tests/ImagePastel.SourceGenerators.Tests -c Release --no-build`.
 5. Compare the public API with the baseline: `pwsh ./ci-apicompat.ps1`.
 
+These tests use the `net10.0` and `net11.0` builds of the library. To test the `netstandard2.1` build, run:
+
+`dotnet test tests/ImagePastel.Tests -c Release -p:TestNetStandardLibrary=true`
+
+CI does this too. If a test needs code that the `netstandard2.1` build does not have, put it in `#if !NETSTANDARD_LIBRARY`.
+
 The expected output of `ImagePastel.Tests` is in `tests/Images/External`, in Git LFS.
 
 The build treats all warnings as errors. A suppression of an analyzer rule must give its reason.

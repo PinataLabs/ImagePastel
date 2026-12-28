@@ -103,7 +103,11 @@ public static partial class TestEnvironment
     /// so a directory shared between frameworks lets two hosts open the same file at once.
     /// </remarks>
     internal static string ActualOutputDirectoryFullPath =>
+#if NETSTANDARD_LIBRARY
+        Path.Combine(GetFullPath(ActualOutputDirectoryRelativePath), TargetFrameworkMoniker + "-netstandard2.1");
+#else
         Path.Combine(GetFullPath(ActualOutputDirectoryRelativePath), TargetFrameworkMoniker);
+#endif
 
     /// <summary>
     /// Gets the correct full path to the Expected Output directory. (To compare the test results to.)

@@ -239,6 +239,7 @@ public class JpegColorConverterTests
                 FeatureTestRunner.Deserialize<int>(arg));
     }
 
+#if !NETSTANDARD_LIBRARY
     [Theory]
     [MemberData(nameof(Seeds))]
     public void FromYCbCrAvx2(int seed) =>
@@ -263,6 +264,7 @@ public class JpegColorConverterTests
     [MemberData(nameof(Seeds))]
     public void FromYccKAvx2(int seed) =>
         this.TestConverter(new JpegColorConverterBase.FromYccKAvx(8), 4, seed);
+#endif
 
     [Theory]
     [InlineData(JpegColorSpace.YCbCr, 8)]
@@ -276,13 +278,17 @@ public class JpegColorConverterTests
             {
                 new JpegColorConverterBase.FromYCbCrScalar(precision),
                 new JpegColorConverterBase.FromYCbCrVector(precision),
+#if !NETSTANDARD_LIBRARY
                 new JpegColorConverterBase.FromYCbCrAvx(precision),
+#endif
             }
             : new JpegColorConverterBase[]
             {
                 new JpegColorConverterBase.FromYccKScalar(precision),
                 new JpegColorConverterBase.FromYccKVector(precision),
+#if !NETSTANDARD_LIBRARY
                 new JpegColorConverterBase.FromYccKAvx(precision),
+#endif
             };
 
         float[][] planes = CreateIntegerPlanes(colorSpace == JpegColorSpace.YCbCr ? 3 : 4, precision);
@@ -327,7 +333,9 @@ public class JpegColorConverterTests
         {
             new JpegColorConverterBase.FromYccKScalar(precision),
             new JpegColorConverterBase.FromYccKVector(precision),
+#if !NETSTANDARD_LIBRARY
             new JpegColorConverterBase.FromYccKAvx(precision),
+#endif
         };
 
         float max = (1 << precision) - 1;

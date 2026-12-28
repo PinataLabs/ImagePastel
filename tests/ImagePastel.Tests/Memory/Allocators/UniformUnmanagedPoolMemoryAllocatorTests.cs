@@ -400,6 +400,7 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         Assert.Throws<InvalidMemoryOperationException>(() => allocator.AllocateGroup<byte>(5 * oneMb, 1024));
     }
 
+#if !NETSTANDARD_LIBRARY
     [Fact]
     public void Issue2001_NegativeMemoryReportedByGc()
     {
@@ -412,6 +413,7 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
             _ = MemoryAllocator.Create();
         }
     }
+#endif
 
     [Fact(Skip = "Requires a 64-bit process.", SkipType = typeof(Environment), SkipUnless = nameof(Environment.Is64BitProcess))]
     public void MemoryAllocator_Create_SetHighLimit()

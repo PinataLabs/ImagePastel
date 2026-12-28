@@ -192,6 +192,7 @@ public partial class SimdUtilsTests
             count,
             (s, d) => SimdUtils.ExtendedIntrinsics.ByteToNormalizedFloat(s.Span, d.Span));
 
+#if !NETSTANDARD_LIBRARY
     [Theory]
     [MemberData(nameof(ArraySizesDivisibleBy32))]
     public void HwIntrinsics_BulkConvertByteToNormalizedFloat(int count)
@@ -210,6 +211,7 @@ public partial class SimdUtilsTests
             count,
             HwIntrinsics.AllowAll | HwIntrinsics.DisableAVX2 | HwIntrinsics.DisableSSE41);
     }
+#endif
 
     [Theory]
     [MemberData(nameof(ArbitraryArraySizes))]
@@ -275,6 +277,7 @@ public partial class SimdUtilsTests
         Assert.Equal(expected2, actual2);
     }
 
+#if !NETSTANDARD_LIBRARY
     [Theory]
     [MemberData(nameof(ArraySizesDivisibleBy32))]
     public void HwIntrinsics_BulkConvertNormalizedFloatToByteClampOverflows(int count)
@@ -293,6 +296,7 @@ public partial class SimdUtilsTests
             count,
             HwIntrinsics.AllowAll | HwIntrinsics.DisableAVX2);
     }
+#endif
 
     [Theory]
     [MemberData(nameof(ArbitraryArraySizes))]
@@ -327,6 +331,7 @@ public partial class SimdUtilsTests
             (r, g, b, actual) =>
                 SimdUtils.PackFromRgbPlanes(Configuration.Default, r, g, b, actual));
 
+#if !NETSTANDARD_LIBRARY
     [Fact]
     public void PackFromRgbPlanesAvx2Reduce_Rgb24()
     {
@@ -360,7 +365,9 @@ public partial class SimdUtilsTests
         Assert.Equal(0, bb.Length);
         Assert.Equal(padding, dd.Length);
     }
+#endif
 
+#if !NETSTANDARD_LIBRARY
     [Fact]
     public void PackFromRgbPlanesAvx2Reduce_Rgba32()
     {
@@ -395,6 +402,7 @@ public partial class SimdUtilsTests
         Assert.Equal(0, bb.Length);
         Assert.Equal(0, dd.Length);
     }
+#endif
 
     internal static void TestPackFromRgbPlanes<TPixel>(int count, Action<byte[], byte[], byte[], TPixel[]> packMethod)
         where TPixel : unmanaged, IPixel<TPixel>

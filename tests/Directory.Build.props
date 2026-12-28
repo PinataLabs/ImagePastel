@@ -4,6 +4,11 @@
   <!-- Must be set before the root props, which use it for the output paths. -->
   <PropertyGroup>
     <SixLaborsProjectCategory>tests</SixLaborsProjectCategory>
+    <!--
+      -p:TestNetStandardLibrary=true tests the netstandard2.1 build of the library, on net10.0.
+      The output has its own folder, so it never mixes with a normal test build.
+    -->
+    <SixLaborsProjectCategory Condition="'$(TestNetStandardLibrary)' == 'true'">tests-netstandard2.1</SixLaborsProjectCategory>
   </PropertyGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)..\Directory.Build.props" />
@@ -28,6 +33,12 @@
 
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\src\ImagePastel\ImagePastel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TestNetStandardLibrary)' == 'true'">
+    <ProjectReference Update="$(MSBuildThisFileDirectory)..\src\ImagePastel\ImagePastel.csproj"
+                      SetTargetFramework="TargetFramework=netstandard2.1"
+                      SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 
 </Project>
