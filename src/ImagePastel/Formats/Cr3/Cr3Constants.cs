@@ -25,5 +25,10 @@ internal static class Cr3Constants
     /// <summary>
     /// Gets how the CNCV box of a Canon RAW movie starts.
     /// </summary>
-    public static ReadOnlySpan<byte> MovieVersionPrefix => new[] { (byte)'C', (byte)'a', (byte)'n', (byte)'o', (byte)'n', (byte)'C', (byte)'R', (byte)'M' };
+    public static ReadOnlySpan<byte> MovieVersionPrefix => "CanonCRM"u8;
+
+    /// <summary>
+    /// Gets the CNCV value of a RAW burst roll (canon_cr3 readme, "CNCV").
+    /// </summary>
+    public static ReadOnlySpan<byte> BurstRollVersion => "CanonCR3_001/01.09.00/01.00.00"u8;
 }

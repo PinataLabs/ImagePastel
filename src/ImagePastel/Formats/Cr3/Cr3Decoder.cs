@@ -29,7 +29,7 @@ internal sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
     /// <inheritdoc/>
     /// <exception cref="InvalidImageContentException">The file is not a valid CR3 file.</exception>
     /// <exception cref="Memory.InvalidMemoryOperationException">The sensor has more than 2^28 photosites.</exception>
-    /// <exception cref="NotSupportedException">The file is a Canon RAW movie.</exception>
+    /// <exception cref="NotSupportedException">The file is a Canon RAW movie, a RAW burst or a frame taken from one.</exception>
     public IImageInfo Identify(Configuration configuration, Stream stream, CancellationToken cancellationToken)
     {
         Guard.NotNull(stream, nameof(stream));

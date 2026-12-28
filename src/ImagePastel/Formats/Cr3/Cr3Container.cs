@@ -120,7 +120,7 @@ internal sealed class Cr3Container
     /// <returns>The container.</returns>
     /// <exception cref="InvalidImageContentException">The file is not a valid CR3 file.</exception>
     /// <exception cref="InvalidMemoryOperationException">The raw image has more than 2^28 photosites.</exception>
-    /// <exception cref="NotSupportedException">The file is a Canon RAW movie.</exception>
+    /// <exception cref="NotSupportedException">The file is a Canon RAW movie, a RAW burst or a frame taken from one.</exception>
     public static Cr3Container Read(Stream stream, CancellationToken cancellationToken)
     {
         var reader = new Cr3BoxReader(stream, cancellationToken);
@@ -131,7 +131,7 @@ internal sealed class Cr3Container
         Cr3Box canonBox = FindUuid(reader, movie, CanonUuid)
             ?? throw new InvalidImageContentException("CR3 file has no Canon box in its movie box.");
         List<Cr3Box> canon = reader.ReadChildren(canonBox, UuidLength);
-        CheckNotMovie(reader, canon);
+        CheckSinglePhoto(reader, canon);
 
         var tracks = new TrackScan();
         foreach (Cr3Box box in movie)
@@ -195,16 +195,22 @@ internal sealed class Cr3Container
         }
     }
 
-    // canon_cr3 readme, "CNCV": a CRM movie names itself CanonCRM there, and a CR3 photo CanonCR3.
-    private static void CheckNotMovie(Cr3BoxReader reader, List<Cr3Box> canon)
+    // canon_cr3 readme, "CNCV": a CRM movie names itself CanonCRM there and a CR3 file CanonCR3. It gives one
+    // value for a RAW burst roll.
+    private static void CheckSinglePhoto(Cr3BoxReader reader, List<Cr3Box> canon)
     {
         Cr3Box version = Cr3BoxReader.Single(canon, Cr3BoxType.Cncv);
-        Span<byte> name = stackalloc byte[8];
+        Span<byte> name = stackalloc byte[Cr3Constants.BurstRollVersion.Length];
         name = name.Slice(0, (int)Math.Min(name.Length, version.Payload.Length));
         reader.Read(version, 0, name);
-        if (name.SequenceEqual(Cr3Constants.MovieVersionPrefix))
+        if (name.StartsWith(Cr3Constants.MovieVersionPrefix))
         {
             throw new NotSupportedException("This is a Canon RAW movie (CRM). Only CR3 photos are read.");
+        }
+
+        if (name.SequenceEqual(Cr3Constants.BurstRollVersion))
+        {
+            throw new NotSupportedException("This is a Canon RAW burst, which holds several pictures. Only single CR3 photos are read.");
         }
     }
 
@@ -354,12 +360,25 @@ internal sealed class Cr3Container
         int bitsPerSample = fields[24];
         int planes = fields[25] >> 4;
         int layout = fields[25] & 15;
+        int encodingType = fields[26] >> 4;
         int waveletLevels = fields[26] & 15;
 
         if ((ulong)width * height > (ulong)Cr3Constants.MaxMosaicPixels)
         {
             throw new InvalidMemoryOperationException(
                 $"The CR3 sensor of {width}x{height} exceeds {Cr3Constants.MaxMosaicPixels} photosites.");
+        }
+
+        // canon_cr3 readme, "CMP1": the encoding type is 0 for RAW and C-RAW, and 3 for a frame taken from a
+        // RAW burst roll. Every CR3 sample has 0.
+        if (encodingType == 3)
+        {
+            throw new NotSupportedException("This CR3 file is a frame taken from a Canon RAW burst, whose encoding is not supported.");
+        }
+
+        if (encodingType != 0)
+        {
+            throw new InvalidImageContentException($"CR3 raw image has the unknown encoding type {encodingType}.");
         }
 
         if (width == 0 || height == 0 || tileWidth == 0 || tileHeight == 0 || tileWidth > width || tileHeight > height)

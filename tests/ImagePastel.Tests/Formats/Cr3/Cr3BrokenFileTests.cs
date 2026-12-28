@@ -331,6 +331,37 @@ public class Cr3BrokenFileTests
         Assert.Throws<NotSupportedException>(() => Identify(file.ToArray()));
     }
 
+    // The CNCV value of a burst roll is the one the canon_cr3 readme gives. A roll holds many frames per track.
+    [Fact]
+    public void Identify_RawBurstRoll_ThrowsNotSupported()
+    {
+        Cr3TestFile file = Cr3TestFile.Create();
+        file.Canon.Child("CNCV").Fields = "CanonCR3_001/01.09.00/01.00.00"u8.ToArray();
+        BinaryPrimitives.WriteUInt32BigEndian(Cr3TestFile.Table(file.RawTrack, "stsz").Fields.AsSpan(8), 36);
+
+        Assert.Throws<NotSupportedException>(() => Identify(file.ToArray()));
+    }
+
+    [Fact]
+    public void Identify_FrameExtractedFromARawBurst_ThrowsNotSupported()
+    {
+        Cr3TestFile file = Cr3TestFile.Create();
+        file.RawHeader.Fields = Cr3TestFile.Cmp1(Cr3TestFile.SensorWidth, Cr3TestFile.SensorHeight, Cr3TestFile.SensorWidth, Cr3TestFile.SensorHeight, encodingType: 3);
+
+        Assert.Throws<NotSupportedException>(() => Identify(file.ToArray()));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(15)]
+    public void Identify_UnknownEncodingType_Throws(int encodingType)
+    {
+        Cr3TestFile file = Cr3TestFile.Create();
+        file.RawHeader.Fields = Cr3TestFile.Cmp1(Cr3TestFile.SensorWidth, Cr3TestFile.SensorHeight, Cr3TestFile.SensorWidth, Cr3TestFile.SensorHeight, encodingType: encodingType);
+
+        AssertInvalid(file);
+    }
+
     [Fact]
     public void Identify_CutShortAnywhere_Throws()
     {
