@@ -772,7 +772,7 @@ public abstract partial class Image
     /// <param name="action">The action to perform.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The <see cref="Task{T}"/>.</returns>
-    private static async Task<T> WithSeekableStreamAsync<T>(
+    internal static async Task<T> WithSeekableStreamAsync<T>(
         Configuration configuration,
         Stream stream,
         Func<Stream, CancellationToken, T> action,

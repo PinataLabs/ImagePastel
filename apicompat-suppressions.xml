@@ -221,4 +221,12 @@
     <DiagnosticId>CP0001</DiagnosticId>
     <Target>T:PinataLabs.ImagePastel.Formats.Ico.IconEntryEncoding</Target>
   </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IconEntry</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IconFile</Target>
+  </Suppression>
 </Suppressions>
