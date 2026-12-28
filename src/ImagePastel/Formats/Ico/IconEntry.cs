@@ -8,7 +8,11 @@ namespace PinataLabs.ImagePastel.Formats.Ico;
 /// </summary>
 public sealed class IconEntry
 {
-    internal IconEntry(Image image) => this.Image = image;
+    internal IconEntry(Image image, Point hotspot)
+    {
+        this.Image = image;
+        this.Hotspot = hotspot;
+    }
 
     /// <summary>
     /// Gets the image. The <see cref="IconFile"/> owns it and disposes it.
@@ -16,8 +20,8 @@ public sealed class IconEntry
     public Image Image { get; }
 
     /// <summary>
-    /// Gets the pixel that marks the click point of a cursor, which is <see cref="CurMetadata.Hotspot"/> of the
-    /// image. It is (0, 0) for an icon.
+    /// Gets the pixel that marks the click point of a cursor, counted from the top-left pixel. It is the value in
+    /// the file, which can lie outside the image. It is (0, 0) for an icon.
     /// </summary>
-    public Point Hotspot => this.Image.Metadata.GetCurMetadata().Hotspot;
+    public Point Hotspot { get; }
 }

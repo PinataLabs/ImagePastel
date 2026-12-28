@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -112,6 +113,29 @@ public class IconFileTests
         data.AsSpan(IconBuilder.DirectoryRecordOffset, 16).CopyTo(data.AsSpan(IconBuilder.DirectoryRecordOffset + 16));
 
         Assert.Throws<InvalidImageContentException>(() => IconFile.Load(new MemoryStream(data)));
+    }
+
+    [Fact]
+    public void Load_PngEntriesShareDataWithShortLengths_Throws()
+    {
+        // The lengths fit in the file, but each entry would read the whole PNG.
+        using var image = new Image<Rgba32>(64, 64, Blue);
+        byte[] data = new IconBuilder().Add(64, 64, Png(image)).Add(16, 16, Bmp(16, 16, 0xFFFF0000)).Build();
+        Span<byte> records = data.AsSpan(IconBuilder.DirectoryRecordOffset);
+        BinaryPrimitives.WriteInt32LittleEndian(records.Slice(8), 26);
+        records.Slice(0, 16).CopyTo(records.Slice(16));
+
+        Assert.Throws<InvalidImageContentException>(() => IconFile.Load(new MemoryStream(data)));
+    }
+
+    [Fact]
+    public void Load_Icon_HotspotDoesNotChangeMetadata()
+    {
+        using IconFile file = IconFile.Load(new MemoryStream(ThreeEntries(1)));
+        IconEntry entry = file.Entries[0];
+        entry.Image.Metadata.GetCurMetadata().Hotspot = new Point(3, 4);
+
+        Assert.Equal(default, entry.Hotspot);
     }
 
     [Fact]

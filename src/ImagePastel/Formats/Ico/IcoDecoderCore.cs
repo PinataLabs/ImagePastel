@@ -78,7 +78,16 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 this.OpenEntry(stream, fileStart, entry);
-                entries.Add(new IconEntry(this.DecodeOpenEntry<Rgba32>(stream, fileType, entry, cancellationToken)));
+                Image<Rgba32> image = this.DecodeOpenEntry<Rgba32>(stream, fileType, entry, cancellationToken);
+                entries.Add(new IconEntry(image, entry.Hotspot));
+
+                // The PNG decoder does not know the length of the entry. An entry that is longer than it says would
+                // get past the check of the total length.
+                if (stream.Position > fileStart + entry.Offset + entry.Length)
+                {
+                    throw new InvalidImageContentException(
+                        $"The image of the icon entry at offset {entry.Offset} is longer than its length of {entry.Length}.");
+                }
             }
         }
         catch
