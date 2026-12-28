@@ -437,10 +437,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
             }
 
             EOF:
-            if (this.header.Width == 0 && this.header.Height == 0)
-            {
-                PngThrowHelper.ThrowNoHeader();
-            }
+            this.VerifySize();
 
             this.SetPixelProfile(metadata);
             return new ImageInfo(new PixelTypeInfo(this.CalculateBitsPerPixel()), this.header.Width, this.header.Height, metadata);
@@ -593,6 +590,17 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     }
 
     /// <summary>
+    /// Checks that a header chunk with a valid size was read. Without a header chunk, the size is 0x0.
+    /// </summary>
+    private void VerifySize()
+    {
+        if (this.header.Width <= 0 || this.header.Height <= 0)
+        {
+            PngThrowHelper.ThrowNoValidSize(this.header.Width, this.header.Height);
+        }
+    }
+
+    /// <summary>
     /// Initializes the image and various buffers needed for processing
     /// </summary>
     /// <typeparam name="TPixel">The type the pixels will be</typeparam>
@@ -601,6 +609,8 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     private void InitializeImage<TPixel>(ImageMetadata metadata, out Image<TPixel> image)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        this.VerifySize();
+
         image = new Image<TPixel>(
             this.Configuration,
             this.header.Width,

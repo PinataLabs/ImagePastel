@@ -124,6 +124,12 @@ _Avoid_: sensor RGB, native RGB
 The lossless process of the original JPEG standard (ITU T.81, process 14, frame marker SOF3). Each sample is predicted from its decoded neighbours and only the difference is coded. Camera raw files such as CR2 and DNG store their raw mosaic this way.
 _Avoid_: JPEG-LS (a different standard), lossless mode
 
+### Icons
+
+**Icon entry**:
+One image inside an icon or cursor file, with its own size and colour depth. A cursor's entry also has a hotspot, the pixel that marks the click point.
+_Avoid_: frame (frames of an image all have one size), page, sub-image
+
 ### JPEG 2000
 
 **Codestream**:

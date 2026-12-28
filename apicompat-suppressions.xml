@@ -184,4 +184,41 @@
     <DiagnosticId>CP0001</DiagnosticId>
     <Target>T:PinataLabs.ImagePastel.Formats.Raw.RawWhiteBalance</Target>
   </Suppression>
+  <!-- Additions: ICO and CUR decoding, #568. -->
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.CurFormat</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.CurMetadata</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IcoConfigurationModule</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IcoDecoder</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IcoFormat</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IcoImageFormatDetector</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IcoMetadata</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IcoMetadataExtensions</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Ico.IconEntryEncoding</Target>
+  </Suppression>
 </Suppressions>
