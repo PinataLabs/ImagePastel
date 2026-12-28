@@ -16,6 +16,6 @@ CR3 stores its raw mosaic in Canon's own codec (CRX), and no permitted source we
 ## Consequences
 
 - Shipping a CRX decoder is still undecided. It needs a patent decision, made separately for lossless RAW and for C-RAW. [Issue #572](https://github.com/PinataLabs/ImagePastel/issues/572) tracks it.
-- Every format fact in the code cites its source: a section of the readme, a page of tag documentation, or the sample file that settled it.
+- Every format fact in the code cites its source: a public source permitted here or by ADR 0005, or the sample file that settled it.
 - HDR PQ files store their previews as HEVC, which this library cannot decode. They give metadata only, and asking for their embedded preview throws `NotSupportedException`.
-- A permissively licensed CR3 decoder is not a permitted source if it was derived from a copyleft one. `docs/cr3/research.md` lists those already checked.
+- ADR 0005 also rules out a permissively licensed CR3 decoder that was derived from a copyleft one. `docs/cr3/research.md` lists those already checked.
