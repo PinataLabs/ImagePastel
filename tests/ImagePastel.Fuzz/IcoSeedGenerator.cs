@@ -30,6 +30,7 @@ internal static class IcoSeedGenerator
         Save(corpus, "bmp-16-bitfields.ico", new IconBuilder().Add(8, 8, IconBuilder.Bmp(8, 8, 16, (x, y) => (uint)((x * 999) + y) & 0xFFFF, (x, _) => x == 7, bitFields: [0xF800, 0x07E0, 0x001F]), 1, 16));
         Save(corpus, "bmp-24-top-down.ico", new IconBuilder().Add(5, 7, IconBuilder.Bmp(5, 7, 24, (x, y) => Pixel(x, y) & 0xFFFFFF, (x, y) => x == y, topDown: true), 1, 24));
         Save(corpus, "png.ico", new IconBuilder().Add(7, 5, Png(7, 5)));
+        Save(corpus, "png-256.ico", new IconBuilder().Add(0, 0, Png(new Image<Rgba32>(256, 256, new Rgba32(9, 8, 7, 200)))));
         Save(corpus, "mixed.ico", new IconBuilder().Add(4, 4, Bmp(4, 4, 32)).Add(9, 9, Png(9, 9)).Add(6, 6, Bmp(6, 6, 8), 1, 8));
         Save(corpus, "cursor.cur", new IconBuilder(2).Add(8, 8, Bmp(8, 8, 32), 3, 4).Add(5, 5, Bmp(5, 5, 1), 1, 2));
     }
@@ -54,7 +55,7 @@ internal static class IcoSeedGenerator
 
     private static byte[] Png(int width, int height)
     {
-        using var image = new Image<Rgba32>(width, height);
+        var image = new Image<Rgba32>(width, height);
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)
@@ -63,9 +64,17 @@ internal static class IcoSeedGenerator
             }
         }
 
-        using var stream = new MemoryStream();
-        image.SaveAsPng(stream);
-        return stream.ToArray();
+        return Png(image);
+    }
+
+    private static byte[] Png(Image<Rgba32> image)
+    {
+        using (image)
+        using (MemoryStream stream = new())
+        {
+            image.SaveAsPng(stream);
+            return stream.ToArray();
+        }
     }
 
     private static void Save(string corpus, string name, IconBuilder builder) => File.WriteAllBytes(Path.Combine(corpus, name), builder.Build());

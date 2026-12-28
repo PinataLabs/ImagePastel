@@ -193,6 +193,7 @@ internal static class FuzzTargets
 
     private static string DecodeIcon(byte[] data)
     {
+        PngChecksums.Repair(data);
         Configuration configuration = Bounded.For(data);
         IcoDecoder decoder = new();
         IImageInfo info = Accept(() => decoder.Identify(configuration, new MemoryStream(data), CancellationToken.None));
@@ -209,7 +210,7 @@ internal static class FuzzTargets
         }
 
         // IconFile decodes the entry that the decoder chooses, so it cannot accept more.
-        if (best is null || !file.Entries.Any(e => HaveSamePixels(best, (Image<Rgba32>)e.Image)))
+        if (best is null || !file.Entries.Any(e => HaveSamePixels(best, (Image<Rgba32>)e.Image, ignoreTransparentColors: false)))
         {
             throw new FuzzAssertionException("IconFile loads the file, but no entry is the image that the decoder returns.");
         }
@@ -226,7 +227,7 @@ internal static class FuzzTargets
             file.Save(saved, encoding);
             saved.Position = 0;
             using IconFile reloaded = IconFile.Load(configuration, saved);
-            CheckRoundTrip(file, reloaded);
+            CheckRoundTrip(file, reloaded, ignoreTransparentColors: encoding != IconEntryEncoding.Png);
         }
 
         return $"{Loaded(best)}, {file.Entries.Count} entries";
@@ -246,7 +247,7 @@ internal static class FuzzTargets
         }
     }
 
-    private static void CheckRoundTrip(IconFile expected, IconFile actual)
+    private static void CheckRoundTrip(IconFile expected, IconFile actual, bool ignoreTransparentColors)
     {
         if (expected.Format != actual.Format || expected.Entries.Count != actual.Entries.Count)
         {
@@ -257,7 +258,7 @@ internal static class FuzzTargets
         {
             IconEntry e = expected.Entries[i];
             IconEntry a = actual.Entries[i];
-            if (e.Hotspot != a.Hotspot || !HaveSamePixels((Image<Rgba32>)e.Image, (Image<Rgba32>)a.Image))
+            if (e.Hotspot != a.Hotspot || !HaveSamePixels((Image<Rgba32>)e.Image, (Image<Rgba32>)a.Image, ignoreTransparentColors))
             {
                 throw new FuzzAssertionException($"Entry {i} changes in a round trip.");
             }
@@ -265,7 +266,7 @@ internal static class FuzzTargets
     }
 
     // A BMP entry does not keep the colour of fully transparent pixels.
-    private static bool HaveSamePixels(Image<Rgba32> expected, Image<Rgba32> actual)
+    private static bool HaveSamePixels(Image<Rgba32> expected, Image<Rgba32> actual, bool ignoreTransparentColors)
     {
         if (expected.Size() != actual.Size())
         {
@@ -278,7 +279,7 @@ internal static class FuzzTargets
             Span<Rgba32> a = actual.DangerousGetPixelRowMemory(y).Span;
             for (int x = 0; x < e.Length; x++)
             {
-                if (e[x] != a[x] && (e[x].A != 0 || a[x].A != 0))
+                if (e[x] != a[x] && (!ignoreTransparentColors || e[x].A != 0 || a[x].A != 0))
                 {
                     return false;
                 }

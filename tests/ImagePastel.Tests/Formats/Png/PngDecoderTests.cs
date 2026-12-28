@@ -574,9 +574,10 @@ public partial class PngDecoderTests
     }
 
     [Theory]
-    [InlineData(33)] // Directly after the first header.
-    [InlineData(-12)] // After the image data, before the end chunk.
-    public void Decode_SecondHeaderChunk_Throws(int position)
+    [InlineData(33, false)] // Directly after the first header.
+    [InlineData(33, true)]
+    [InlineData(-12, false)] // After the image data, before the end chunk.
+    public void Decode_SecondHeaderChunk_Throws(int position, bool firstIsEmpty)
     {
         static byte[] Encode(int width, int height)
         {
@@ -588,10 +589,39 @@ public partial class PngDecoderTests
 
         byte[] file = Encode(7, 5);
         byte[] otherHeader = Encode(9, 9).AsSpan(8, 25).ToArray();
+        if (firstIsEmpty)
+        {
+            file.AsSpan(16, 8).Clear();
+            WriteHeaderChecksum(file, 13);
+        }
+
         position = position < 0 ? file.Length + position : position;
         byte[] data = file.Take(position).Concat(otherHeader).Concat(file.Skip(position)).ToArray();
 
         Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(data).Dispose());
         Assert.Throws<InvalidImageContentException>(() => Image.Identify(data));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    [InlineData(12)]
+    public void Decode_ShortHeaderChunk_Throws(int length)
+    {
+        using var image = new Image<Rgba32>(7, 5);
+        using var stream = new MemoryStream();
+        image.SaveAsPng(stream);
+        byte[] file = stream.ToArray();
+
+        // The signature, the shorter header chunk with a correct checksum, and the other chunks.
+        byte[] data = file.Take(16 + length).Concat(new byte[4]).Concat(file.Skip(33)).ToArray();
+        BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(8), length);
+        WriteHeaderChecksum(data, length);
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(data).Dispose());
+        Assert.Throws<InvalidImageContentException>(() => Image.Identify(data));
+    }
+
+    private static void WriteHeaderChecksum(byte[] file, int headerLength)
+        => BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(16 + headerLength), Crc32.Calculate(file.AsSpan(12, 4 + headerLength)));
 }

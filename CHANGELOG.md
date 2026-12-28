@@ -117,7 +117,7 @@
 
 - **A JPEG keeps its Adobe marker when another `APP14` segment follows it.** Other programs can store their own data in an `APP14` segment. Such a segment after the Adobe one discarded the Adobe marker, so YCCK files, and RGB files that only this marker identifies as RGB, got wrong colors without an exception. This applied to `Image.Load` and `JpegRawDecoder` ([#561](https://github.com/PinataLabs/ImagePastel/issues/561)).
 
-- **A PNG with a second header chunk throws `InvalidImageContentException`.** The PNG standard allows only one. The decoder used the later header, even after it had started to read the pixels, so `Image.Identify` and `Image.Load` could give different sizes ([#568](https://github.com/PinataLabs/ImagePastel/issues/568)).
+- **A PNG with a second header chunk throws `InvalidImageContentException`.** The PNG standard allows only one. The decoder used the later header, even after it had started to read the pixels, so `Image.Identify` and `Image.Load` could give different sizes. A PNG whose header chunk is too short also throws this exception now, instead of `ArgumentOutOfRangeException` or `IndexOutOfRangeException` ([#568](https://github.com/PinataLabs/ImagePastel/issues/568)).
 
 - **A PNG without a header chunk throws `InvalidImageContentException`.** `Image.Load<TPixel>` threw `ArgumentOutOfRangeException` for such a file, and for one with a width or height of 0. `Image.Identify` accepted a file where only one of them is 0 ([#568](https://github.com/PinataLabs/ImagePastel/issues/568)).
 

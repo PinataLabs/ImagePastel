@@ -88,6 +88,11 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     private PngHeader header;
 
     /// <summary>
+    /// Whether the header chunk was read.
+    /// </summary>
+    private bool hasHeader;
+
+    /// <summary>
     /// The number of bytes per pixel.
     /// </summary>
     private int bytesPerPixel;
@@ -1178,11 +1183,17 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     private void ReadHeaderChunk(PngMetadata pngMetadata, ReadOnlySpan<byte> data)
     {
         // The buffers and the image have the size of the first header.
-        if (this.header.Width != 0)
+        if (this.hasHeader)
         {
             PngThrowHelper.ThrowSecondHeader();
         }
 
+        if (data.Length < PngHeader.Size)
+        {
+            PngThrowHelper.ThrowShortHeader();
+        }
+
+        this.hasHeader = true;
         this.header = PngHeader.Parse(data);
 
         this.header.Validate();

@@ -25,7 +25,8 @@ The lossless-jpeg corpus gets the images in tests/Images/Input/Jpg/lossless. It 
 regression inputs of their issues/fuzz folder, for lossless-jpeg those with a lossless frame. 
 
 The ico corpus gets small files that IcoSeedGenerator makes, one for each kind of entry. The target also saves each
-file that loads, and checks that it comes back the same.
+file that loads, and checks that it comes back the same. It corrects the checksums of the PNG images in an input
+before it decodes them.
 
 The CR2, lossless JPEG and icon targets run with a limit of 2 GB on managed memory.
 
