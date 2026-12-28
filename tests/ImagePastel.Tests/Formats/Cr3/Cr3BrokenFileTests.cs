@@ -161,7 +161,7 @@ public class Cr3BrokenFileTests
     public void Identify_XmpBoxTwice_Throws()
     {
         Cr3TestFile file = Cr3TestFile.Create();
-        file.Top.Insert(3, file.Top[2]);
+        file.Top.Insert(4, file.Top[3]);
 
         AssertInvalid(file);
     }
@@ -367,7 +367,8 @@ public class Cr3BrokenFileTests
     {
         Cr3TestFile file = Cr3TestFile.Create();
         ulong lastBytes = (ulong)file.ToArray().Length - Cr3TestFile.SampleLength;
-        foreach (Box track in file.Movie.Children("trak"))
+
+        foreach (Box track in new[] { file.PictureTrack, file.RawTrack })
         {
             Cr3TestFile.SetSample(track, lastBytes, Cr3TestFile.SampleLength);
         }

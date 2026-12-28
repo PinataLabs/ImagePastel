@@ -8,7 +8,7 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// <summary>
 /// The Canon CR3 camera raw format.
 /// </summary>
-internal sealed class Cr3Format : IImageFormat
+internal sealed class Cr3Format : IImageFormat<Cr3Metadata>
 {
     private Cr3Format()
     {
@@ -30,4 +30,7 @@ internal sealed class Cr3Format : IImageFormat
 
     /// <inheritdoc/>
     public IEnumerable<string> FileExtensions => Cr3Constants.FileExtensions;
+
+    /// <inheritdoc/>
+    public Cr3Metadata CreateDefaultFormatMetadata() => new Cr3Metadata();
 }

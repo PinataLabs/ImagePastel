@@ -15,6 +15,12 @@ internal sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
 {
     private const string DecodeMessage = "Decoding a CR3 image is not supported. Only Identify reads CR3 files.";
 
+    /// <summary>
+    /// Gets or sets a value indicating whether <see cref="Identify"/> leaves out the Exif and XMP profiles.
+    /// <see cref="Cr3Metadata"/> is filled either way.
+    /// </summary>
+    public bool IgnoreMetadata { get; set; }
+
     /// <inheritdoc/>
     /// <exception cref="NotSupportedException">Always.</exception>
     public Image<TPixel> Decode<TPixel>(Configuration configuration, Stream stream, CancellationToken cancellationToken)
@@ -34,7 +40,7 @@ internal sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
     {
         Guard.NotNull(stream, nameof(stream));
 
-        var decoder = new Cr3DecoderCore(configuration);
+        var decoder = new Cr3DecoderCore(configuration, this.IgnoreMetadata);
         return decoder.IdentifyKeepingMemoryLimitException(decoder.Configuration, stream, cancellationToken);
     }
 }

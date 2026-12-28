@@ -19,8 +19,6 @@ internal sealed class CanonMakerNote
 
     private const int IfdEntrySize = 12;
 
-    private const int TiffHeaderSize = 8;
-
     private const ushort ShortType = 3;
 
     private const ushort UndefinedType = 7;
@@ -60,24 +58,12 @@ internal sealed class CanonMakerNote
     /// <param name="block">The TIFF structure.</param>
     /// <returns>The MakerNote.</returns>
     /// <exception cref="InvalidImageContentException">
-    /// The block is longer than 1 MiB, is not a little-endian TIFF structure, or its directory lies outside it.
+    /// The block is longer than 1 MiB, is not a little-endian TIFF structure, or an offset in it leaves it.
     /// </exception>
     public static CanonMakerNote ReadTiffBlock(byte[] block)
     {
-        ReadOnlySpan<byte> bytes = block;
-        if (bytes.Length is < TiffHeaderSize or > MaxLength
-            || bytes[0] != (byte)'I' || bytes[1] != (byte)'I' || BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(2)) != 42)
-        {
-            throw new InvalidImageContentException("Canon MakerNote block is not a little-endian TIFF structure of at most 1 MiB.");
-        }
-
-        uint offset = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(4));
-        if (offset < TiffHeaderSize || offset > bytes.Length - sizeof(ushort))
-        {
-            throw new InvalidImageContentException("Canon MakerNote directory lies outside its TIFF structure.");
-        }
-
-        return new CanonMakerNote(bytes.Slice((int)offset).ToArray(), new MemoryStream(block, false));
+        int offset = CanonTiffBlock.Check(block);
+        return new CanonMakerNote(block.AsSpan(offset).ToArray(), new MemoryStream(block, false));
     }
 
     /// <summary>

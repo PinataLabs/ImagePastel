@@ -44,7 +44,13 @@ internal sealed class Cr3TestFile
 
     public static Box Table(Box track, string type) => track.Child("mdia").Child("minf").Child("stbl").Child(type);
 
-    public static Cr3TestFile Create(int sensorWidth = SensorWidth, int sensorHeight = SensorHeight)
+    /// <summary>
+    /// The <c>free</c> box after <c>ftyp</c>, which holds the CTMD track's sample. Nothing before it changes
+    /// length in a test, so the sample stays where the track says.
+    /// </summary>
+    public Box TimedSample => this.Top[1];
+
+    public static Cr3TestFile Create(int sensorWidth = SensorWidth, int sensorHeight = SensorHeight, int activeLeft = 4, int activeTop = 4)
     {
         var canon = new Box(
             "uuid",
@@ -53,7 +59,7 @@ internal sealed class Cr3TestFile
             new Box("free", new byte[2]),
             new Box("CMT1", TiffBlock()),
             new Box("CMT2", TiffBlock()),
-            new Box("CMT3", MakerNoteBlock(sensorWidth, sensorHeight)),
+            new Box("CMT3", MakerNoteBlock(sensorWidth, sensorHeight, activeLeft, activeTop)),
             new Box("CMT4", TiffBlock()),
             new Box("THMB", new byte[16]));
 
@@ -64,14 +70,91 @@ internal sealed class Cr3TestFile
             new Box("CMP1", Cmp1(sensorWidth, sensorHeight, sensorWidth, sensorHeight)),
             new Box("CDI1", new byte[4], new Box("IAD1", Iad1(2))));
 
-        return new Cr3TestFile(new List<Box>
+        var file = new Cr3TestFile(new List<Box>
         {
             new("ftyp", Encoding.ASCII.GetBytes("crx \0\0\0\u0001crx isom")),
+            new("free", Array.Empty<byte>()),
             new("moov", Array.Empty<byte>(), canon, Track(picture), Track(raw), Track(new Box("CTMD", new byte[8]))),
             new("uuid", XmpUuid.Concat(new byte[4]).ToArray()),
             new("uuid", PreviewUuid.Concat(new byte[8]).ToArray(), new Box("PRVW", new byte[16])),
             new("mdat", new byte[32]),
         });
+        file.SetTimedSample(Record(8, Block(0x927C, ColorDataBlock(ColorData(34)))));
+        return file;
+    }
+
+    public void SetTimedSample(params byte[][] records)
+    {
+        byte[] sample = records.SelectMany(r => r).ToArray();
+        this.TimedSample.Fields = sample;
+        SetSample(this.TimedTrack, (ulong)(8 + this.Top[0].Fields.Length + 8), (uint)sample.Length);
+    }
+
+    /// <summary>
+    /// A CTMD record: its length, type and 6 more header bytes, then the payload.
+    /// </summary>
+    public static byte[] Record(int type, params byte[][] payload)
+    {
+        byte[] body = payload.SelectMany(p => p).ToArray();
+        byte[] record = new byte[12 + body.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(record, (uint)record.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(4), (ushort)type);
+        body.CopyTo(record, 12);
+        return record;
+    }
+
+    /// <summary>
+    /// A block of a record of type 7, 8 or 9: its length and tag, then a TIFF structure.
+    /// </summary>
+    public static byte[] Block(uint tag, byte[] tiff)
+    {
+        byte[] block = new byte[8 + tiff.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(block, (uint)block.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(4), tag);
+        tiff.CopyTo(block, 8);
+        return block;
+    }
+
+    /// <summary>
+    /// The values of a ColorData of the version 34 layout when the version is 34: as-shot white balance at 105,
+    /// black levels at 363 and white levels at 640. Other versions move them to their own indexes.
+    /// </summary>
+    public static ushort[] ColorData(int version, int asShot = 105, int black = 363, int white = 640, int count = 1000)
+    {
+        ushort[] values = new ushort[count];
+        values[0] = (ushort)version;
+        new ushort[] { 2048, 1024, 1024, 1536 }.CopyTo(values, asShot);
+        new ushort[] { 501, 502, 503, 504 }.CopyTo(values, black);
+        values[white] = 12000;
+        values[white + 1] = 13000;
+        return values;
+    }
+
+    /// <summary>
+    /// A TIFF structure whose one entry is ColorData, with its values after the directory.
+    /// </summary>
+    public static byte[] ColorDataBlock(ushort[] values) => ShortTagBlock(0x4001, values);
+
+    /// <summary>
+    /// A TIFF structure with one entry of 16-bit values, which lie at byte 26.
+    /// </summary>
+    public static byte[] ShortTagBlock(int tag, ushort[] values)
+    {
+        const int ValuesOffset = 26;
+        byte[] block = new byte[ValuesOffset + (values.Length * 2)];
+        "II*\0"u8.CopyTo(block);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(8), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(10), (ushort)tag);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(12), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(14), (uint)values.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(18), ValuesOffset);
+        for (int i = 0; i < values.Length; i++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(ValuesOffset + (i * 2)), values[i]);
+        }
+
+        return block;
     }
 
     public static byte[] Cmp1(int width, int height, int tileWidth, int tileHeight, int bits = 14, int planes = 4, int layout = 0, int levels = 0, int encodingType = 0)
@@ -95,29 +178,12 @@ internal sealed class Cr3TestFile
     }
 
     /// <summary>
-    /// A TIFF structure whose one entry is SensorInfo, with its 13 values after the directory.
+    /// A TIFF structure whose one entry is SensorInfo.
     /// </summary>
-    public static byte[] MakerNoteBlock(int sensorWidth, int sensorHeight)
+    public static byte[] MakerNoteBlock(int sensorWidth, int sensorHeight, int left = 4, int top = 4)
     {
-        const int ValuesOffset = 26;
-        byte[] block = new byte[ValuesOffset + (13 * 2)];
-        "II*\0"u8.CopyTo(block);
-        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(4), 8);
-        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(8), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(10), 0x00E0);
-        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(12), 3);
-        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(14), 13);
-        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(18), ValuesOffset);
-
-        int left = 4;
-        int top = 4;
         ushort[] values = { 26, (ushort)sensorWidth, (ushort)sensorHeight, 1, 1, (ushort)left, (ushort)top, (ushort)(left + ActiveWidth - 1), (ushort)(top + ActiveHeight - 1), 0, 0, 0, 0 };
-        for (int i = 0; i < values.Length; i++)
-        {
-            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(ValuesOffset + (i * 2)), values[i]);
-        }
-
-        return block;
+        return ShortTagBlock(0x00E0, values);
     }
 
     public byte[] ToArray()
