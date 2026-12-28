@@ -1,12 +1,13 @@
 <#
 .SYNOPSIS
-Fuzzes the JPEG 2000, CR2 and lossless JPEG decoders with SharpFuzz and libFuzzer, or replays saved inputs through the same oracle.
+Fuzzes the JPEG 2000, CR2, lossless JPEG and icon decoders with SharpFuzz and libFuzzer, or replays saved inputs through the same oracle.
 
 .DESCRIPTION
 Publishes ImagePastel.Fuzz into a fresh folder under artifacts/fuzz, instruments PinataLabs.ImagePastel.dll with SharpFuzz, and
 runs libfuzzer-dotnet on it. Everything it writes is under the gitignored artifacts/fuzz.
 
-The targets are codestream, jp2 and load for JPEG 2000, cr2 and cr2-fields for CR2, and lossless-jpeg.
+The targets are codestream, jp2 and load for JPEG 2000, cr2 and cr2-fields for CR2, lossless-jpeg, and ico
+for Windows icons and cursors.
 
 The first run of a target seeds its corpus. -Reseed seeds again.
 
@@ -21,7 +22,13 @@ overwrite in it, so the directories stay whole while their fields change. -Repla
 input to a folder with the name of the input's folder and "-expanded".
 
 The lossless-jpeg corpus gets the images in tests/Images/Input/Jpg/lossless. It and the cr2 corpus also get the
-regression inputs of their issues/fuzz folder, for lossless-jpeg those with a lossless frame. The CR2 and lossless JPEG targets run with a limit of 2 GB on managed memory.
+regression inputs of their issues/fuzz folder, for lossless-jpeg those with a lossless frame. 
+
+The ico corpus gets small files that IcoSeedGenerator makes, one for each kind of entry. The target also saves each
+file that loads, and checks that it comes back the same. It corrects the checksums of the PNG images in an input
+before it decodes them.
+
+The CR2, lossless JPEG and icon targets run with a limit of 2 GB on managed memory.
 
 .EXAMPLE
 ./tests/ImagePastel.Fuzz/fuzz.ps1 -Target codestream -MaxTotalTime 1200
@@ -34,7 +41,7 @@ regression inputs of their issues/fuzz folder, for lossless-jpeg those with a lo
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('codestream', 'jp2', 'load', 'cr2', 'cr2-fields', 'lossless-jpeg')]
+    [ValidateSet('codestream', 'jp2', 'load', 'cr2', 'cr2-fields', 'lossless-jpeg', 'ico')]
     [string] $Target = 'codestream',
     [string] $Replay,
     [int] $MaxTotalTime = 0,
@@ -77,7 +84,7 @@ Invoke-Native 'dotnet' @('publish', (Join-Path $PSScriptRoot 'ImagePastel.Fuzz.c
 
 $harness = Join-Path $publishRoot ($IsWindows ? 'ImagePastel.Fuzz.exe' : 'ImagePastel.Fuzz')
 $env:IMAGEPASTEL_FUZZ_TARGET = $Target
-$heapLimit = $Target -in 'cr2', 'cr2-fields', 'lossless-jpeg' ? '0x80000000' : $env:DOTNET_GCHeapHardLimit
+$heapLimit = $Target -in 'cr2', 'cr2-fields', 'lossless-jpeg', 'ico' ? '0x80000000' : $env:DOTNET_GCHeapHardLimit
 $callerHeapLimit = $env:DOTNET_GCHeapHardLimit
 if ($Target -eq 'cr2-fields' -and -not $PSBoundParameters.ContainsKey('MaxLength')) { $MaxLength = 256 }
 
@@ -87,6 +94,7 @@ if ($Target -eq 'cr2-fields') { Invoke-Native $harness @('seed-cr2', $samples, (
 $needsSeeds = -not $Replay -and ($Reseed -or @(Get-ChildItem -LiteralPath $corpus -File).Count -eq 0)
 if ($needsSeeds -and $Target -eq 'cr2') { Invoke-Native $harness @('seed-cr2', $samples, $corpus) }
 if ($needsSeeds -and $Target -eq 'cr2-fields') { Invoke-Native $harness @('seed-cr2-fields', $corpus) }
+if ($needsSeeds -and $Target -eq 'ico') { Invoke-Native $harness @('seed-ico', $corpus) }
 if ($needsSeeds -and $Target -in 'cr2', 'lossless-jpeg') {
     $inputs = Join-Path $repoRoot 'tests/Images/Input'
     $regressions = Join-Path $inputs ($Target -eq 'cr2' ? 'Cr2/issues/fuzz' : 'Jpg/issues/fuzz')
