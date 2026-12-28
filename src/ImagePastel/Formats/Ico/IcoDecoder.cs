@@ -12,7 +12,8 @@ namespace PinataLabs.ImagePastel.Formats.Ico;
 /// that size, it returns the one with the highest colour depth.
 /// </summary>
 /// <remarks>
-/// Pixels that ask Windows to invert the screen become transparent.
+/// Pixels that ask Windows to invert the screen become transparent. If the chosen entry is damaged, the decoder
+/// throws. It does not return a smaller entry instead.
 /// </remarks>
 public sealed class IcoDecoder : IImageDecoder, IImageInfoDetector
 {

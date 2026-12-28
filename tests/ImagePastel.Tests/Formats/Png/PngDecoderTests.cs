@@ -396,6 +396,7 @@ public partial class PngDecoderTests
         }
 
         Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(bytes));
+        Assert.Throws<InvalidImageContentException>(() => Image.Identify(bytes));
     }
 
     [Theory]

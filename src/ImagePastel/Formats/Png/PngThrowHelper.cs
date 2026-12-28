@@ -16,9 +16,6 @@ internal static class PngThrowHelper
         => throw new InvalidImageContentException(errorMessage, innerException);
 
     [MethodImpl(InliningOptions.ColdPath)]
-    public static void ThrowNoHeader() => throw new InvalidImageContentException("PNG Image does not contain a header chunk");
-
-    [MethodImpl(InliningOptions.ColdPath)]
     public static void ThrowNoValidSize(int width, int height)
         => throw new InvalidImageContentException($"PNG Image has no header chunk before its data, or an invalid size. Was '{width}x{height}'.");
 
