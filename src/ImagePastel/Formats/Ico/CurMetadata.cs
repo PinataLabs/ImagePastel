@@ -22,7 +22,7 @@ public sealed class CurMetadata : IDeepCloneable
     }
 
     /// <summary>
-    /// Gets or sets how the entry stores its image.
+    /// Gets or sets how the entry stores its image. Saving does not use it. Set <see cref="CurEncoder.EntryEncoding"/> instead.
     /// </summary>
     public IconEntryEncoding Encoding { get; set; }
 

@@ -238,6 +238,29 @@ public class IcoEncoderTests
     }
 
     [Fact]
+    public void IconFile_AddWithoutHotspot_UsesTheOneOfTheImage()
+    {
+        using var file = new IconFile(CurFormat.Instance);
+        var image = new Image<Rgba32>(16, 16);
+        image.Metadata.GetCurMetadata().Hotspot = new Point(5, 9);
+
+        Assert.Equal(new Point(5, 9), file.Add(image).Hotspot);
+        Assert.Equal(new Point(0, 0), file.Add(image.Clone(), new Point(0, 0)).Hotspot);
+    }
+
+    [Fact]
+    public void SaveAsIco_SeveralFrames_WritesTheFirst()
+    {
+        using var image = new Image<Rgba32>(32, 32, new Rgba32(1, 2, 3, 255));
+        image.Frames.CreateFrame(Color.Red);
+
+        using IconFile file = IconFile.Load(new MemoryStream(Save(s => image.SaveAsIco(s, new IcoEncoder { Sizes = new[] { new Size(16, 16) } }))));
+
+        Assert.Equal(2, file.Entries.Count);
+        Assert.All(file.Entries, e => Assert.Equal(new Rgba32(1, 2, 3, 255), ((Image<Rgba32>)e.Image)[8, 8]));
+    }
+
+    [Fact]
     public void IconFile_CannotBeSaved_ThrowsAndLeavesTheFile()
     {
         string path = Path.GetTempFileName();

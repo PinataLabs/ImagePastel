@@ -53,6 +53,8 @@ internal static class IconFileWriter
         var entries = new List<IconEntry> { new(image, hotspot) };
         try
         {
+            // Only the first frame is written, so the others need no resizing.
+            using Image<TPixel> firstFrame = allSizes.Count > 1 ? image.Frames.CloneFrame(0) : null;
             for (int i = 1; i < allSizes.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -60,7 +62,7 @@ internal static class IconFileWriter
                 var scaledHotspot = new Point(
                     (int)((long)hotspot.X * size.Width / image.Width),
                     (int)((long)hotspot.Y * size.Height / image.Height));
-                entries.Add(new IconEntry(image.Clone(context => context.Resize(size)), scaledHotspot));
+                entries.Add(new IconEntry(firstFrame.Clone(context => context.Resize(size)), scaledHotspot));
             }
 
             return Write(entries, isCursor, encoding, cancellationToken);

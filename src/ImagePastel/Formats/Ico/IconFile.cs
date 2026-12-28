@@ -164,14 +164,17 @@ public sealed class IconFile : IDisposable
     /// Adds an entry after the others. The <see cref="IconFile"/> then owns the image and disposes it.
     /// </summary>
     /// <param name="image">The image. An image larger than 256x256 cannot be saved.</param>
-    /// <param name="hotspot">The pixel that marks the click point of a cursor. An icon file does not store it.</param>
+    /// <param name="hotspot">
+    /// The pixel that marks the click point of a cursor. The default is null, which uses <see cref="CurMetadata.Hotspot"/>
+    /// of the image. An icon file does not store it.
+    /// </param>
     /// <returns>The new entry.</returns>
     /// <exception cref="ArgumentNullException">The image is null.</exception>
-    public IconEntry Add(Image image, Point hotspot = default)
+    public IconEntry Add(Image image, Point? hotspot = null)
     {
         Guard.NotNull(image, nameof(image));
 
-        var entry = new IconEntry(image, hotspot);
+        var entry = new IconEntry(image, hotspot ?? image.Metadata.GetCurMetadata().Hotspot);
         this.entries.Add(entry);
         return entry;
     }
