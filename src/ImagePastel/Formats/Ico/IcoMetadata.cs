@@ -18,7 +18,7 @@ public sealed class IcoMetadata : IDeepCloneable
     private IcoMetadata(IcoMetadata other) => this.Encoding = other.Encoding;
 
     /// <summary>
-    /// Gets or sets how the entry stores its image.
+    /// Gets or sets how the entry stores its image. Saving does not use it. Set <see cref="IcoEncoder.EntryEncoding"/> instead.
     /// </summary>
     public IconEntryEncoding Encoding { get; set; }
 

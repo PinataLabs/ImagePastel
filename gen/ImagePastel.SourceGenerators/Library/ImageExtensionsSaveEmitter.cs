@@ -23,6 +23,8 @@ internal sealed class ImageExtensionsSaveEmitter : IEmitter
         "Webp",
         "Tiff",
         "Jxl",
+        "Ico",
+        "Cur",
     ];
 
     /// <inheritdoc/>
@@ -44,7 +46,11 @@ internal sealed class ImageExtensionsSaveEmitter : IEmitter
 
         foreach (string format in Formats)
         {
-            writer.WriteLine($"using PinataLabs.ImagePastel.Formats.{format};");
+            // The cursor types are in the namespace of the icon types.
+            if (format != "Cur")
+            {
+                writer.WriteLine($"using PinataLabs.ImagePastel.Formats.{format};");
+            }
         }
 
         writer.WriteLine("""

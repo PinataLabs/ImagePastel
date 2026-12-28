@@ -4,7 +4,7 @@
 namespace PinataLabs.ImagePastel.Formats.Ico;
 
 /// <summary>
-/// Registers the decoder and format detector for Windows icons and cursors.
+/// Registers the encoders, decoder and format detector for Windows icons and cursors.
 /// </summary>
 public sealed class IcoConfigurationModule : IConfigurationModule
 {
@@ -12,6 +12,8 @@ public sealed class IcoConfigurationModule : IConfigurationModule
     public void Configure(Configuration configuration)
     {
         var decoder = new IcoDecoder();
+        configuration.ImageFormatsManager.SetEncoder(IcoFormat.Instance, new IcoEncoder());
+        configuration.ImageFormatsManager.SetEncoder(CurFormat.Instance, new CurEncoder());
         configuration.ImageFormatsManager.SetDecoder(IcoFormat.Instance, decoder);
         configuration.ImageFormatsManager.SetDecoder(CurFormat.Instance, decoder);
         configuration.ImageFormatsManager.AddImageFormatDetector(new IcoImageFormatDetector());
