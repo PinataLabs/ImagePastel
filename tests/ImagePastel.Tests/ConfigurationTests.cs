@@ -23,7 +23,7 @@ public class ConfigurationTests
 
     public Configuration DefaultConfiguration { get; }
 
-    private readonly int expectedDefaultConfigurationCount = 11;
+    private readonly int expectedDefaultConfigurationCount = 13;
 
     public ConfigurationTests()
     {

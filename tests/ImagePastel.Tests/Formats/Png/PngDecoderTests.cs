@@ -2,9 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
+using PinataLabs.ImagePastel.Compression.Zlib;
 using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -368,6 +371,31 @@ public partial class PngDecoderTests
             });
         Assert.NotNull(ex);
         Assert.Contains("Invalid or unsupported color type", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(-1)] // No header chunk.
+    [InlineData(0)] // Zero width.
+    [InlineData(4)] // Zero height.
+    public void Decode_NoHeaderOrEmptySize_ThrowsInvalidImageContentException(int zeroedField)
+    {
+        using var source = new Image<Rgba32>(4, 4);
+        using var stream = new MemoryStream();
+        source.SaveAsPng(stream);
+        byte[] bytes = stream.ToArray();
+
+        // The header chunk is at byte 8: length, type at 12, 13 bytes of data at 16, CRC at 29.
+        if (zeroedField < 0)
+        {
+            bytes = bytes.Take(8).Concat(bytes.Skip(33)).ToArray();
+        }
+        else
+        {
+            bytes.AsSpan(16 + zeroedField, 4).Clear();
+            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(29), Crc32.Calculate(bytes.AsSpan(12, 17)));
+        }
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<Rgba32>(bytes));
     }
 
     [Theory]

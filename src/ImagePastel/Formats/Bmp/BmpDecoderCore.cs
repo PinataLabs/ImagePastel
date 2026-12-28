@@ -100,15 +100,31 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     private readonly IBmpDecoderOptions options;
 
     /// <summary>
+    /// The length in bytes of the icon entry to decode, or null for a bitmap file.
+    /// </summary>
+    private readonly int? iconEntryLength;
+
+    /// <summary>
+    /// The stream position where the bitmap's data ends: the end of the icon entry, or of the stream.
+    /// </summary>
+    private long dataEnd;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="BmpDecoderCore"/> class.
     /// </summary>
     /// <param name="configuration">The configuration.</param>
     /// <param name="options">The options.</param>
-    public BmpDecoderCore(Configuration configuration, IBmpDecoderOptions options)
+    /// <param name="iconEntryLength">
+    /// Null for a bitmap file. For the bitmap of an icon or cursor, the length of its entry, which must lie inside
+    /// the stream. Such a bitmap has no file header, its header gives twice the height, and a 1 bit per pixel
+    /// transparency mask follows the pixels.
+    /// </param>
+    public BmpDecoderCore(Configuration configuration, IBmpDecoderOptions options, int? iconEntryLength = null)
     {
         this.Configuration = configuration;
         this.memoryAllocator = configuration.MemoryAllocator;
         this.options = options;
+        this.iconEntryLength = iconEntryLength;
     }
 
     /// <inheritdoc />
@@ -130,6 +146,12 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
             this.VerifyUncompressedPixelDataLength();
             this.VerifyRlePixelDataLength();
 
+            bool useIconMask = this.iconEntryLength.HasValue && !this.HasIconAlpha();
+            if (useIconMask)
+            {
+                this.VerifyIconMaskLength();
+            }
+
             if (this.infoHeader.Compression is BmpCompression.RLE4 or BmpCompression.RLE8)
             {
                 // The RLE reader always reads 4 byte palette entries.
@@ -149,7 +171,8 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                 case BmpCompression.RGB:
                     if (this.infoHeader.BitsPerPixel == 32)
                     {
-                        if (this.bmpMetadata.InfoHeaderType == BmpInfoHeaderType.WinVersion3)
+                        // The top byte of an icon's pixels is alpha with every header version.
+                        if (this.iconEntryLength.HasValue || this.bmpMetadata.InfoHeaderType == BmpInfoHeaderType.WinVersion3)
                         {
                             this.ReadRgb32Slow(pixels, this.infoHeader.Width, this.infoHeader.Height, inverted);
                         }
@@ -201,6 +224,11 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                     BmpThrowHelper.ThrowNotSupportedException("Does not support this kind of bitmap files.");
 
                     break;
+            }
+
+            if (useIconMask)
+            {
+                this.ApplyIconMask(pixels, inverted);
             }
 
             return image;
@@ -271,11 +299,115 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
 
         // A row can have 2^33 bytes, and there can be 2^31 rows.
         decimal requiredLength = ((decimal)stride * (this.infoHeader.Height - 1)) + ((rowBits + 7) / 8);
-        long remainingLength = this.stream.Length - this.stream.Position;
+        long remainingLength = this.dataEnd - this.stream.Position;
         if (requiredLength > remainingLength)
         {
             BmpThrowHelper.ThrowInvalidImageContentException(
                 $"The bitmap needs {requiredLength} bytes of pixel data, but only {remainingLength} bytes remain in the stream.");
+        }
+    }
+
+    /// <summary>
+    /// Gets the stream position of an icon's mask, which follows the pixel data.
+    /// </summary>
+    /// <returns>The position.</returns>
+    private long GetIconMaskPosition()
+    {
+        long stride = (((long)this.infoHeader.Width * this.infoHeader.BitsPerPixel) + 31) / 32 * 4;
+        return this.fileHeader.Offset + (stride * this.infoHeader.Height);
+    }
+
+    /// <summary>
+    /// Checks that an icon entry holds its whole mask. The padding of the last row may be missing.
+    /// </summary>
+    private void VerifyIconMaskLength()
+    {
+        long width = this.infoHeader.Width;
+        long requiredLength = ((width + 31) / 32 * 4 * (this.infoHeader.Height - 1)) + ((width + 7) / 8);
+        long remainingLength = Math.Max(0, this.dataEnd - this.GetIconMaskPosition());
+        if (requiredLength > remainingLength)
+        {
+            BmpThrowHelper.ThrowInvalidImageContentException(
+                $"The icon needs {requiredLength} bytes of mask data, but only {remainingLength} bytes remain in its entry.");
+        }
+    }
+
+    /// <summary>
+    /// Tells whether an icon has an alpha channel, which then replaces the mask. Windows treats the alpha channel
+    /// of a 32 bit icon as absent if every value is zero, and other bit depths have none.
+    /// The alpha mask of a header is cleared when there is no alpha, so that the pixels are read as opaque.
+    /// </summary>
+    /// <returns>True if any pixel has an alpha value above zero.</returns>
+    private bool HasIconAlpha()
+    {
+        if (this.infoHeader.BitsPerPixel != 32)
+        {
+            return false;
+        }
+
+        uint alphaMask = this.infoHeader.Compression == BmpCompression.RGB ? 0xFF000000 : (uint)this.infoHeader.AlphaMask;
+        long pixelPosition = this.stream.Position;
+        bool hasAlpha = false;
+
+        using (IMemoryOwner<byte> row = this.memoryAllocator.Allocate<byte>(this.infoHeader.Width * 4))
+        {
+            Span<byte> rowSpan = row.GetSpan();
+            for (int y = 0; y < this.infoHeader.Height && alphaMask != 0 && !hasAlpha; y++)
+            {
+                this.stream.Read(rowSpan);
+                for (int offset = 0; offset < rowSpan.Length; offset += 4)
+                {
+                    if ((BinaryPrimitives.ReadUInt32LittleEndian(rowSpan.Slice(offset)) & alphaMask) != 0)
+                    {
+                        hasAlpha = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        this.stream.Position = pixelPosition;
+        if (!hasAlpha)
+        {
+            this.infoHeader.AlphaMask = 0;
+        }
+
+        return hasAlpha;
+    }
+
+    /// <summary>
+    /// Makes the pixels transparent whose bit is set in the icon's mask. With a pixel color other than black, such
+    /// a bit asks Windows to invert the screen. An image cannot hold that, so these pixels become transparent too.
+    /// </summary>
+    /// <typeparam name="TPixel">The pixel format.</typeparam>
+    /// <param name="pixels">The decoded pixels.</param>
+    /// <param name="inverted">Whether the bitmap is inverted.</param>
+    private void ApplyIconMask<TPixel>(Buffer2D<TPixel> pixels, bool inverted)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        int width = this.infoHeader.Width;
+        int height = this.infoHeader.Height;
+        int rowLength = (int)((width + 7L) / 8);
+        long stride = (width + 31L) / 32 * 4;
+        long maskPosition = this.GetIconMaskPosition();
+
+        TPixel transparent = default;
+        transparent.FromRgba32(default);
+
+        using IMemoryOwner<byte> row = this.memoryAllocator.Allocate<byte>(rowLength);
+        Span<byte> rowSpan = row.GetSpan();
+        for (int y = 0; y < height; y++)
+        {
+            this.stream.Position = maskPosition + (y * stride);
+            this.stream.Read(rowSpan);
+            Span<TPixel> pixelRow = pixels.DangerousGetRowSpan(Invert(y, height, inverted));
+            for (int x = 0; x < width; x++)
+            {
+                if ((rowSpan[x >> 3] & (0x80 >> (x & 7))) != 0)
+                {
+                    pixelRow[x] = transparent;
+                }
+            }
         }
     }
 
@@ -1568,6 +1700,54 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     }
 
     /// <summary>
+    /// Reads the <see cref="BmpInfoHeader"/> of an icon entry, and sets the <see cref="BmpFileHeader"/> that a
+    /// bitmap file with the same content has. The height becomes that of the image, without the mask.
+    /// </summary>
+    private void ReadIconHeaders()
+    {
+        long infoHeaderStart = this.stream.Position;
+        this.dataEnd = infoHeaderStart + this.iconEntryLength.Value;
+        if (this.iconEntryLength.Value < BmpInfoHeader.SizeV3)
+        {
+            BmpThrowHelper.ThrowInvalidImageContentException("The icon entry is too short for a bitmap header.");
+        }
+
+        this.ReadInfoHeader();
+        if (this.infoHeader.HeaderSize < BmpInfoHeader.SizeV3 || !this.infoHeader.IsUncompressed)
+        {
+            BmpThrowHelper.ThrowNotSupportedException(
+                $"Icon entries with bitmap header size '{this.infoHeader.HeaderSize}' and compression '{this.infoHeader.Compression}' are not supported.");
+        }
+
+        // A version 3 header is followed by the color masks, if the compression type has them.
+        long offset = infoHeaderStart + this.infoHeader.HeaderSize;
+        if (this.infoHeader.HeaderSize == BmpInfoHeader.SizeV3)
+        {
+            offset += this.infoHeader.Compression switch
+            {
+                BmpCompression.BitFields => 12,
+                BmpCompression.BI_ALPHABITFIELDS => 16,
+                _ => 0
+            };
+        }
+
+        if (this.infoHeader.ClrUsed == 0 && this.infoHeader.BitsPerPixel is 1 or 2 or 4 or 8)
+        {
+            this.infoHeader.ClrUsed = ColorNumerics.GetColorCountForBitDepth(this.infoHeader.BitsPerPixel);
+        }
+
+        offset += (uint)this.infoHeader.ClrUsed * 4L;
+        if (offset > this.dataEnd || offset > int.MaxValue)
+        {
+            BmpThrowHelper.ThrowInvalidImageContentException("The bitmap header or color map of the icon entry does not fit in the entry.");
+        }
+
+        this.infoHeader.Height /= 2;
+        this.fileMarkerType = BmpFileMarkerType.Bitmap;
+        this.fileHeader = new BmpFileHeader(BmpConstants.TypeMarkers.Bitmap, 0, 0, (int)offset);
+    }
+
+    /// <summary>
     /// Reads the <see cref="BmpFileHeader"/> and <see cref="BmpInfoHeader"/> from the stream and sets the corresponding fields.
     /// </summary>
     /// <returns>Bytes per color palette entry. Usually 4 bytes, but in case of Windows 2.x bitmaps or OS/2 1.x bitmaps
@@ -1576,8 +1756,16 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     {
         this.stream = stream;
 
-        this.ReadFileHeader();
-        this.ReadInfoHeader();
+        if (this.iconEntryLength.HasValue)
+        {
+            this.ReadIconHeaders();
+        }
+        else
+        {
+            this.dataEnd = stream.Length;
+            this.ReadFileHeader();
+            this.ReadInfoHeader();
+        }
 
         short bitsPerPixel = this.infoHeader.BitsPerPixel;
         bool isValidBitsPerPixel = this.infoHeader.Compression switch

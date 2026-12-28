@@ -601,6 +601,12 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     private void InitializeImage<TPixel>(ImageMetadata metadata, out Image<TPixel> image)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        // Without a header chunk, the size is 0x0.
+        if (this.header.Width <= 0 || this.header.Height <= 0)
+        {
+            PngThrowHelper.ThrowNoValidSize(this.header.Width, this.header.Height);
+        }
+
         image = new Image<TPixel>(
             this.Configuration,
             this.header.Width,
