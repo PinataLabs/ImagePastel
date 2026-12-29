@@ -235,9 +235,13 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
         entriesCollector.ProcessFrameInfo(frame, imageMetadata);
         entriesCollector.ProcessImageFormat(this);
 
+        List<IExifValue> entries = entriesCollector.Entries;
+        this.WriteSubIfd(writer, entries, ExifParts.ExifTags, ExifTagValue.SubIFDOffset);
+        this.WriteSubIfd(writer, entries, ExifParts.GpsTags, ExifTagValue.GPSIFDOffset);
+
         this.frameMarkers.Add((ifdOffset, (uint)writer.Position));
 
-        return this.WriteIfd(writer, entriesCollector.Entries);
+        return this.WriteIfd(writer, entries);
     }
 
     /// <summary>
@@ -273,6 +277,35 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
         }
 
         return 1;
+    }
+
+    /// <summary>
+    /// Moves the entries that belong in a directory of their own from the entries of the page to that directory,
+    /// and adds the pointer to it. Writes nothing if there are none.
+    /// </summary>
+    /// <param name="writer">The <see cref="TiffStreamWriter"/> to write data to.</param>
+    /// <param name="pageEntries">The entries of the main directory of the page, which is written after this one.</param>
+    /// <param name="directory">The part of the Exif that the directory holds.</param>
+    /// <param name="pointerTag">The tag of the main directory that points to the directory.</param>
+    private void WriteSubIfd(TiffStreamWriter writer, List<IExifValue> pageEntries, ExifParts directory, ExifTagValue pointerTag)
+    {
+        bool IsInDirectory(IExifValue entry) => TiffExifTags.GetDirectory(entry.Tag) == directory;
+
+        List<IExifValue> entries = pageEntries.FindAll(IsInDirectory);
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        // TIFF 6.0 requires a directory to begin on a word boundary, and the image data can have an odd length.
+        if (writer.Position % 2 == 1)
+        {
+            writer.Write((byte)0);
+        }
+
+        pageEntries.RemoveAll(IsInDirectory);
+        pageEntries.Add(new ExifLong(pointerTag) { Value = (uint)writer.Position });
+        this.WriteIfd(writer, entries);
     }
 
     /// <summary>
