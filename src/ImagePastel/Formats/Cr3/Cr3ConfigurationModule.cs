@@ -4,9 +4,10 @@
 namespace PinataLabs.ImagePastel.Formats.Cr3;
 
 /// <summary>
-/// Registers the decoder and format detector for Canon CR3 files. The default configuration does not use it yet.
+/// Registers the decoder and format detector for Canon CR3 files. There is no encoder, so CR3 files cannot
+/// be saved.
 /// </summary>
-internal sealed class Cr3ConfigurationModule : IConfigurationModule
+public sealed class Cr3ConfigurationModule : IConfigurationModule
 {
     /// <inheritdoc/>
     public void Configure(Configuration configuration)

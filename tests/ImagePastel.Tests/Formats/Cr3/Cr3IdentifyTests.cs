@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Cr3;
 using PinataLabs.ImagePastel.Formats.Raw;
+using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
@@ -31,7 +32,7 @@ public class Cr3IdentifyTests
         Cr3ActiveArea expected = Cr3Corpus.LoadExpected(sample).ActiveArea;
 
         using FileStream stream = File.OpenRead(path);
-        IImageInfo info = Image.Identify(CreateConfiguration(), stream, out IImageFormat format);
+        IImageInfo info = Image.Identify(Configuration.CreateDefaultInstance(), stream, out IImageFormat format);
 
         Assert.Same(Cr3Format.Instance, format);
         Assert.Equal((expected.Width, expected.Height), (info.Width, info.Height));
@@ -92,33 +93,47 @@ public class Cr3IdentifyTests
         Cr3Sample sample = Cr3Corpus.Get("eos-r6-craw");
         using var file = new NonSeekableStream(File.OpenRead(await Cr3Corpus.GetFileAsync(sample, CancellationToken)));
 
-        IImageInfo info = Image.Identify(CreateConfiguration(), file);
+        IImageInfo info = Image.Identify(Configuration.CreateDefaultInstance(), file);
 
         Assert.Equal(Cr3Corpus.LoadExpected(sample).ActiveArea.Width, info.Width);
     }
 
     [Fact]
-    public void Load_Cr3File_ThrowsNotSupported()
+    public void Identify_DefaultConfiguration_IsCr3()
     {
-        byte[] bytes = Cr3TestFile.Create().ToArray();
+        IImageInfo info = Image.Identify(Cr3TestFile.Create().ToArray(), out IImageFormat format);
 
-        Assert.Throws<NotSupportedException>(() => Image.Load(CreateConfiguration(), bytes));
+        Assert.Same(Cr3Format.Instance, format);
+        Assert.Equal((Cr3TestFile.ActiveWidth, Cr3TestFile.ActiveHeight), (info.Width, info.Height));
     }
 
     [Fact]
-    public void Identify_DefaultConfiguration_DoesNotKnowCr3()
+    public void Load_DefaultConfiguration_ThrowsNotSupportedNamingTheTarget()
     {
-        IImageInfo info = Image.Identify(Configuration.CreateDefaultInstance(), Cr3TestFile.Create().ToArray(), out IImageFormat format);
+        byte[] bytes = Cr3TestFile.Create().ToArray();
 
-        Assert.Null(info);
-        Assert.Null(format);
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Image.Load(bytes));
+
+        Assert.Contains("Cr3Decoder.Target", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Cr3DecodeTarget.EmbeddedPreview", exception.Message, StringComparison.Ordinal);
     }
 
-    private static Configuration CreateConfiguration()
+    [Fact]
+    public void Load_DecoderThatAsksForThePreview_GivesTheEmbeddedJpeg()
     {
-        Configuration configuration = Configuration.CreateDefaultInstance();
-        configuration.Configure(new Cr3ConfigurationModule());
-        return configuration;
+        using var jpeg = new MemoryStream();
+        using (var preview = new Image<Rgb24>(24, 16))
+        {
+            preview.SaveAsJpeg(jpeg);
+        }
+
+        var file = Cr3TestFile.Create();
+        file.SetPreview(jpeg.ToArray());
+        using var stream = new MemoryStream(file.ToArray());
+
+        using Image image = Image.Load(stream, new Cr3Decoder { Target = Cr3DecodeTarget.EmbeddedPreview });
+
+        Assert.Equal((24, 16), (image.Width, image.Height));
     }
 
     private static string Hash(Stream stream, Cr3Range range)

@@ -8,10 +8,11 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// <summary>
 /// Extension methods for <see cref="ImageMetadata"/> that deal with CR3 metadata.
 /// </summary>
-internal static class Cr3MetadataExtensions
+public static class Cr3MetadataExtensions
 {
     /// <summary>
-    /// Gets the CR3 format specific metadata of the image.
+    /// Gets the CR3 format specific metadata of the image. For an image that was not loaded from a CR3 file, it
+    /// holds default values.
     /// </summary>
     /// <param name="metadata">The metadata this method extends.</param>
     /// <returns>The <see cref="Cr3Metadata"/>.</returns>

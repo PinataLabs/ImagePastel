@@ -6,7 +6,7 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// <summary>
 /// How a CR3 file compresses its raw image.
 /// </summary>
-internal enum Cr3RawKind
+public enum Cr3RawKind
 {
     /// <summary>
     /// Lossless RAW, with no wavelet levels.

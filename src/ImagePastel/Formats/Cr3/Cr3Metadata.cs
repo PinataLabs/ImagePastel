@@ -7,16 +7,27 @@ using PinataLabs.ImagePastel.Formats.Raw;
 namespace PinataLabs.ImagePastel.Formats.Cr3;
 
 /// <summary>
-/// What a CR3 file says about its raw image. It is filled whether or not the Exif and XMP profiles are ignored.
+/// What a CR3 file says about its raw image. <c>Identify</c> and the embedded preview target fill it, whether or
+/// not the decoder ignores the Exif and XMP profiles. Only <see cref="BlackLevels"/> can be null.
 /// </summary>
-internal sealed class Cr3Metadata : IDeepCloneable
+/// <remarks>
+/// The white balance and black levels come from the camera's ColorData, which has several versions. Sample files
+/// confirm where the values lie in the versions this reader knows, except version 67.
+/// </remarks>
+public sealed class Cr3Metadata : IDeepCloneable
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Cr3Metadata"/> class.
+    /// </summary>
     public Cr3Metadata()
     {
     }
 
     private Cr3Metadata(Cr3Metadata other) => this.CopyFrom(other);
 
+    /// <summary>
+    /// Gets or sets how the raw image is compressed.
+    /// </summary>
     public Cr3RawKind RawKind { get; set; }
 
     /// <summary>
@@ -34,6 +45,9 @@ internal sealed class Cr3Metadata : IDeepCloneable
     /// </summary>
     public CfaPattern CfaPattern { get; set; }
 
+    /// <summary>
+    /// Gets or sets the bits per sample of the raw image.
+    /// </summary>
     public int BitsPerSample { get; set; }
 
     /// <summary>
@@ -42,7 +56,10 @@ internal sealed class Cr3Metadata : IDeepCloneable
     /// </summary>
     public Vector3 AsShotWhiteBalance { get; set; } = Vector3.One;
 
-    public Cr3WhiteBalanceSource WhiteBalanceSource { get; set; }
+    /// <summary>
+    /// Gets or sets where <see cref="AsShotWhiteBalance"/> comes from.
+    /// </summary>
+    public Cr3WhiteBalanceSource WhiteBalanceSource { get; set; } = Cr3WhiteBalanceSource.Fallback;
 
     /// <summary>
     /// Gets or sets the black level at each place of the repeating 2x2 block of <see cref="CfaPattern"/>, in raw
@@ -53,11 +70,10 @@ internal sealed class Cr3Metadata : IDeepCloneable
     /// </summary>
     public Vector4? BlackLevels { get; set; }
 
-    /// <summary>
-    /// Takes every value of another instance.
-    /// </summary>
-    /// <param name="other">The instance to copy.</param>
-    public void CopyFrom(Cr3Metadata other)
+    /// <inheritdoc/>
+    public IDeepCloneable DeepClone() => new Cr3Metadata(this);
+
+    internal void CopyFrom(Cr3Metadata other)
     {
         this.RawKind = other.RawKind;
         this.SensorSize = other.SensorSize;
@@ -68,7 +84,4 @@ internal sealed class Cr3Metadata : IDeepCloneable
         this.WhiteBalanceSource = other.WhiteBalanceSource;
         this.BlackLevels = other.BlackLevels;
     }
-
-    /// <inheritdoc/>
-    public IDeepCloneable DeepClone() => new Cr3Metadata(this);
 }

@@ -26,6 +26,34 @@ public class Cr3MetadataTests
 
     public static TheoryData<string> AllIds => Cr3Corpus.Ids();
 
+    [Fact]
+    public void CopyFromAndDeepClone_CarryEveryProperty()
+    {
+        var original = new Cr3Metadata
+        {
+            RawKind = Cr3RawKind.CRaw,
+            SensorSize = new Size(1, 2),
+            ActiveArea = new Rectangle(3, 4, 5, 6),
+            CfaPattern = CfaPattern.Gbrg,
+            BitsPerSample = 14,
+            AsShotWhiteBalance = new Vector3(2, 1, 3),
+            WhiteBalanceSource = Cr3WhiteBalanceSource.AsShot,
+            BlackLevels = new Vector4(7, 8, 9, 10),
+        };
+        var copy = new Cr3Metadata();
+        copy.CopyFrom(original);
+        var clone = (Cr3Metadata)original.DeepClone();
+
+        var defaults = new Cr3Metadata();
+        Assert.All(typeof(Cr3Metadata).GetProperties(), property =>
+        {
+            object value = property.GetValue(original);
+            Assert.NotEqual(property.GetValue(defaults), value);
+            Assert.Equal(value, property.GetValue(copy));
+            Assert.Equal(value, property.GetValue(clone));
+        });
+    }
+
     [Theory]
     [MemberData(nameof(AllIds))]
     public async Task Identify_Sample_MatchesExiftool(string id)

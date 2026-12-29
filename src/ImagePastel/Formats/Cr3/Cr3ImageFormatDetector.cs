@@ -8,7 +8,7 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// <summary>
 /// Detects Canon CR3 files: their first box is a file type box with the major brand "crx ".
 /// </summary>
-internal sealed class Cr3ImageFormatDetector : IImageFormatDetector
+public sealed class Cr3ImageFormatDetector : IImageFormatDetector
 {
     /// <inheritdoc/>
     public int HeaderSize => 12;

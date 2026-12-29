@@ -310,4 +310,41 @@
     <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:PinataLabs.ImagePastel.ImageExtensions.SaveAsCurAsync(PinataLabs.ImagePastel.Image,System.IO.Stream,PinataLabs.ImagePastel.Formats.Ico.CurEncoder,System.Threading.CancellationToken)</Target>
   </Suppression>
+  <!-- Additions: CR3 embedded preview and metadata, #580. -->
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3ConfigurationModule</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3DecodeTarget</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3Decoder</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3Format</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3ImageFormatDetector</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3Metadata</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3MetadataExtensions</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3RawKind</Target>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3WhiteBalanceSource</Target>
+  </Suppression>
 </Suppressions>
