@@ -13,7 +13,9 @@ using PinataLabs.ImagePastel.Formats.Png.Chunks;
 using PinataLabs.ImagePastel.Formats.Png.Filters;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata;
+using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
+using PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 using PinataLabs.ImagePastel.PixelFormats;
 
 namespace PinataLabs.ImagePastel.Formats.Png;
@@ -145,8 +147,8 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
         this.WritePaletteChunk(stream, quantized);
         this.WriteTransparencyChunk(stream, pngMetadata);
         this.WritePhysicalChunk(stream, metadata);
-        this.WriteExifChunk(stream, metadata);
-        this.WriteXmpChunk(stream, metadata);
+        this.WriteExifChunk(stream, image);
+        this.WriteXmpChunk(stream, image);
         this.WriteTextChunks(stream, pngMetadata);
         this.WriteDataChunks(clearTransparency ? clonedImage : image, quantized, stream);
         this.WriteEndChunk(stream);
@@ -646,21 +648,21 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
     /// Writes the eXIf chunk to the stream, if any EXIF Profile values are present in the metadata.
     /// </summary>
     /// <param name="stream">The <see cref="Stream"/> containing image data.</param>
-    /// <param name="meta">The image metadata.</param>
-    private void WriteExifChunk(Stream stream, ImageMetadata meta)
+    /// <param name="image">The image.</param>
+    private void WriteExifChunk(Stream stream, Image image)
     {
         if (((this.options.ChunkFilter ?? PngChunkFilter.None) & PngChunkFilter.ExcludeExifChunk) == PngChunkFilter.ExcludeExifChunk)
         {
             return;
         }
 
-        if (meta.ExifProfile is null || meta.ExifProfile.Values.Count == 0)
+        ExifProfile exifProfile = EncoderProfiles.GetExif(image);
+        if (exifProfile is null || exifProfile.Values.Count == 0)
         {
             return;
         }
 
-        meta.SyncProfiles();
-        this.WriteChunk(stream, PngChunkType.Exif, meta.ExifProfile.ToByteArray());
+        this.WriteChunk(stream, PngChunkType.Exif, exifProfile.ToByteArray());
     }
 
     /// <summary>
@@ -722,8 +724,8 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
     /// Writes an iTXT chunk, containing the XMP metdata to the stream, if such profile is present in the metadata.
     /// </summary>
     /// <param name="stream">The <see cref="Stream"/> containing image data.</param>
-    /// <param name="meta">The image metadata.</param>
-    private void WriteXmpChunk(Stream stream, ImageMetadata meta)
+    /// <param name="image">The image.</param>
+    private void WriteXmpChunk(Stream stream, Image image)
     {
         const int iTxtHeaderSize = 5;
         if (((this.options.ChunkFilter ?? PngChunkFilter.None) & PngChunkFilter.ExcludeTextChunks) == PngChunkFilter.ExcludeTextChunks)
@@ -731,12 +733,13 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
             return;
         }
 
-        if (meta.XmpProfile is null)
+        XmpProfile xmpProfile = EncoderProfiles.GetXmp(image);
+        if (xmpProfile is null)
         {
             return;
         }
 
-        var xmpData = meta.XmpProfile.Data;
+        var xmpData = xmpProfile.Data;
 
         if (xmpData.Length == 0)
         {

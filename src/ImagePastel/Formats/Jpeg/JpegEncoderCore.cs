@@ -111,7 +111,7 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
         }
 
         // Write Exif, XMP, ICC and IPTC profiles
-        this.WriteProfiles(metadata);
+        this.WriteProfiles(image);
 
         if (this.colorType == JpegColorType.Rgb)
         {
@@ -623,24 +623,18 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
     /// <summary>
     /// Writes the metadata profiles to the image.
     /// </summary>
-    /// <param name="metadata">The image metadata.</param>
-    private void WriteProfiles(ImageMetadata metadata)
+    /// <param name="image">The image.</param>
+    private void WriteProfiles(Image image)
     {
-        if (metadata is null)
-        {
-            return;
-        }
-
         // For compatibility, place the profiles in the following order:
         // - APP1 EXIF
         // - APP1 XMP
         // - APP2 ICC
         // - APP13 IPTC
-        metadata.SyncProfiles();
-        this.WriteExifProfile(metadata.ExifProfile);
-        this.WriteXmpProfile(metadata.XmpProfile);
-        this.WriteIccProfile(metadata.IccProfile);
-        this.WriteIptcProfile(metadata.IptcProfile);
+        this.WriteExifProfile(EncoderProfiles.GetExif(image));
+        this.WriteXmpProfile(EncoderProfiles.GetXmp(image));
+        this.WriteIccProfile(image.Metadata.IccProfile);
+        this.WriteIptcProfile(image.Metadata.IptcProfile);
     }
 
     /// <summary>

@@ -4,8 +4,6 @@
 // lib/extras/enc/jxl.cc (the metadata boxes of EncodeImageJXL); IsExif is in JxlExif.
 // Copyright (c) the JPEG XL Project Authors. BSD 3-Clause License; see THIRD-PARTY-NOTICES.TXT.
 
-using PinataLabs.ImagePastel.Metadata;
-
 namespace PinataLabs.ImagePastel.Formats.Jxl;
 
 /// <summary>
@@ -41,29 +39,27 @@ internal sealed class JxlMetadataBoxes
     public bool IsEmpty => this.Exif is null && this.Xmp is null;
 
     /// <summary>
-    /// Takes the Exif and XMP data of <paramref name="metadata"/>, after the profiles are synchronised with
-    /// the metadata, as every ImageSharp encoder does. Throws <see cref="ImageFormatException"/> for a box
-    /// that this library's decoder would refuse.
+    /// Takes the Exif and XMP data of <paramref name="image"/> from <see cref="EncoderProfiles"/>, as every
+    /// ImageSharp encoder does. Throws <see cref="ImageFormatException"/> for a box that this library's
+    /// decoder would refuse.
     /// </summary>
-    /// <param name="metadata">The image metadata.</param>
+    /// <param name="image">The image.</param>
     /// <returns>The boxes.</returns>
-    public static JxlMetadataBoxes Create(ImageMetadata metadata)
+    public static JxlMetadataBoxes Create(Image image)
     {
-        metadata.SyncProfiles();
-
         // cjxl prepends the 4-byte offset only when the blob looks like Exif, and writes no Exif box
         // otherwise. Departure: cjxl still uses a container for such a blob (its use_boxes tests that the
         // blob is not empty), with the codestream in a jxlc box; this encoder writes a box or nothing, so
-        // a blob that is not Exif gives a bare codestream. After SyncProfiles the profile is parsed, so its
+        // a blob that is not Exif gives a bare codestream. EncoderProfiles parses the profile, so its
         // bytes come from ExifWriter, which starts them with a TIFF header; a profile parsed from bytes that
         // are not Exif has no values and gives no bytes.
-        byte[] exif = metadata.ExifProfile?.ToByteArray();
+        byte[] exif = EncoderProfiles.GetExif(image)?.ToByteArray();
         if (exif is not null && !JxlExif.IsExif(exif, out _))
         {
             exif = null;
         }
 
-        byte[] xmp = metadata.XmpProfile?.Data;
+        byte[] xmp = EncoderProfiles.GetXmp(image)?.Data;
         if (xmp is { Length: 0 })
         {
             xmp = null;

@@ -44,21 +44,33 @@ internal class RotateProcessor<TPixel> : AffineTransformProcessor<TPixel>
     /// <inheritdoc/>
     protected override void AfterImageApply(Image<TPixel> destination)
     {
-        ExifProfile profile = destination.Metadata.ExifProfile;
-        if (profile is null)
-        {
-            return;
-        }
-
         if (RotateProcessor.IsRightAngle(this.degrees, 0))
         {
             // No need to do anything so return.
             return;
         }
 
-        profile.RemoveValue(ExifTag.Orientation);
+        destination.Metadata.ExifProfile?.RemoveValue(ExifTag.Orientation);
+        RemoveFrameOrientation(destination);
 
         base.AfterImageApply(destination);
+    }
+
+    /// <inheritdoc/>
+    private protected override void AfterExecute()
+    {
+        if (!RotateProcessor.IsRightAngle(this.degrees, 0))
+        {
+            RemoveFrameOrientation(this.Source);
+        }
+    }
+
+    private static void RemoveFrameOrientation(Image<TPixel> image)
+    {
+        foreach (ImageFrame<TPixel> frame in image.Frames)
+        {
+            frame.Metadata.ExifProfile?.RemoveValue(ExifTag.Orientation);
+        }
     }
 
     /// <summary>

@@ -129,8 +129,7 @@ internal sealed class GifEncoderCore : IImageEncoderInternals
         this.WriteComments(gifMetadata, stream);
 
         // Write application extensions.
-        XmpProfile xmpProfile = image.Metadata.XmpProfile ?? image.Frames.RootFrame.Metadata.XmpProfile;
-        this.WriteApplicationExtensions(stream, image.Frames.Count, gifMetadata.RepeatCount, image.Metadata.IccProfile, xmpProfile);
+        this.WriteApplicationExtensions(stream, image.Frames.Count, gifMetadata.RepeatCount, image.Metadata.IccProfile, EncoderProfiles.GetXmp(image));
 
         if (useGlobalTable)
         {

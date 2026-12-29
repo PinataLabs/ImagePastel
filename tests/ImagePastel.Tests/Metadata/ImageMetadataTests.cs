@@ -84,7 +84,7 @@ public class ImageMetadataTests
     }
 
     [Fact]
-    public void SyncProfiles()
+    public void ExifProfileSync_SetsTheResolution()
     {
         var exifProfile = new ExifProfile();
         exifProfile.SetValue(ExifTag.XResolution, new Rational(200));
@@ -96,7 +96,7 @@ public class ImageMetadataTests
             image.Metadata.HorizontalResolution = 400;
             image.Metadata.VerticalResolution = 500;
 
-            image.Metadata.SyncProfiles();
+            image.Metadata.ExifProfile.Sync(image.Metadata);
 
             Assert.Equal(400, image.Metadata.ExifProfile.GetValue(ExifTag.XResolution).Value.ToDouble());
             Assert.Equal(500, image.Metadata.ExifProfile.GetValue(ExifTag.YResolution).Value.ToDouble());

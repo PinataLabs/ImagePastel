@@ -10,7 +10,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PinataLabs.ImagePastel.Formats.Webp.BitWriter;
 using PinataLabs.ImagePastel.Memory;
-using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.PixelFormats;
 
 namespace PinataLabs.ImagePastel.Formats.Webp.Lossless;
@@ -243,9 +242,6 @@ internal class Vp8LEncoder : IDisposable
         int width = image.Width;
         int height = image.Height;
 
-        ImageMetadata metadata = image.Metadata;
-        metadata.SyncProfiles();
-
         // Convert image pixels to bgra array.
         bool hasAlpha = this.ConvertPixelsToBgra(image, width, height);
 
@@ -259,7 +255,7 @@ internal class Vp8LEncoder : IDisposable
         this.EncodeStream(image);
 
         // Write bytes from the bitwriter buffer to the stream.
-        this.bitWriter.WriteEncodedImageToStream(stream, metadata.ExifProfile, metadata.XmpProfile, metadata.IccProfile, (uint)width, (uint)height, hasAlpha);
+        this.bitWriter.WriteEncodedImageToStream(stream, EncoderProfiles.GetExif(image), EncoderProfiles.GetXmp(image), image.Metadata.IccProfile, (uint)width, (uint)height, hasAlpha);
     }
 
     /// <summary>
