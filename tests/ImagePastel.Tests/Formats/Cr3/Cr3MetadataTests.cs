@@ -299,6 +299,36 @@ public class Cr3MetadataTests
         }
     }
 
+    [Fact]
+    public void Identify_TagInTwoCmtBlocks_KeepsTheFirst()
+    {
+        Cr3TestFile file = Cr3TestFile.Create();
+        file.Canon.Child("CMT1").Fields = Cr3TestFile.InlineBlock((0x0112, 3, 1, 6));
+        file.Canon.Child("CMT2").Fields = Cr3TestFile.InlineBlock((0x0112, 3, 1, 3));
+
+        ExifProfile exif = Identify(file).Metadata.ExifProfile;
+
+        Assert.Equal((ushort)6, Assert.Single(exif.Values, v => v.Tag == ExifTag.Orientation).GetValue());
+    }
+
+    // As CR2 does: the MakerNote's bytes stay, and the Interoperability pointer is not written out again.
+    [Theory]
+    [InlineData("CMT1")]
+    [InlineData("CMT2")]
+    public void Identify_PointerTagsInACmtBlock_AreNotWrittenOut(string box)
+    {
+        uint directory = Cr3TestFile.EmptyDirectoryOffset(3);
+        Cr3TestFile file = Cr3TestFile.Create();
+        file.Canon.Child(box).Fields = Cr3TestFile.InlineBlock((0x014A, 4, 1, directory), (0x927C, 7, 4, 0x04030201), (0xA005, 4, 1, directory));
+
+        ExifProfile exif = Identify(file).Metadata.ExifProfile;
+        var written = new ExifProfile(exif.ToByteArray());
+
+        Assert.Null(exif.GetValue(ExifTag.SubIFDs));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, written.GetValue(ExifTag.MakerNote).Value);
+        Assert.DoesNotContain(written.Values, v => (ushort)v.Tag is 0x014A or 0xA005);
+    }
+
     private static Cr3TestFile WithColorData(Cr3TestFile file, ushort[] values)
     {
         file.SetTimedSample(Cr3TestFile.Record(8, Cr3TestFile.Block(0x927C, Cr3TestFile.ColorDataBlock(values))));

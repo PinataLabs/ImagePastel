@@ -57,7 +57,9 @@ internal sealed class Cr3Metadata : IDeepCloneable
     /// <summary>
     /// Gets or sets the black level at each place of the repeating 2x2 block of <see cref="CfaPattern"/>, in raw
     /// counts: X is the top left, Y the top right, Z the bottom left and W the bottom right. It is null when the
-    /// file has none that can be read.
+    /// file has none that can be read. The file does not name the channel of each of its four levels. The places
+    /// of red and of the green in the blue rows are supported by sample files; the green in the red rows and blue
+    /// could be the other way round.
     /// </summary>
     public Vector4? BlackLevels { get; set; }
 

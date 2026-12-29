@@ -40,8 +40,9 @@ internal readonly struct CanonColorData
     public Vector3? AsShotWhiteBalance { get; }
 
     /// <summary>
-    /// Gets the black level of each channel in raw counts, taken to be in the order red, green of the red rows,
-    /// green of the blue rows, blue, as the white balance levels are.
+    /// Gets the four black levels in raw counts, in the order stored. They are read as red, green of the red
+    /// rows, green of the blue rows, blue. Sample files support the places of red and of the green of the blue
+    /// rows; that the second value is that green and the fourth blue, not the reverse, is assumed.
     /// </summary>
     public Vector4? BlackLevels { get; }
 

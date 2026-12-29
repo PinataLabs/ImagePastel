@@ -186,6 +186,30 @@ internal sealed class Cr3TestFile
         return ShortTagBlock(0x00E0, values);
     }
 
+    /// <summary>
+    /// A TIFF structure whose entries hold their values themselves, followed by an empty directory that an
+    /// entry can point to at <see cref="EmptyDirectoryOffset"/>.
+    /// </summary>
+    public static byte[] InlineBlock(params (ushort Tag, ushort Type, uint Count, uint Value)[] entries)
+    {
+        byte[] block = new byte[(int)EmptyDirectoryOffset(entries.Length) + 2];
+        "II*\0"u8.CopyTo(block);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(8), (ushort)entries.Length);
+        for (int i = 0; i < entries.Length; i++)
+        {
+            Span<byte> entry = block.AsSpan(10 + (i * 12), 12);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry, entries[i].Tag);
+            BinaryPrimitives.WriteUInt16LittleEndian(entry.Slice(2), entries[i].Type);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(4), entries[i].Count);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry.Slice(8), entries[i].Value);
+        }
+
+        return block;
+    }
+
+    public static uint EmptyDirectoryOffset(int entryCount) => (uint)(8 + 2 + (entryCount * 12) + 4);
+
     public byte[] ToArray()
     {
         using var stream = new MemoryStream();

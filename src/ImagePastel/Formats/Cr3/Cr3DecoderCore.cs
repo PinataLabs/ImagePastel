@@ -91,9 +91,12 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
         }
     }
 
-    // ColorData gives a level for each colour channel, red first and blue last. ExifTool's tag names do not say
-    // the order; it is taken to be that of the white balance levels beside it (WB_RGGBLevels). The samples give
-    // nearly equal levels and all have the RGGB pattern, so they do not settle it.
+    // ExifTool's tag names give four black levels and no order. They are read as red, green of the red rows,
+    // green of the blue rows, blue, the order of the white balance levels (WB_RGGBLevels). Averages of the masked
+    // columns in LibRaw 0.22.3's unprocessed_raw mosaics support part of that: on the EOS M50 sample red is the
+    // lowest there and in the first stored value, and on the EOS R sample (510.8, 510.3, 510.9, 510.1 against
+    // 511, 510, 511, 510) the green of the blue rows is in the third. The second and fourth, green of the red
+    // rows and blue, are not told apart by any sample; their order is an assumption.
     private static Vector4 PlaceByColor(Vector4 levels, CfaPattern pattern)
     {
         Span<float> placed = stackalloc float[CfaPosition.Count];

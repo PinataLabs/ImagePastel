@@ -14,7 +14,7 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// </summary>
 internal static class Cr3Exif
 {
-    // They say how a picture is stored, which is wrong for any image that carries this profile.
+    // The storage tags say how a picture is stored, which is wrong for any image that carries this profile.
     private static readonly ExifTag[] ExcludedTags =
     {
         ExifTag.ImageWidth,
@@ -23,6 +23,9 @@ internal static class Cr3Exif
         ExifTag.Compression,
         ExifTag.StripOffsets,
         ExifTag.StripByteCounts,
+
+        // An offset into the block it came from. CR2 has no such tag to follow.
+        ExifTag.SubIFDs,
     };
 
     /// <summary>
