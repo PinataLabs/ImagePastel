@@ -11,10 +11,10 @@ using SharpFuzz;
 namespace PinataLabs.ImagePastel.Fuzz;
 
 /// <summary>
-/// The libFuzzer harness for the JPEG 2000, CR2, lossless JPEG and icon decoders. <c>IMAGEPASTEL_FUZZ_TARGET</c> picks the target. With
+/// The libFuzzer harness for the JPEG 2000, CR2, CR3, lossless JPEG and icon decoders. <c>IMAGEPASTEL_FUZZ_TARGET</c> picks the target. With
 /// <c>IMAGEPASTEL_FUZZ_REPLAY</c> set to a file or folder, it runs those inputs through the same target and groups the
-/// failures, instead of fuzzing. The arguments <c>seed-cr2</c>, <c>seed-cr2-fields</c> and <c>seed-ico</c> write
-/// the seeds of those targets. <c>fuzz.ps1</c> drives all of it.
+/// failures, instead of fuzzing. The arguments <c>seed-cr2</c>, <c>seed-cr2-fields</c>, <c>seed-cr3</c> and
+/// <c>seed-ico</c> write the seeds of those targets. <c>fuzz.ps1</c> drives all of it.
 /// </summary>
 internal static class Program
 {
@@ -29,6 +29,8 @@ internal static class Program
                 return 0;
             case ["seed-ico", string corpus]:
                 return SeedIco(corpus);
+            case ["seed-cr3", string corpus, .. string[] samples] when samples.Length > 0:
+                return SeedCr3(corpus, samples);
         }
 
         string target = Environment.GetEnvironmentVariable("IMAGEPASTEL_FUZZ_TARGET") ?? FuzzTargets.Codestream;
@@ -63,6 +65,13 @@ internal static class Program
     private static int SeedIco(string corpus)
     {
         IcoSeedGenerator.Write(corpus);
+        return 0;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int SeedCr3(string corpus, string[] samples)
+    {
+        Cr3SeedGenerator.Write(corpus, samples);
         return 0;
     }
 
