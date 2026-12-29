@@ -43,13 +43,11 @@ internal class ExifReader : BaseExifReader
         }
 
         uint ifdOffset = this.ReadUInt32();
+        uint thumbnailOffset = 0;
         try
         {
             this.ReadDirectory(values, ifdOffset);
-
-            uint thumbnailOffset = this.ReadUInt32();
-            this.GetThumbnail(thumbnailOffset);
-
+            thumbnailOffset = this.ReadUInt32();
             this.ReadSubIfd(values);
         }
         catch (InvalidImageContentException)
@@ -61,6 +59,17 @@ internal class ExifReader : BaseExifReader
 
         // Every queued value has been charged already.
         this.ReadBigValues(values);
+
+        // Read last, so the values and the sub-directories that the thumbnail directory queues are never
+        // read into the values of the main image.
+        try
+        {
+            this.GetThumbnail(thumbnailOffset);
+        }
+        catch (InvalidImageContentException)
+        {
+            // The budget ran out. The values of the main image are complete, so only the thumbnail is lost.
+        }
 
         return values;
     }
