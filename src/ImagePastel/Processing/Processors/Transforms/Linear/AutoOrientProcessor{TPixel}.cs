@@ -1,7 +1,6 @@
 // Copyright (c) Six Labors.
 // Licensed under the Apache License, Version 2.0.
 
-using System;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
 
@@ -28,9 +27,15 @@ internal class AutoOrientProcessor<TPixel> : ImageProcessor<TPixel>
     /// <inheritdoc/>
     protected override void BeforeImageApply()
     {
-        ushort orientation = GetExifOrientation(this.Source);
+        ExifProfile profile = this.Source.Metadata.ExifProfile;
+        IExifValue<ushort> orientation = profile?.GetValue(ExifTag.Orientation);
+        if (orientation is null)
+        {
+            return;
+        }
+
         Size size = this.SourceRectangle.Size;
-        switch (orientation)
+        switch (orientation.Value)
         {
             case ExifOrientationMode.TopRight:
                 new FlipProcessor(FlipMode.Horizontal).Execute(this.Configuration, this.Source, this.SourceRectangle);
@@ -68,46 +73,13 @@ internal class AutoOrientProcessor<TPixel> : ImageProcessor<TPixel>
                 break;
         }
 
-        base.BeforeImageApply();
+        // Set last: RotateProcessor removes the tag, and a transform that fails must leave it as it was.
+        profile.SetValue(ExifTag.Orientation, ExifOrientationMode.TopLeft);
     }
 
     /// <inheritdoc/>
     protected override void OnFrameApply(ImageFrame<TPixel> sourceBase)
     {
         // All processing happens at the image level within BeforeImageApply();
-    }
-
-    /// <summary>
-    /// Returns the current EXIF orientation
-    /// </summary>
-    /// <param name="source">The image to auto rotate.</param>
-    /// <returns>The <see cref="ushort"/></returns>
-    private static ushort GetExifOrientation(Image<TPixel> source)
-    {
-        if (source.Metadata.ExifProfile is null)
-        {
-            return ExifOrientationMode.Unknown;
-        }
-
-        IExifValue<ushort> value = source.Metadata.ExifProfile.GetValue(ExifTag.Orientation);
-        if (value is null)
-        {
-            return ExifOrientationMode.Unknown;
-        }
-
-        ushort orientation;
-        if (value.DataType == ExifDataType.Short)
-        {
-            orientation = value.Value;
-        }
-        else
-        {
-            orientation = Convert.ToUInt16(value.Value);
-            source.Metadata.ExifProfile.RemoveValue(ExifTag.Orientation);
-        }
-
-        source.Metadata.ExifProfile.SetValue(ExifTag.Orientation, ExifOrientationMode.TopLeft);
-
-        return orientation;
     }
 }

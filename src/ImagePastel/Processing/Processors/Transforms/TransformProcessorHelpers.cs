@@ -12,13 +12,19 @@ namespace PinataLabs.ImagePastel.Processing.Processors.Transforms;
 internal static class TransformProcessorHelpers
 {
     /// <summary>
-    /// Updates the dimensional metadata of a transformed image
+    /// Updates the pixel dimensions in the Exif profiles of a transformed image and its frames.
     /// </summary>
     /// <typeparam name="TPixel">The pixel format.</typeparam>
     /// <param name="image">The image to update</param>
     public static void UpdateDimensionalMetadata<TPixel>(Image<TPixel> image)
         where TPixel : unmanaged, IPixel<TPixel>
-        => UpdateDimensionalMetadata(image.Metadata.ExifProfile, image.Size());
+    {
+        UpdateDimensionalMetadata(image.Metadata.ExifProfile, image.Size());
+        foreach (ImageFrame<TPixel> frame in image.Frames)
+        {
+            UpdateDimensionalMetadata(frame.Metadata.ExifProfile, image.Size());
+        }
+    }
 
     /// <summary>
     /// Updates the pixel dimensions that an Exif profile has.
