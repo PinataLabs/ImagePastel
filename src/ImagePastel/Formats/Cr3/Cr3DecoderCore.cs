@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.IO;
 using System.Numerics;
 using System.Threading;
@@ -21,14 +22,23 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
 {
     private const int DevelopedBitsPerPixel = 48;
 
+    private const string DevelopedMessage =
+        "Developing a CR3 raw image is not supported yet. Set Cr3Decoder.Target to Cr3DecodeTarget.EmbeddedPreview for the camera's JPEG. An HDR PQ file has no JPEG: its preview is HEVC, which is not supported.";
+
+    private const string HevcMessage =
+        "Cr3DecodeTarget.EmbeddedPreview cannot read this CR3 file: it is an HDR PQ file, whose embedded preview is HEVC, and HEVC is not supported. Identify still reads its metadata.";
+
     // The longest XMP box read. The samples' are 64 KiB, padding included.
     private const int MaxXmpLength = 16 << 20;
 
+    private readonly Cr3DecodeTarget target;
+
     private readonly bool ignoreMetadata;
 
-    public Cr3DecoderCore(Configuration configuration, bool ignoreMetadata)
+    public Cr3DecoderCore(Configuration configuration, Cr3DecodeTarget target, bool ignoreMetadata)
     {
         this.Configuration = configuration ?? Configuration.Default;
+        this.target = target;
         this.ignoreMetadata = ignoreMetadata;
     }
 
@@ -41,26 +51,70 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
     /// <inheritdoc/>
     public Image<TPixel> Decode<TPixel>(BufferedReadStream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
-        => throw new NotSupportedException();
+    {
+        if (this.target != Cr3DecodeTarget.EmbeddedPreview)
+        {
+            throw new NotSupportedException(DevelopedMessage);
+        }
+
+        Cr3Container container = Cr3Container.Read(stream, cancellationToken);
+        if (container.Picture.Codec != Cr3PictureCodec.Jpeg)
+        {
+            throw new NotSupportedException(HevcMessage);
+        }
+
+        using IMemoryOwner<byte> jpeg = container.ReadPicture(stream, this.Configuration.MemoryAllocator);
+        Image<TPixel> image = CanonPreviewJpeg.Decode<TPixel>(this.Configuration, jpeg.Memory, "CR3", cancellationToken);
+        try
+        {
+            this.Dimensions = new Size(image.Width, image.Height);
+            this.AddMetadata(image.Metadata, container, stream, cancellationToken);
+            return image;
+        }
+        catch
+        {
+            image.Dispose();
+            throw;
+        }
+    }
 
     /// <inheritdoc/>
     public IImageInfo Identify(BufferedReadStream stream, CancellationToken cancellationToken)
     {
         Cr3Container container = Cr3Container.Read(stream, cancellationToken);
-        this.Dimensions = container.SensorInfo.ActiveArea.Size;
+        PixelTypeInfo pixelType;
 
-        var metadata = new ImageMetadata();
-        FillCr3Metadata(metadata.GetCr3Metadata(), container, stream, cancellationToken);
-        if (!this.ignoreMetadata)
+        if (this.target == Cr3DecodeTarget.EmbeddedPreview && container.Picture.Codec == Cr3PictureCodec.Jpeg)
         {
-            metadata.ExifProfile = Cr3Exif.Read(stream, container);
-            if (container.Xmp is { } xmp)
-            {
-                metadata.XmpProfile = new XmpProfile(xmp.ReadBytes(stream, MaxXmpLength));
-            }
+            using IMemoryOwner<byte> jpeg = container.ReadPicture(stream, this.Configuration.MemoryAllocator);
+            IImageInfo preview = CanonPreviewJpeg.Identify(this.Configuration, jpeg.Memory, "CR3", cancellationToken);
+            this.Dimensions = new Size(preview.Width, preview.Height);
+            pixelType = preview.PixelType;
+        }
+        else
+        {
+            this.Dimensions = container.SensorInfo.ActiveArea.Size;
+            pixelType = new PixelTypeInfo(DevelopedBitsPerPixel);
         }
 
-        return new ImageInfo(new PixelTypeInfo(DevelopedBitsPerPixel), this.Dimensions.Width, this.Dimensions.Height, metadata);
+        var metadata = new ImageMetadata();
+        this.AddMetadata(metadata, container, stream, cancellationToken);
+        return new ImageInfo(pixelType, this.Dimensions.Width, this.Dimensions.Height, metadata);
+    }
+
+    private void AddMetadata(ImageMetadata metadata, Cr3Container container, Stream stream, CancellationToken cancellationToken)
+    {
+        FillCr3Metadata(metadata.GetCr3Metadata(), container, stream, cancellationToken);
+        if (this.ignoreMetadata)
+        {
+            return;
+        }
+
+        metadata.ExifProfile = Cr3Exif.Read(stream, container);
+        if (container.Xmp is { } xmp)
+        {
+            metadata.XmpProfile = new XmpProfile(xmp.ReadBytes(stream, MaxXmpLength));
+        }
     }
 
     private static void FillCr3Metadata(Cr3Metadata cr3, Cr3Container container, Stream stream, CancellationToken cancellationToken)

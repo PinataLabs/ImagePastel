@@ -50,6 +50,14 @@ internal sealed class Cr3TestFile
     /// </summary>
     public Box TimedSample => this.Top[1];
 
+    public void SetPreview(byte[] preview)
+    {
+        Box data = this.Top[this.Top.Count - 1];
+        data.Fields = preview;
+        long end = this.ToArray().Length;
+        SetSample(this.PictureTrack, (ulong)(end - preview.Length), (uint)preview.Length);
+    }
+
     public static Cr3TestFile Create(int sensorWidth = SensorWidth, int sensorHeight = SensorHeight, int activeLeft = 4, int activeTop = 4)
     {
         var canon = new Box(

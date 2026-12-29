@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
@@ -179,6 +180,35 @@ internal sealed class Cr3Container
         }
 
         return container;
+    }
+
+    /// <summary>
+    /// Reads the bytes of the full-size picture. The stream that the container was read from must be open.
+    /// </summary>
+    /// <param name="stream">The stream of the file.</param>
+    /// <param name="allocator">The allocator for the buffer.</param>
+    /// <returns>The coded picture, which is not decoded. The caller disposes it.</returns>
+    /// <exception cref="InvalidImageContentException">The picture is too long to read, or the file ends first.</exception>
+    /// <exception cref="InvalidMemoryOperationException">The picture exceeds the allocation limit.</exception>
+    public IMemoryOwner<byte> ReadPicture(Stream stream, MemoryAllocator allocator)
+    {
+        Cr3Range data = this.Picture.Data;
+        if (data.Length > int.MaxValue)
+        {
+            throw new InvalidImageContentException($"CR3 preview of {data.Length} bytes is too long.");
+        }
+
+        IMemoryOwner<byte> owner = allocator.Allocate<byte>((int)data.Length);
+        try
+        {
+            Cr3BoxReader.Fill(stream, data.Offset, owner.Memory.Span);
+            return owner;
+        }
+        catch
+        {
+            owner.Dispose();
+            throw;
+        }
     }
 
     private static void CheckFileType(Cr3BoxReader reader, List<Cr3Box> top)
