@@ -59,16 +59,17 @@ internal class TiffEncoderEntriesCollector
         public void Process(ImageFrame frame, ImageMetadata imageMetadata)
         {
             ImageFrameMetadata frameMetadata = frame.Metadata;
-            ExifProfile frameExifProfile = frameMetadata.ExifProfile ?? new ExifProfile();
-            XmpProfile frameXmpProfile = frameMetadata.XmpProfile;
 
             // The frame's own profiles take precedence over those of the image.
             // This keeps edits to a decoded frame's profiles even after a clone, which copies the frame and image profiles separately.
+            // The image's Exif is copied, because reading and processing it changes the profile, and saving must not change the caller's metadata.
+            ExifProfile exifProfile = frameMetadata.ExifProfile ?? imageMetadata?.ExifProfile?.DeepClone() ?? new ExifProfile();
+            XmpProfile xmpProfile = frameMetadata.XmpProfile ?? imageMetadata?.XmpProfile;
             IccProfile iccProfile = frameMetadata.IccProfile ?? imageMetadata?.IccProfile;
             IptcProfile iptcProfile = frameMetadata.IptcProfile ?? imageMetadata?.IptcProfile;
 
-            this.ProcessProfiles(frameExifProfile, frameXmpProfile, iccProfile, iptcProfile);
-            this.ProcessMetadata(frameExifProfile);
+            this.ProcessProfiles(exifProfile, xmpProfile, iccProfile, iptcProfile);
+            this.ProcessMetadata(exifProfile);
 
             if (!this.Collector.Entries.Exists(t => t.Tag == ExifTag.Software))
             {
@@ -216,7 +217,7 @@ internal class TiffEncoderEntriesCollector
             foreach (IExifValue entry in exifProfile.Values)
             {
                 // todo: skip subIfd
-                if (!HasCopyableDataType(entry))
+                if (!HasCopyableDataType(entry) || !ExifWriter.HasValue(entry))
                 {
                     continue;
                 }
@@ -232,7 +233,15 @@ internal class TiffEncoderEntriesCollector
                         continue;
                 }
 
-                switch (ExifTags.GetPart(entry.Tag))
+                ExifParts entryPart = ExifTags.GetPart(entry.Tag);
+
+                // A tag that belongs to no known part is written only with all parts.
+                if (!exifProfile.Parts.HasFlag(entryPart == ExifParts.None ? ExifParts.All : entryPart))
+                {
+                    continue;
+                }
+
+                switch (entryPart)
                 {
                     case ExifParts.ExifTags:
                     case ExifParts.GpsTags:
@@ -265,7 +274,7 @@ internal class TiffEncoderEntriesCollector
                         continue;
                     }
 
-                    if (!this.Collector.Entries.Exists(t => t.Tag == entry.Tag) && entry.GetValue() != null)
+                    if (!this.Collector.Entries.Exists(t => t.Tag == entry.Tag) && ExifWriter.HasValue(entry))
                     {
                         ExifParts entryPart = ExifTags.GetPart(entry.Tag);
                         if (entryPart != ExifParts.None && exifProfile.Parts.HasFlag(entryPart))
@@ -309,7 +318,7 @@ internal class TiffEncoderEntriesCollector
                 exifProfile.RemoveValue(ExifTag.IccProfile);
             }
 
-            if (xmpProfile != null)
+            if (xmpProfile?.Data?.Length > 0)
             {
                 var xmp = new ExifByteArray(ExifTagValue.XMP, ExifDataType.Byte)
                 {
