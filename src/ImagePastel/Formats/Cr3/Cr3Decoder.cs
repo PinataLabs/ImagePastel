@@ -28,9 +28,12 @@ internal sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
     public bool IgnoreMetadata { get; set; }
 
     /// <inheritdoc/>
-    /// <exception cref="InvalidImageContentException">The file or its preview is not valid.</exception>
+    /// <exception cref="InvalidImageContentException">
+    /// The file or its preview is not valid. Or the preview's pixels exceed an allocation limit, and the inner
+    /// exception is <see cref="Memory.InvalidMemoryOperationException"/>.
+    /// </exception>
     /// <exception cref="Memory.InvalidMemoryOperationException">
-    /// The image is too large: the sensor has more than 2^28 photosites, or an allocation limit is exceeded.
+    /// The sensor has more than 2^28 photosites, or the preview's coded bytes exceed an allocation limit.
     /// </exception>
     /// <exception cref="NotSupportedException">
     /// <see cref="Target"/> is <see cref="Cr3DecodeTarget.Developed"/>. Or the file is an HDR PQ file, whose
@@ -60,7 +63,7 @@ internal sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
     /// The file is not a valid CR3 file, or <see cref="Target"/> asks for the preview and it is not valid.
     /// </exception>
     /// <exception cref="Memory.InvalidMemoryOperationException">
-    /// The image is too large: the sensor has more than 2^28 photosites, or an allocation limit is exceeded.
+    /// The sensor has more than 2^28 photosites, or the preview's coded bytes exceed an allocation limit.
     /// </exception>
     /// <exception cref="NotSupportedException">The file is a Canon RAW movie, a RAW burst or a frame taken from one.</exception>
     public IImageInfo Identify(Configuration configuration, Stream stream, CancellationToken cancellationToken)

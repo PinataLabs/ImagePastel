@@ -25,6 +25,9 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
     private const string DevelopedMessage =
         "Developing a CR3 raw image is not supported yet. Set Cr3Decoder.Target to Cr3DecodeTarget.EmbeddedPreview for the camera's JPEG. An HDR PQ file has no JPEG: its preview is HEVC, which is not supported.";
 
+    private const string DevelopedHevcMessage =
+        "Developing a CR3 raw image is not supported yet, and this HDR PQ file's embedded preview is HEVC, which is not supported either. Identify still reads the file and its metadata.";
+
     private const string HevcMessage =
         "Cr3DecodeTarget.EmbeddedPreview cannot read this CR3 file: it is an HDR PQ file, whose embedded preview is HEVC, and HEVC is not supported. Identify still reads its metadata.";
 
@@ -52,13 +55,15 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
     public Image<TPixel> Decode<TPixel>(BufferedReadStream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
+        // Read first, for both targets: "not supported" is said only of a file that is valid.
+        Cr3Container container = Cr3Container.Read(stream, cancellationToken);
+        bool jpegPreview = container.Picture.Codec == Cr3PictureCodec.Jpeg;
         if (this.target != Cr3DecodeTarget.EmbeddedPreview)
         {
-            throw new NotSupportedException(DevelopedMessage);
+            throw new NotSupportedException(jpegPreview ? DevelopedMessage : DevelopedHevcMessage);
         }
 
-        Cr3Container container = Cr3Container.Read(stream, cancellationToken);
-        if (container.Picture.Codec != Cr3PictureCodec.Jpeg)
+        if (!jpegPreview)
         {
             throw new NotSupportedException(HevcMessage);
         }

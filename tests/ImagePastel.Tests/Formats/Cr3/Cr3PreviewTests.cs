@@ -6,6 +6,7 @@ using System.Buffers;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats;
@@ -93,6 +94,9 @@ public class Cr3PreviewTests
         Assert.Contains("Cr3DecodeTarget.EmbeddedPreview", exception.Message, StringComparison.Ordinal);
 
         stream.Position = 0;
+        AssertHevcWithoutAdvice(Assert.Throws<NotSupportedException>(() => new Cr3Decoder().Decode(configuration, stream, CancellationToken)));
+
+        stream.Position = 0;
         IImageInfo info = decoder.Identify(configuration, stream, CancellationToken);
         Assert.Equal((expected.Width, expected.Height), (info.Width, info.Height));
         Assert.NotEmpty(info.Metadata.ExifProfile.Values);
@@ -115,6 +119,48 @@ public class Cr3PreviewTests
             Assert.Contains("Cr3Decoder.Target", exception.Message, StringComparison.Ordinal);
             Assert.Contains("Cr3DecodeTarget.EmbeddedPreview", exception.Message, StringComparison.Ordinal);
         }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(200)]
+    [InlineData(-1)]
+    public void Decode_DefaultTargetOnACutFile_ThrowsInvalidContent(int length)
+    {
+        byte[] bytes = Build(Jpeg());
+        byte[] cut = bytes.AsSpan(0, length < 0 ? bytes.Length + length : length).ToArray();
+
+        Assert.Throws<InvalidImageContentException>(
+            () => new Cr3Decoder().Decode(Configuration.CreateDefaultInstance(), new MemoryStream(cut), CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("CanonCRM0001/02.09.00/00.00.00", "movie")]
+    [InlineData("CanonCR3_001/01.09.00/01.00.00", "burst")]
+    public void Decode_MovieOrBurst_SaysWhichItIs(string version, string what)
+    {
+        var file = Cr3TestFile.Create();
+        file.Canon.Child("CNCV").Fields = Encoding.ASCII.GetBytes(version);
+        byte[] bytes = file.ToArray();
+
+        foreach (Cr3DecodeTarget target in Enum.GetValues<Cr3DecodeTarget>())
+        {
+            NotSupportedException exception = Assert.Throws<NotSupportedException>(
+                () => new Cr3Decoder { Target = target }.Decode(Configuration.CreateDefaultInstance(), new MemoryStream(bytes), CancellationToken));
+            Assert.Contains(what, exception.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("EmbeddedPreview", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Decode_DefaultTargetOnAnHevcPreview_DoesNotAdviseThePreview()
+    {
+        var file = Cr3TestFile.Create();
+        file.PictureTrack.Child("mdia").Child("minf").Child("stbl").Child("stsd").Child("CRAW").Child("JPEG").Type = "HEVC";
+        byte[] bytes = file.ToArray();
+
+        AssertHevcWithoutAdvice(Assert.Throws<NotSupportedException>(
+            () => new Cr3Decoder().Decode(Configuration.CreateDefaultInstance(), new MemoryStream(bytes), CancellationToken)));
     }
 
     [Fact]
@@ -200,19 +246,38 @@ public class Cr3PreviewTests
     }
 
     [Fact]
-    public void Decode_Canceled_Throws()
+    public void Decode_PreviewPixelsOverTheAllocationLimit_ThrowsInvalidContentWrappingIt()
+    {
+        using var large = new Image<Rgb24>(1024, 1024);
+        byte[] bytes = Build(Encode(large));
+        Configuration configuration = Configuration.CreateDefaultInstance();
+        configuration.MemoryAllocator = MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = 1 });
+        var decoder = new Cr3Decoder { Target = Cr3DecodeTarget.EmbeddedPreview };
+
+        InvalidImageContentException exception = Assert.Throws<InvalidImageContentException>(
+            () => decoder.Decode(configuration, new MemoryStream(bytes), CancellationToken));
+
+        Assert.IsType<InvalidMemoryOperationException>(exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Decode_Canceled_Throws(bool preview)
     {
         byte[] bytes = Build(Jpeg());
         using var source = new CancellationTokenSource();
         source.Cancel();
-        var decoder = new Cr3Decoder { Target = Cr3DecodeTarget.EmbeddedPreview };
+        var decoder = new Cr3Decoder { Target = Target(preview) };
 
         Assert.ThrowsAny<OperationCanceledException>(
             () => decoder.Decode(Configuration.CreateDefaultInstance(), new MemoryStream(bytes), source.Token));
     }
 
-    [Fact]
-    public void Decode_Preview_DoesNotReadTheRawImage()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Decode_EitherTarget_DoesNotReadTheRawImage(bool preview)
     {
         const int RawLength = 8 << 20;
         byte[] jpeg = Jpeg();
@@ -225,9 +290,21 @@ public class Cr3PreviewTests
         Cr3TestFile.SetSample(file.RawTrack, (ulong)(start + jpeg.Length), RawLength);
         using var stream = new CountingStream(file.ToArray());
 
-        new Cr3Decoder { Target = Cr3DecodeTarget.EmbeddedPreview }.Decode(Configuration.CreateDefaultInstance(), stream, CancellationToken).Dispose();
+        Exception exception = Record.Exception(
+            () => new Cr3Decoder { Target = Target(preview) }.Decode(Configuration.CreateDefaultInstance(), stream, CancellationToken).Dispose());
 
-        Assert.InRange(stream.BytesRead, jpeg.Length, RawLength / 8);
+        Assert.Equal(!preview, exception is NotSupportedException);
+        Assert.InRange(stream.BytesRead, 1, RawLength / 8);
+    }
+
+    private static Cr3DecodeTarget Target(bool preview)
+        => preview ? Cr3DecodeTarget.EmbeddedPreview : Cr3DecodeTarget.Developed;
+
+    private static void AssertHevcWithoutAdvice(NotSupportedException exception)
+    {
+        Assert.Contains("HEVC", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Identify", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("EmbeddedPreview", exception.Message, StringComparison.Ordinal);
     }
 
     private static byte[] Jpeg()
