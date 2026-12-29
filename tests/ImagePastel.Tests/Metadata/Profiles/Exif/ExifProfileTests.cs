@@ -477,6 +477,28 @@ public class ExifProfileTests
         }
     }
 
+    [Theory]
+    [InlineData(TestImageWriteFormat.Jpeg)]
+    [InlineData(TestImageWriteFormat.Png)]
+    [InlineData(TestImageWriteFormat.WebpLossless)]
+    [InlineData(TestImageWriteFormat.WebpLossy)]
+    [InlineData(TestImageWriteFormat.Tiff)]
+    public void EmptyUcs2String_IsNotWritten(TestImageWriteFormat imageFormat)
+    {
+        var image = new Image<Rgba32>(1, 1);
+        image.Metadata.ExifProfile = new ExifProfile();
+        image.Metadata.ExifProfile.SetValue(ExifTag.Make, "make");
+        image.Metadata.ExifProfile.SetValue(ExifTag.XPTitle, string.Empty);
+        image.Metadata.ExifProfile.SetValue(ExifTag.XPComment, "comment");
+
+        using Image<Rgba32> reloadedImage = WriteAndRead(image, imageFormat);
+
+        ExifProfile actual = reloadedImage.Metadata.ExifProfile ?? reloadedImage.Frames.RootFrame.Metadata.ExifProfile;
+        Assert.Equal("make", actual.GetValue(ExifTag.Make)?.Value);
+        Assert.Equal("comment", actual.GetValue(ExifTag.XPComment)?.Value);
+        Assert.Null(actual.GetValue(ExifTag.XPTitle));
+    }
+
     [Fact]
     public void ProfileToByteArray()
     {

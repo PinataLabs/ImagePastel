@@ -2,9 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using PinataLabs.ImagePastel.Common.Helpers;
@@ -702,6 +704,67 @@ public class TiffMetadataTests
     }
 
     [Fact]
+    public void Encode_EmptyValueForEveryTag_WritesNoEntryWithoutValues()
+    {
+        var profile = new ExifProfile();
+        foreach (PropertyInfo property in typeof(ExifTag).GetProperties(BindingFlags.Public | BindingFlags.Static))
+        {
+            Type valueType = property.PropertyType.GenericTypeArguments[0];
+            object emptyValue = valueType == typeof(string)
+                ? string.Empty
+                : valueType.IsArray ? Array.CreateInstance(valueType.GetElementType(), 0) : null;
+            var tag = (ExifTag)property.GetValue(null);
+            if (emptyValue is not null && ExifValues.Create(tag) is not null)
+            {
+                profile.SetValueInternal(tag, emptyValue);
+            }
+        }
+
+        Assert.Contains(profile.Values, v => v.Tag == ExifTag.XPTitle);
+        Assert.Contains(profile.Values, v => v.Tag == ExifTag.MakerNote);
+        using var source = new Image<Rgb24>(8, 8);
+        source.Metadata.ExifProfile = profile;
+
+        byte[] tiff = EncodeTiff(source);
+
+        Assert.DoesNotContain(ReadFirstIfd(tiff), e => e.Count == 0);
+        using Image<Rgb24> image = Image.Load<Rgb24>(tiff);
+        ImageComparer.Exact.VerifySimilarity(source, image);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Encode_EmptyProfile_WritesNoEntryWithoutValues(bool hasXmp, bool hasIptc, bool hasIcc)
+    {
+        using var source = new Image<Rgb24>(8, 8);
+        source.Metadata.XmpProfile = hasXmp ? new XmpProfile(Array.Empty<byte>()) : null;
+        source.Metadata.IptcProfile = hasIptc ? new IptcProfile() : null;
+        source.Metadata.IccProfile = hasIcc ? new IccProfile(Array.Empty<byte>()) : null;
+
+        byte[] tiff = EncodeTiff(source);
+
+        Assert.DoesNotContain(ReadFirstIfd(tiff), e => e.Count == 0);
+        using Image<Rgb24> image = Image.Load<Rgb24>(tiff);
+        ImageComparer.Exact.VerifySimilarity(source, image);
+    }
+
+    [Theory]
+    [InlineData((ushort)ExifTagValue.InteroperabilityIFD)]
+    [InlineData((ushort)ExifTagValue.GlobalParametersIFD)]
+    public void Encode_ImageExifWithDirectoryPointer_LeavesItOut(ushort pointerTag)
+    {
+        var pointer = new ExifLong((ExifTagValue)pointerTag) { Value = 8 };
+        using var source = new Image<Rgba32>(8, 8);
+        source.Metadata.ExifProfile = new ExifProfile(new List<IExifValue> { pointer }, Array.Empty<ExifTag>());
+
+        byte[] tiff = EncodeTiff(source);
+
+        Assert.DoesNotContain(ReadFirstIfd(tiff), e => e.Tag == pointerTag);
+    }
+
+    [Fact]
     public void Encode_ImageExifThatWasNotRead_KeepsItsBytes()
     {
         // Once the values of a profile are read, ToByteArray writes only those, so it loses the thumbnail. The extra byte stands for it.
@@ -844,6 +907,20 @@ public class TiffMetadataTests
         var image = new Image<Rgba32>(8, 8);
         image.Metadata.IccProfile = new IccProfile(iccBytes);
         return image;
+    }
+
+    private static List<(ushort Tag, uint Count)> ReadFirstIfd(ReadOnlySpan<byte> tiff)
+    {
+        var entries = new List<(ushort Tag, uint Count)>();
+        ReadOnlySpan<byte> ifd = tiff.Slice(BinaryPrimitives.ReadInt32LittleEndian(tiff.Slice(4)));
+        int entryCount = BinaryPrimitives.ReadUInt16LittleEndian(ifd);
+        for (int i = 0; i < entryCount; i++)
+        {
+            ReadOnlySpan<byte> entry = ifd.Slice(2 + (i * 12), 12);
+            entries.Add((BinaryPrimitives.ReadUInt16LittleEndian(entry), BinaryPrimitives.ReadUInt32LittleEndian(entry.Slice(4))));
+        }
+
+        return entries;
     }
 
     private static byte[] EncodeTiff(Image image)

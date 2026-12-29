@@ -204,6 +204,19 @@ internal class TiffEncoderEntriesCollector
         }
 
         /// <summary>
+        /// Gets a value indicating whether the tag is the offset of a directory.
+        /// The offset is only valid in the source file, so these tags are never copied from the source profile.
+        /// </summary>
+        /// <param name="tag">The tag.</param>
+        /// <returns><see langword="true"/> if the tag points to a directory.</returns>
+        private static bool IsDirectoryPointer(ExifTag tag)
+            => (ExifTagValue)(ushort)tag is ExifTagValue.SubIFDOffset
+                or ExifTagValue.GPSIFDOffset
+                or ExifTagValue.SubIFDs
+                or ExifTagValue.InteroperabilityIFD
+                or ExifTagValue.GlobalParametersIFD;
+
+        /// <summary>
         /// Gets a value indicating whether the field type can be written to a TIFF file.
         /// The BigTIFF types Long8, SignedLong8 and Ifd8 are not TIFF 6.0 types, and IFD offsets would point into the source file.
         /// </summary>
@@ -216,17 +229,13 @@ internal class TiffEncoderEntriesCollector
         {
             foreach (IExifValue entry in exifProfile.Values)
             {
-                // todo: skip subIfd
-                if (!HasCopyableDataType(entry) || !ExifWriter.HasValue(entry))
+                if (IsDirectoryPointer(entry.Tag) || !HasCopyableDataType(entry) || !ExifWriter.HasValue(entry))
                 {
                     continue;
                 }
 
                 switch ((ExifTagValue)(ushort)entry.Tag)
                 {
-                    case ExifTagValue.SubIFDOffset:
-                    case ExifTagValue.GPSIFDOffset:
-                    case ExifTagValue.SubIFDs:
                     case ExifTagValue.XMP:
                     case ExifTagValue.IPTC:
                     case ExifTagValue.IccProfile:
@@ -269,7 +278,7 @@ internal class TiffEncoderEntriesCollector
             {
                 foreach (IExifValue entry in exifProfile.Values)
                 {
-                    if (IsImageDataTag(entry.Tag) || !HasCopyableDataType(entry))
+                    if (IsImageDataTag(entry.Tag) || IsDirectoryPointer(entry.Tag) || !HasCopyableDataType(entry))
                     {
                         continue;
                     }
@@ -289,9 +298,9 @@ internal class TiffEncoderEntriesCollector
                 exifProfile.RemoveValue(ExifTag.SubIFDOffset);
             }
 
-            if (iptcProfile != null)
+            iptcProfile?.UpdateData();
+            if (iptcProfile?.Data.Length > 0)
             {
-                iptcProfile.UpdateData();
                 var iptc = new ExifByteArray(ExifTagValue.IPTC, ExifDataType.Byte)
                 {
                     Value = iptcProfile.Data
@@ -304,11 +313,12 @@ internal class TiffEncoderEntriesCollector
                 exifProfile.RemoveValue(ExifTag.IPTC);
             }
 
-            if (iccProfile != null)
+            byte[] iccData = iccProfile?.ToByteArray();
+            if (iccData?.Length > 0)
             {
                 var icc = new ExifByteArray(ExifTagValue.IccProfile, ExifDataType.Undefined)
                 {
-                    Value = iccProfile.ToByteArray()
+                    Value = iccData
                 };
 
                 this.Collector.AddOrReplace(icc);
