@@ -245,8 +245,6 @@ public class XmpProfileTests
     [Theory]
     [InlineData("<a>\n  <b> </b>\t<c xml:space='preserve'> <d/> </c>\r\n  text  <e/>\n</a>")]
     [InlineData("\uFEFF<?xpacket begin='\uFEFF'?><!-- c --><x:a xmlns:x='u' x:b='1&#10;2'><![CDATA[ <z> ]]>&lt;</x:a><?xpacket end='w'?>  \n")]
-    [InlineData("<!DOCTYPE a [<!ENTITY t 'text'><!ENTITY e ' <b c=\"&t;\">&t;</b> '>]><a>&e; <d/>&e;</a>")]
-    [InlineData("<!DOCTYPE a [<!ATTLIST a b CDATA 'default'>]><a/>")]
     public void GetDocument_WithinDepthLimit_MatchesXDocumentLoad(string xml)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
@@ -288,17 +286,24 @@ public class XmpProfileTests
         Assert.Contains("256", exception.Message);
     }
 
+    [Theory]
+    [InlineData("<!DOCTYPE a><a/>")]
+    [InlineData("<!DOCTYPE a SYSTEM 'a.dtd'><a/>")]
+    [InlineData("<!DOCTYPE a [<!ENTITY t 'text'><!ENTITY e ' <b c=\"&t;\">&t;</b> '>]><a>&e; <d/>&e;</a>")]
+    [InlineData("<!DOCTYPE a [<!ATTLIST a b CDATA 'default'>]><a/>")]
+    [InlineData("\uFEFF<?xpacket begin='\uFEFF'?><!-- c -->\n<!DOCTYPE a><a/>")]
+    public void GetDocument_DocumentTypeDeclaration_Throws(string xml)
+        => Assert.Throws<XmlException>(() => CreateProfile(xml).GetDocument());
+
     [Fact]
-    public void GetDocument_ElementsFromEntities_CountTowardsDepthLimit()
+    public void GetDocument_ManyDefaultAttributes_Throws()
     {
-        const string dtd = "<!DOCTYPE a [<!ENTITY inner '<c/>'><!ENTITY outer '<b>&inner;</b>'>]>";
+        const int count = 4000;
+        string attributes = string.Concat(Enumerable.Range(0, count).Select(i => $"a{i} CDATA ''\n"));
+        string elements = string.Concat(Enumerable.Repeat("<b/>", count));
+        XmpProfile profile = CreateProfile($"<!DOCTYPE a [<!ATTLIST b {attributes}>]><a>{elements}</a>");
 
-        XDocument document = CreateProfile(dtd + NestedXml(254, "&outer;")).GetDocument();
-        XmlException exception = Assert.Throws<XmlException>(
-            () => CreateProfile(dtd + NestedXml(255, "&outer;")).GetDocument());
-
-        Assert.Equal(256, document.Descendants().Count());
-        Assert.Contains("256", exception.Message);
+        Assert.Throws<XmlException>(() => profile.GetDocument());
     }
 
     [Fact]
