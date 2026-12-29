@@ -28,7 +28,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// <summary>
     /// Initializes a new instance of the <see cref="XmpProfile"/> class.
     /// </summary>
-    /// <param name="data">The UTF8 encoded byte array to read the XMP profile from.</param>
+    /// <param name="data">The XMP packet, in UTF-8, or in UTF-16 with a byte order mark.</param>
     public XmpProfile(byte[] data) => this.Data = data;
 
     /// <summary>
@@ -50,6 +50,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 
     /// <summary>
     /// Gets the raw XML document containing the XMP profile.
+    /// NUL and U+000F characters at the end of the profile are ignored.
     /// </summary>
     /// <returns>The <see cref="XDocument"/></returns>
     /// <exception cref="XmlException">
@@ -63,15 +64,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
             return null;
         }
 
-        // Strip leading whitespace, as the XmlReader doesn't like them.
-        int count = byteArray.Length;
-        for (int i = count - 1; i > 0; i--)
-        {
-            if (byteArray[i] is 0 or 0x0f)
-            {
-                count--;
-            }
-        }
+        int count = GetLengthWithoutPadding(byteArray);
 
         // XDocument.Load parses a DTD, and takes quadratic time in the nesting depth, so check for both first.
         using (StreamReader checkReader = OpenText(byteArray, count))
@@ -96,6 +89,33 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 
     /// <inheritdoc/>
     public XmpProfile DeepClone() => new(this);
+
+    private static int GetLengthWithoutPadding(byte[] data)
+    {
+        int count = data.Length;
+        bool littleEndian = data is [0xFF, 0xFE, ..];
+        bool bigEndian = data is [0xFE, 0xFF, ..];
+        if (!littleEndian && !bigEndian)
+        {
+            while (count > 0 && data[count - 1] is 0 or 0x0F)
+            {
+                count--;
+            }
+
+            return count;
+        }
+
+        // Remove whole characters, because the '>' at the end of the XML is 3E 00 in little-endian.
+        // The byte order mark ends the loop.
+        int low = littleEndian ? 2 : 1;
+        int high = littleEndian ? 1 : 2;
+        while (data[count - high] == 0 && data[count - low] is 0 or 0x0F)
+        {
+            count -= 2;
+        }
+
+        return count;
+    }
 
     private static StreamReader OpenText(byte[] data, int count)
         => new(new MemoryStream(data, 0, count), Encoding.UTF8);

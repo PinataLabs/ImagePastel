@@ -133,6 +133,8 @@
 
 - **`XmpProfile.GetDocument()` refuses XML that has a document type declaration (DTD) or nests elements more than 256 levels deep.** A hostile image could hold the caller for many seconds with a 700 KB packet of nested elements, or with a much smaller one that declares thousands of default attributes in a DTD. Such XML now throws `XmlException`, as malformed XML does. Images with such a packet still load, and saving them does not change it ([#602](https://github.com/PinataLabs/ImagePastel/issues/602)).
 
+- **`XmpProfile.GetDocument()` reads UTF-16 XMP.** XMP in UTF-16 with a byte order mark threw `XmlException`, because the method removed one byte from the end for every zero byte in the packet. It now removes only NUL and U+000F characters at the very end. The limits on nesting and DTDs apply to UTF-16 too ([#612](https://github.com/PinataLabs/ImagePastel/issues/612)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
