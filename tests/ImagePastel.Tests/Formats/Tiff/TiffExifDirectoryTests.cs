@@ -115,6 +115,7 @@ public class TiffExifDirectoryTests
     // Tags of Exif 2.21 and later that ExifTagValue does not have, and a private tag.
     [Theory]
     [InlineData(0x001F, GpsPointer)]
+    [InlineData(0x9287, ExifPointer)]
     [InlineData(0xA410, ExifPointer)]
     [InlineData(0xA436, ExifPointer)]
     [InlineData(0xA43C, ExifPointer)]

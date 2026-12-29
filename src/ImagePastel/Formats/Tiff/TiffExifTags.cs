@@ -59,8 +59,8 @@ internal static class TiffExifTags
             // GPSHPositioningError.
             0x001F => ExifParts.GpsTags,
 
-            // DevelopmentType to NoiseReduction, ImageTitle to MetadataEditingSoftware, the CompositeImage tags and Gamma.
-            (>= 0xA40D and <= 0xA412) or (>= 0xA436 and <= 0xA43C) or (>= 0xA460 and <= 0xA462) or 0xA500 => ExifParts.ExifTags,
+            // LearningOptOutIn, DevelopmentType to NoiseReduction, ImageTitle to MetadataEditingSoftware, the CompositeImage tags and Gamma.
+            0x9287 or (>= 0xA40D and <= 0xA412) or (>= 0xA436 and <= 0xA43C) or (>= 0xA460 and <= 0xA462) or 0xA500 => ExifParts.ExifTags,
             _ => ExifParts.IfdTags
         };
     }
