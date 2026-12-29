@@ -306,6 +306,91 @@ public class XmpProfileTests
         Assert.Throws<XmlException>(() => profile.GetDocument());
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("\0")]
+    [InlineData("\u000F")]
+    [InlineData("\0\u000F\0\0")]
+    [InlineData(" \n\0\0")]
+    public void GetDocument_PaddingAtEnd_IsIgnored(string padding)
+    {
+        const string xml = "<x>\u0F00<a>one</a><b>\u0100</b></x>";
+
+        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            XDocument document = CreateProfile(xml + padding, encoding).GetDocument();
+
+            Assert.Equal(xml, document.ToString(SaveOptions.DisableFormatting));
+        }
+    }
+
+    [Theory]
+    [InlineData("<a>\0</a>")]
+    [InlineData("<a/>\0 ")]
+    [InlineData("<a/>\0\u000F\n\0")]
+    public void GetDocument_PaddingCharacterBeforeEnd_Throws(string xml)
+    {
+        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            Assert.Throws<XmlException>(() => CreateProfile(xml, encoding).GetDocument());
+        }
+    }
+
+    [Theory]
+    [InlineData(new byte[0])]
+    [InlineData(new byte[] { 0 })]
+    [InlineData(new byte[] { 0, 0x0F, 0 })]
+    [InlineData(new byte[] { 0xFF })]
+    [InlineData(new byte[] { 0xFF, 0xFE })]
+    [InlineData(new byte[] { 0xFE, 0xFF, 0 })]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0, 0, 0 })]
+    public void GetDocument_NoText_Throws(byte[] data)
+        => Assert.Throws<XmlException>(() => new XmpProfile(data).GetDocument());
+
+    [Fact]
+    public void GetDocument_JpegWithPaddingByteAfterXmp_Loads()
+    {
+        IImageInfo info = Image.Identify(TestFile.GetInputFileFullPath(TestImages.Jpeg.Issues.NoEoiProgressive517));
+
+        Assert.Equal(0, info.Metadata.XmpProfile.Data[^1]);
+        XmpProfileContainsExpectedValues(info.Metadata.XmpProfile);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetDocument_Utf16_HasSameLimits(bool bigEndian)
+    {
+        var encoding = new UnicodeEncoding(bigEndian, byteOrderMark: true);
+
+        Assert.Equal(256, CreateProfile(NestedXml(256), encoding).GetDocument().Descendants().Count());
+
+        XmlException exception = Assert.Throws<XmlException>(() => CreateProfile(NestedXml(257), encoding).GetDocument());
+        Assert.Contains("256", exception.Message);
+
+        Assert.Throws<XmlException>(() => CreateProfile("<!DOCTYPE a><a/>", encoding).GetDocument());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Utf16Xmp_IsSavedUnchangedAndLoads(bool bigEndian)
+    {
+        const string xml = "<x:xmpmeta xmlns:x='adobe:ns:meta/'></x:xmpmeta>\0";
+        byte[] data = CreateProfile(xml, new UnicodeEncoding(bigEndian, byteOrderMark: true)).Data;
+
+        foreach (IImageEncoder encoder in new IImageEncoder[] { new PngEncoder(), new WebpEncoder(), new JpegEncoder() })
+        {
+            var image = new Image<Rgba32>(1, 1);
+            image.Metadata.XmpProfile = new XmpProfile(data);
+
+            using Image<Rgba32> reloadedImage = WriteAndRead(image, encoder);
+
+            XmpProfileContainsExpectedValues(reloadedImage.Metadata.XmpProfile);
+            Assert.Equal(data, reloadedImage.Metadata.XmpProfile.ToByteArray());
+        }
+    }
+
     [Fact]
     public void DeeplyNestedXmp_IsCopiedAndSavedUnchanged()
     {
@@ -330,6 +415,9 @@ public class XmpProfileTests
     }
 
     private static XmpProfile CreateProfile(string xml) => new(Encoding.UTF8.GetBytes(xml));
+
+    private static XmpProfile CreateProfile(string xml, Encoding encoding)
+        => new(encoding.GetPreamble().Concat(encoding.GetBytes(xml)).ToArray());
 
     private static string NestedXml(int depth, string content = "")
         => string.Concat(Enumerable.Repeat("<a>", depth)) + content + string.Concat(Enumerable.Repeat("</a>", depth));
