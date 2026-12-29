@@ -3,8 +3,10 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Xml;
 using System.Xml.Linq;
 using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Gif;
@@ -229,6 +231,90 @@ public class XmpProfileTests
         Assert.Equal(original.Data, actual.Data);
     }
 
+    [Fact]
+    public void GetDocument_NullData_ReturnsNull() => Assert.Null(new XmpProfile().GetDocument());
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<a>")]
+    [InlineData("<a></b>")]
+    [InlineData("<a>&undefined;</a>")]
+    public void GetDocument_MalformedXml_Throws(string xml)
+        => Assert.Throws<XmlException>(() => CreateProfile(xml).GetDocument());
+
+    [Theory]
+    [InlineData("<a>\n  <b> </b>\t<c xml:space='preserve'> <d/> </c>\r\n  text  <e/>\n</a>")]
+    [InlineData("\uFEFF<?xpacket begin='\uFEFF'?><!-- c --><x:a xmlns:x='u' x:b='1&#10;2'><![CDATA[ <z> ]]>&lt;</x:a><?xpacket end='w'?>  \n")]
+    [InlineData("<!DOCTYPE a [<!ENTITY t 'text'><!ENTITY e ' <b c=\"&t;\">&t;</b> '>]><a>&e; <d/>&e;</a>")]
+    [InlineData("<!DOCTYPE a [<!ATTLIST a b CDATA 'default'>]><a/>")]
+    public void GetDocument_WithinDepthLimit_MatchesXDocumentLoad(string xml)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        XDocument expected = XDocument.Load(reader);
+
+        XDocument actual = CreateProfile(xml).GetDocument();
+
+        Assert.True(XNode.DeepEquals(expected, actual));
+        Assert.Equal(expected.ToString(SaveOptions.DisableFormatting), actual.ToString(SaveOptions.DisableFormatting));
+    }
+
+    [Fact]
+    public void GetDocument_AtDepthLimit_Loads()
+    {
+        XDocument document = CreateProfile(NestedXml(256, "text")).GetDocument();
+
+        Assert.Equal(256, document.Descendants().Count());
+        Assert.Equal("text", document.Root.Value);
+    }
+
+    [Theory]
+    [InlineData(257)]
+    [InlineData(100_000)]
+    public void GetDocument_AboveDepthLimit_Throws(int depth)
+    {
+        XmlException exception = Assert.Throws<XmlException>(() => CreateProfile(NestedXml(depth)).GetDocument());
+
+        Assert.Contains("256", exception.Message);
+    }
+
+    [Fact]
+    public void GetDocument_AboveDepthLimit_StopsBeforeLaterContent()
+    {
+        string xml = string.Concat(Enumerable.Repeat("<a>", 257)) + "</malformed>";
+
+        XmlException exception = Assert.Throws<XmlException>(() => CreateProfile(xml).GetDocument());
+
+        Assert.Contains("256", exception.Message);
+    }
+
+    [Fact]
+    public void GetDocument_ElementsFromEntities_CountTowardsDepthLimit()
+    {
+        const string dtd = "<!DOCTYPE a [<!ENTITY inner '<c/>'><!ENTITY outer '<b>&inner;</b>'>]>";
+
+        XDocument document = CreateProfile(dtd + NestedXml(254, "&outer;")).GetDocument();
+        XmlException exception = Assert.Throws<XmlException>(
+            () => CreateProfile(dtd + NestedXml(255, "&outer;")).GetDocument());
+
+        Assert.Equal(256, document.Descendants().Count());
+        Assert.Contains("256", exception.Message);
+    }
+
+    [Fact]
+    public void DeeplyNestedXmp_IsCopiedAndSavedUnchanged()
+    {
+        byte[] data = Encoding.UTF8.GetBytes(NestedXml(1000));
+        var image = new Image<Rgba32>(1, 1);
+        image.Metadata.XmpProfile = new XmpProfile(data);
+
+        Assert.Equal(data, image.Metadata.XmpProfile.ToByteArray());
+
+        using Image<Rgba32> reloadedImage = WriteAndRead(image, new PngEncoder());
+
+        Assert.Equal(data, reloadedImage.Metadata.XmpProfile.ToByteArray());
+    }
+
     private static void XmpProfileContainsExpectedValues(XmpProfile xmp)
     {
         Assert.NotNull(xmp);
@@ -237,6 +323,11 @@ public class XmpProfileTests
         Assert.Equal("xmpmeta", document.Root.Name.LocalName);
         Assert.Equal("adobe:ns:meta/", document.Root.Name.NamespaceName);
     }
+
+    private static XmpProfile CreateProfile(string xml) => new(Encoding.UTF8.GetBytes(xml));
+
+    private static string NestedXml(int depth, string content = "")
+        => string.Concat(Enumerable.Repeat("<a>", depth)) + content + string.Concat(Enumerable.Repeat("</a>", depth));
 
     private static XmpProfile CreateMinimalXmlProfile()
     {
