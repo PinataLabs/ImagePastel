@@ -15,17 +15,7 @@ internal sealed class Cr3Metadata : IDeepCloneable
     {
     }
 
-    private Cr3Metadata(Cr3Metadata other)
-    {
-        this.RawKind = other.RawKind;
-        this.SensorSize = other.SensorSize;
-        this.ActiveArea = other.ActiveArea;
-        this.CfaPattern = other.CfaPattern;
-        this.BitsPerSample = other.BitsPerSample;
-        this.AsShotWhiteBalance = other.AsShotWhiteBalance;
-        this.WhiteBalanceSource = other.WhiteBalanceSource;
-        this.BlackLevels = other.BlackLevels;
-    }
+    private Cr3Metadata(Cr3Metadata other) => this.CopyFrom(other);
 
     public Cr3RawKind RawKind { get; set; }
 
@@ -62,6 +52,22 @@ internal sealed class Cr3Metadata : IDeepCloneable
     /// could be the other way round.
     /// </summary>
     public Vector4? BlackLevels { get; set; }
+
+    /// <summary>
+    /// Takes every value of another instance.
+    /// </summary>
+    /// <param name="other">The instance to copy.</param>
+    public void CopyFrom(Cr3Metadata other)
+    {
+        this.RawKind = other.RawKind;
+        this.SensorSize = other.SensorSize;
+        this.ActiveArea = other.ActiveArea;
+        this.CfaPattern = other.CfaPattern;
+        this.BitsPerSample = other.BitsPerSample;
+        this.AsShotWhiteBalance = other.AsShotWhiteBalance;
+        this.WhiteBalanceSource = other.WhiteBalanceSource;
+        this.BlackLevels = other.BlackLevels;
+    }
 
     /// <inheritdoc/>
     public IDeepCloneable DeepClone() => new Cr3Metadata(this);

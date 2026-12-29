@@ -7,7 +7,7 @@ using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading;
-using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Canon;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components.Decoder.Lossless;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.IO;
@@ -85,7 +85,7 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         if (this.target == Cr2DecodeTarget.EmbeddedPreview)
         {
             using IMemoryOwner<byte> preview = container.ReadPreview(stream, this.Configuration.MemoryAllocator);
-            IImageInfo previewInfo = IdentifyJpeg(this.Configuration, preview.Memory, cancellationToken);
+            IImageInfo previewInfo = CanonPreviewJpeg.Identify(this.Configuration, preview.Memory, "CR2", cancellationToken);
             this.Dimensions = new Size(previewInfo.Width, previewInfo.Height);
             return new ImageInfo(previewInfo.PixelType, previewInfo.Width, previewInfo.Height, this.CreateMetadata(container, null, null));
         }
@@ -116,36 +116,11 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
     public RawMosaic DecodeMosaic(BufferedReadStream stream, CancellationToken cancellationToken)
         => this.DecodeMosaic(Cr2Container.Read(stream, this.Configuration.MemoryAllocator), stream, cancellationToken);
 
-    private static IImageInfo IdentifyJpeg(Configuration configuration, ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var stream = new ReadOnlyMemoryStream(jpeg);
-            return new JpegDecoder { IgnoreMetadata = true }.Identify(configuration, stream, cancellationToken);
-        }
-        catch (Exception ex) when (ex is NotSupportedException or (ImageFormatException and not InvalidImageContentException))
-        {
-            throw new InvalidImageContentException("CR2 embedded preview is not a JPEG that can be read.", ex);
-        }
-    }
-
     private Image<TPixel> DecodePreview<TPixel>(Cr2Container container, BufferedReadStream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
         using IMemoryOwner<byte> jpeg = container.ReadPreview(stream, this.Configuration.MemoryAllocator);
-        Image<TPixel> image;
-        try
-        {
-            using var jpegStream = new ReadOnlyMemoryStream(jpeg.Memory);
-
-            // The preview's own metadata is not read: its Exif is replaced by the container's below, and an
-            // Exif of any size would be parsed without a budget.
-            image = new JpegDecoder { IgnoreMetadata = true }.Decode<TPixel>(this.Configuration, jpegStream, cancellationToken);
-        }
-        catch (Exception ex) when (ex is NotSupportedException or (ImageFormatException and not InvalidImageContentException))
-        {
-            throw new InvalidImageContentException("CR2 embedded preview is not a JPEG that can be read.", ex);
-        }
+        Image<TPixel> image = CanonPreviewJpeg.Decode<TPixel>(this.Configuration, jpeg.Memory, "CR2", cancellationToken);
 
         this.Dimensions = new Size(image.Width, image.Height);
         this.AddMetadata(image.Metadata, container, null, null);
