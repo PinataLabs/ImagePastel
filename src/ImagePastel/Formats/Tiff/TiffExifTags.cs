@@ -38,6 +38,34 @@ internal static class TiffExifTags
             or ExifTagValue.ImageSourceData;
 
     /// <summary>
+    /// Gets the directory of a TIFF file that the tag belongs in.
+    /// </summary>
+    /// <param name="tag">The tag.</param>
+    /// <returns>
+    /// <see cref="ExifParts.ExifTags"/> or <see cref="ExifParts.GpsTags"/> for a tag of the Exif or the GPS directory,
+    /// and <see cref="ExifParts.IfdTags"/> for every other tag, private tags included.
+    /// </returns>
+    public static ExifParts GetDirectory(ExifTag tag)
+    {
+        ExifParts part = ExifTags.GetPart(tag);
+        if (part != ExifParts.None)
+        {
+            return part;
+        }
+
+        // Tags of later Exif versions, which ExifTagValue does not have.
+        return (ushort)tag switch
+        {
+            // GPSHPositioningError.
+            0x001F => ExifParts.GpsTags,
+
+            // DevelopmentType to NoiseReduction, ImageTitle to MetadataEditingSoftware, the CompositeImage tags and Gamma.
+            (>= 0xA40D and <= 0xA412) or (>= 0xA436 and <= 0xA43C) or (>= 0xA460 and <= 0xA462) or 0xA500 => ExifParts.ExifTags,
+            _ => ExifParts.IfdTags
+        };
+    }
+
+    /// <summary>
     /// Gets a value indicating whether the tag describes how the image data is laid out or encoded.
     /// Such a tag is only right for the file it comes from.
     /// </summary>
