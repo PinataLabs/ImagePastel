@@ -218,7 +218,12 @@ internal sealed class ExifWriter
         return result;
     }
 
-    private static bool HasValue(IExifValue exifValue)
+    /// <summary>
+    /// Gets a value indicating whether the entry has a value to write.
+    /// </summary>
+    /// <param name="exifValue">The entry.</param>
+    /// <returns><see langword="true"/> if the value is not null, an empty string or an empty array.</returns>
+    internal static bool HasValue(IExifValue exifValue)
     {
         object value = exifValue.GetValue();
         if (value is null)
@@ -226,9 +231,8 @@ internal sealed class ExifWriter
             return false;
         }
 
-        if (exifValue.DataType == ExifDataType.Ascii)
+        if (value is string stringValue)
         {
-            string stringValue = (string)value;
             return stringValue.Length > 0;
         }
 

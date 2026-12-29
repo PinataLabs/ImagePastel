@@ -59,16 +59,17 @@ internal class TiffEncoderEntriesCollector
         public void Process(ImageFrame frame, ImageMetadata imageMetadata)
         {
             ImageFrameMetadata frameMetadata = frame.Metadata;
-            ExifProfile frameExifProfile = frameMetadata.ExifProfile ?? new ExifProfile();
-            XmpProfile frameXmpProfile = frameMetadata.XmpProfile;
 
             // The frame's own profiles take precedence over those of the image.
             // This keeps edits to a decoded frame's profiles even after a clone, which copies the frame and image profiles separately.
+            // The image's Exif is copied, because reading and processing it changes the profile, and saving must not change the caller's metadata.
+            ExifProfile exifProfile = frameMetadata.ExifProfile ?? imageMetadata?.ExifProfile?.DeepClone() ?? new ExifProfile();
+            XmpProfile xmpProfile = frameMetadata.XmpProfile ?? imageMetadata?.XmpProfile;
             IccProfile iccProfile = frameMetadata.IccProfile ?? imageMetadata?.IccProfile;
             IptcProfile iptcProfile = frameMetadata.IptcProfile ?? imageMetadata?.IptcProfile;
 
-            this.ProcessProfiles(frameExifProfile, frameXmpProfile, iccProfile, iptcProfile);
-            this.ProcessMetadata(frameExifProfile);
+            this.ProcessProfiles(exifProfile, xmpProfile, iccProfile, iptcProfile);
+            this.ProcessMetadata(exifProfile);
 
             if (!this.Collector.Entries.Exists(t => t.Tag == ExifTag.Software))
             {
@@ -203,6 +204,19 @@ internal class TiffEncoderEntriesCollector
         }
 
         /// <summary>
+        /// Gets a value indicating whether the tag is the offset of a directory.
+        /// The offset is only valid in the source file, so these tags are never copied from the source profile.
+        /// </summary>
+        /// <param name="tag">The tag.</param>
+        /// <returns><see langword="true"/> if the tag points to a directory.</returns>
+        private static bool IsDirectoryPointer(ExifTag tag)
+            => (ExifTagValue)(ushort)tag is ExifTagValue.SubIFDOffset
+                or ExifTagValue.GPSIFDOffset
+                or ExifTagValue.SubIFDs
+                or ExifTagValue.InteroperabilityIFD
+                or ExifTagValue.GlobalParametersIFD;
+
+        /// <summary>
         /// Gets a value indicating whether the field type can be written to a TIFF file.
         /// The BigTIFF types Long8, SignedLong8 and Ifd8 are not TIFF 6.0 types, and IFD offsets would point into the source file.
         /// </summary>
@@ -215,24 +229,28 @@ internal class TiffEncoderEntriesCollector
         {
             foreach (IExifValue entry in exifProfile.Values)
             {
-                // todo: skip subIfd
-                if (!HasCopyableDataType(entry))
+                if (IsDirectoryPointer(entry.Tag) || !HasCopyableDataType(entry) || !ExifWriter.HasValue(entry))
                 {
                     continue;
                 }
 
                 switch ((ExifTagValue)(ushort)entry.Tag)
                 {
-                    case ExifTagValue.SubIFDOffset:
-                    case ExifTagValue.GPSIFDOffset:
-                    case ExifTagValue.SubIFDs:
                     case ExifTagValue.XMP:
                     case ExifTagValue.IPTC:
                     case ExifTagValue.IccProfile:
                         continue;
                 }
 
-                switch (ExifTags.GetPart(entry.Tag))
+                ExifParts entryPart = ExifTags.GetPart(entry.Tag);
+
+                // A tag that belongs to no known part is written only with all parts.
+                if (!exifProfile.Parts.HasFlag(entryPart == ExifParts.None ? ExifParts.All : entryPart))
+                {
+                    continue;
+                }
+
+                switch (entryPart)
                 {
                     case ExifParts.ExifTags:
                     case ExifParts.GpsTags:
@@ -260,12 +278,12 @@ internal class TiffEncoderEntriesCollector
             {
                 foreach (IExifValue entry in exifProfile.Values)
                 {
-                    if (IsImageDataTag(entry.Tag) || !HasCopyableDataType(entry))
+                    if (IsImageDataTag(entry.Tag) || IsDirectoryPointer(entry.Tag) || !HasCopyableDataType(entry))
                     {
                         continue;
                     }
 
-                    if (!this.Collector.Entries.Exists(t => t.Tag == entry.Tag) && entry.GetValue() != null)
+                    if (!this.Collector.Entries.Exists(t => t.Tag == entry.Tag) && ExifWriter.HasValue(entry))
                     {
                         ExifParts entryPart = ExifTags.GetPart(entry.Tag);
                         if (entryPart != ExifParts.None && exifProfile.Parts.HasFlag(entryPart))
@@ -280,9 +298,9 @@ internal class TiffEncoderEntriesCollector
                 exifProfile.RemoveValue(ExifTag.SubIFDOffset);
             }
 
-            if (iptcProfile != null)
+            iptcProfile?.UpdateData();
+            if (iptcProfile?.Data.Length > 0)
             {
-                iptcProfile.UpdateData();
                 var iptc = new ExifByteArray(ExifTagValue.IPTC, ExifDataType.Byte)
                 {
                     Value = iptcProfile.Data
@@ -295,11 +313,12 @@ internal class TiffEncoderEntriesCollector
                 exifProfile.RemoveValue(ExifTag.IPTC);
             }
 
-            if (iccProfile != null)
+            byte[] iccData = iccProfile?.ToByteArray();
+            if (iccData?.Length > 0)
             {
                 var icc = new ExifByteArray(ExifTagValue.IccProfile, ExifDataType.Undefined)
                 {
-                    Value = iccProfile.ToByteArray()
+                    Value = iccData
                 };
 
                 this.Collector.AddOrReplace(icc);
@@ -309,7 +328,7 @@ internal class TiffEncoderEntriesCollector
                 exifProfile.RemoveValue(ExifTag.IccProfile);
             }
 
-            if (xmpProfile != null)
+            if (xmpProfile?.Data?.Length > 0)
             {
                 var xmp = new ExifByteArray(ExifTagValue.XMP, ExifDataType.Byte)
                 {

@@ -2,9 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using PinataLabs.ImagePastel.Common.Helpers;
@@ -17,6 +19,7 @@ using PinataLabs.ImagePastel.Metadata.Profiles.Iptc;
 using PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.Formats.Tiff.Utils;
+using PinataLabs.ImagePastel.Tests.TestUtilities.ImageComparison;
 using Xunit;
 using static PinataLabs.ImagePastel.Tests.TestImages.Tiff;
 
@@ -594,6 +597,228 @@ public class TiffMetadataTests
         Assert.Null(thirdFrameMetadata.ExifProfile.GetValue(ExifTag.ImageDescription));
     }
 
+    [Fact]
+    public void Encode_JpegWithExif_KeepsExif()
+    {
+        using Image<Rgba32> source = LoadImage(TestImages.Jpeg.Baseline.Exif);
+        ExifProfile expected = source.Metadata.ExifProfile;
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(EncodeTiff(source));
+
+        ExifProfile actual = image.Frames.RootFrame.Metadata.ExifProfile;
+        AssertHasSameValue(expected, actual, ExifTag.Make);
+        AssertHasSameValue(expected, actual, ExifTag.Model);
+        AssertHasSameValue(expected, actual, ExifTag.ExposureTime);
+        AssertHasSameValue(expected, actual, ExifTag.DateTimeOriginal);
+        AssertHasSameValue(expected, actual, ExifTag.MakerNote);
+    }
+
+    [Theory]
+    [InlineData(TestImages.Jpeg.Baseline.ExtendedXmp)]
+    [InlineData(TestImages.Png.XmpColorPalette)]
+    [InlineData(TestImages.Webp.Lossy.WithXmp)]
+    public void Encode_ImageWithXmp_KeepsXmp(string imagePath)
+    {
+        using Image<Rgba32> source = LoadImage(imagePath);
+        byte[] expected = source.Metadata.XmpProfile.ToByteArray();
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(EncodeTiff(source));
+
+        Assert.Equal(expected, image.Frames.RootFrame.Metadata.XmpProfile?.ToByteArray());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Encode_RootFrameExifOrXmp_WinsOverImageProfileOfTheSameKind(bool frameHasExif)
+    {
+        using var source = new Image<Rgba32>(8, 8);
+        source.Metadata.ExifProfile = CreateExifProfile("image");
+        source.Metadata.XmpProfile = CreateXmpProfile("image");
+        if (frameHasExif)
+        {
+            source.Frames.RootFrame.Metadata.ExifProfile = CreateExifProfile("frame");
+        }
+        else
+        {
+            source.Frames.RootFrame.Metadata.XmpProfile = CreateXmpProfile("frame");
+        }
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(EncodeTiff(source));
+
+        ImageFrameMetadata metadata = image.Frames.RootFrame.Metadata;
+        Assert.Equal(frameHasExif ? "frame" : "image", metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
+        Assert.Equal(CreateXmpProfile(frameHasExif ? "image" : "frame").Data, metadata.XmpProfile?.Data);
+    }
+
+    [Fact]
+    public void Encode_MultiframeWithImageExifAndXmp_WritesThemToTheFirstPageOnly()
+    {
+        using var source = new Image<Rgba32>(8, 8);
+        source.Frames.CreateFrame();
+        source.Metadata.ExifProfile = CreateExifProfile("image");
+        source.Metadata.XmpProfile = CreateXmpProfile("image");
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(EncodeTiff(source));
+
+        Assert.Equal(2, image.Frames.Count);
+        Assert.Equal("image", image.Frames[0].Metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
+        Assert.Equal(CreateXmpProfile("image").Data, image.Frames[0].Metadata.XmpProfile?.Data);
+        Assert.Null(image.Frames[1].Metadata.ExifProfile.GetValue(ExifTag.ImageDescription));
+        Assert.Null(image.Frames[1].Metadata.XmpProfile);
+    }
+
+    [Fact]
+    public void Encode_ImageExif_IsNotChanged()
+    {
+        byte[] xmpBytes = CreateXmpProfile("in Exif").Data;
+        using var source = new Image<Rgba32>(8, 8);
+        source.Metadata.ExifProfile = CreateExifProfile("image");
+        source.Metadata.ExifProfile.SetValue(ExifTag.XMP, xmpBytes);
+
+        EncodeTiff(source);
+
+        Assert.Equal(2, source.Metadata.ExifProfile.Values.Count);
+        Assert.Equal("image", source.Metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
+        Assert.Equal(xmpBytes, source.Metadata.ExifProfile.GetValue(ExifTag.XMP)?.Value);
+    }
+
+    [Fact]
+    public void Encode_ImageProfilesWithoutValue_AreLeftOut()
+    {
+        using var source = new Image<Rgba32>(8, 8);
+        source.Metadata.ExifProfile = CreateExifProfile("image");
+        source.Metadata.ExifProfile.SetValue(ExifTag.Make, null);
+        source.Metadata.ExifProfile.SetValue(ExifTag.LensModel, null);
+        source.Metadata.ExifProfile.SetValue(ExifTag.MakerNote, Array.Empty<byte>());
+        source.Metadata.XmpProfile = new XmpProfile(Array.Empty<byte>());
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(EncodeTiff(source));
+
+        ImageFrameMetadata metadata = image.Frames.RootFrame.Metadata;
+        Assert.Equal("image", metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
+        Assert.Null(metadata.ExifProfile.GetValue(ExifTag.Make));
+        Assert.Null(metadata.ExifProfile.GetValue(ExifTag.LensModel));
+        Assert.Null(metadata.ExifProfile.GetValue(ExifTag.MakerNote));
+        Assert.Null(metadata.XmpProfile);
+    }
+
+    [Fact]
+    public void Encode_EmptyValueForEveryTag_WritesNoEntryWithoutValues()
+    {
+        var profile = new ExifProfile();
+        foreach (PropertyInfo property in typeof(ExifTag).GetProperties(BindingFlags.Public | BindingFlags.Static))
+        {
+            Type valueType = property.PropertyType.GenericTypeArguments[0];
+            object emptyValue = valueType == typeof(string)
+                ? string.Empty
+                : valueType.IsArray ? Array.CreateInstance(valueType.GetElementType(), 0) : null;
+            var tag = (ExifTag)property.GetValue(null);
+            if (emptyValue is not null && ExifValues.Create(tag) is not null)
+            {
+                profile.SetValueInternal(tag, emptyValue);
+            }
+        }
+
+        Assert.Contains(profile.Values, v => v.Tag == ExifTag.XPTitle);
+        Assert.Contains(profile.Values, v => v.Tag == ExifTag.MakerNote);
+        using var source = new Image<Rgb24>(8, 8);
+        source.Metadata.ExifProfile = profile;
+
+        byte[] tiff = EncodeTiff(source);
+
+        Assert.DoesNotContain(ReadFirstIfd(tiff), e => e.Count == 0);
+        using Image<Rgb24> image = Image.Load<Rgb24>(tiff);
+        ImageComparer.Exact.VerifySimilarity(source, image);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void Encode_EmptyProfile_WritesNoEntryWithoutValues(bool hasXmp, bool hasIptc, bool hasIcc)
+    {
+        using var source = new Image<Rgb24>(8, 8);
+        source.Metadata.XmpProfile = hasXmp ? new XmpProfile(Array.Empty<byte>()) : null;
+        source.Metadata.IptcProfile = hasIptc ? new IptcProfile() : null;
+        source.Metadata.IccProfile = hasIcc ? new IccProfile(Array.Empty<byte>()) : null;
+
+        byte[] tiff = EncodeTiff(source);
+
+        Assert.DoesNotContain(ReadFirstIfd(tiff), e => e.Count == 0);
+        using Image<Rgb24> image = Image.Load<Rgb24>(tiff);
+        ImageComparer.Exact.VerifySimilarity(source, image);
+    }
+
+    [Theory]
+    [InlineData((ushort)ExifTagValue.InteroperabilityIFD)]
+    [InlineData((ushort)ExifTagValue.GlobalParametersIFD)]
+    public void Encode_ImageExifWithDirectoryPointer_LeavesItOut(ushort pointerTag)
+    {
+        var pointer = new ExifLong((ExifTagValue)pointerTag) { Value = 8 };
+        using var source = new Image<Rgba32>(8, 8);
+        source.Metadata.ExifProfile = new ExifProfile(new List<IExifValue> { pointer }, Array.Empty<ExifTag>());
+
+        byte[] tiff = EncodeTiff(source);
+
+        Assert.DoesNotContain(ReadFirstIfd(tiff), e => e.Tag == pointerTag);
+    }
+
+    [Fact]
+    public void Encode_ImageExifThatWasNotRead_KeepsItsBytes()
+    {
+        // Once the values of a profile are read, ToByteArray writes only those, so it loses the thumbnail. The extra byte stands for it.
+        byte[] exifBytes = CreateExifProfile("image").ToByteArray().Append((byte)1).ToArray();
+        using var source = new Image<Rgba32>(8, 8);
+        source.Metadata.ExifProfile = new ExifProfile(exifBytes);
+
+        EncodeTiff(source);
+
+        Assert.Equal(exifBytes, source.Metadata.ExifProfile.ToByteArray());
+    }
+
+    [Fact]
+    public void Encode_ImageExifWithImageDataTags_WritesTheTagsOfTheEncodedData()
+    {
+        using Image<Rgb24> source = Image.Load<Rgb24>(TestFile.Create(TestImages.Jpeg.Baseline.Exif).Bytes);
+        ExifProfile exifProfile = source.Metadata.ExifProfile;
+        exifProfile.SetValue(ExifTag.ImageWidth, 1U);
+        exifProfile.SetValue(ExifTag.ImageLength, 1U);
+        exifProfile.SetValue(ExifTag.BitsPerSample, new ushort[] { 1 });
+        exifProfile.SetValue(ExifTag.Compression, (ushort)TiffCompression.OldJpeg);
+        exifProfile.SetValue(ExifTag.StripOffsets, new Number[] { 1U });
+        exifProfile.SetValue(ExifTag.StripByteCounts, new Number[] { 1U });
+        exifProfile.SetValue(ExifTag.RowsPerStrip, 1U);
+        exifProfile.SetValue(ExifTag.JPEGInterchangeFormat, 1U);
+        exifProfile.SetValue(ExifTag.JPEGInterchangeFormatLength, 1U);
+
+        using Image<Rgb24> image = Image.Load<Rgb24>(EncodeTiff(source));
+
+        ImageComparer.Exact.VerifySimilarity(source, image);
+    }
+
+    [Theory]
+    [InlineData(ExifParts.None)]
+    [InlineData(ExifParts.IfdTags)]
+    [InlineData(ExifParts.ExifTags)]
+    [InlineData(ExifParts.GpsTags)]
+    [InlineData(ExifParts.All)]
+    public void Encode_ImageExifParts_AreRespected(ExifParts parts)
+    {
+        using var source = new Image<Rgba32>(8, 8);
+        source.Metadata.ExifProfile = CreateExifProfile("image");
+        source.Metadata.ExifProfile.SetValue(ExifTag.FNumber, new Rational(28, 10));
+        source.Metadata.ExifProfile.SetValue(ExifTag.GPSMapDatum, "WGS-84");
+        source.Metadata.ExifProfile.Parts = parts;
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(EncodeTiff(source));
+
+        ExifProfile actual = image.Frames.RootFrame.Metadata.ExifProfile;
+        Assert.Equal(parts.HasFlag(ExifParts.IfdTags), actual.GetValue(ExifTag.ImageDescription) is not null);
+        Assert.Equal(parts.HasFlag(ExifParts.ExifTags), actual.GetValue(ExifTag.FNumber) is not null);
+        Assert.Equal(parts.HasFlag(ExifParts.GpsTags), actual.GetValue(ExifTag.GPSMapDatum) is not null);
+    }
+
     // The expected hashes were captured from the encoder output before the fix for #90,
     // which writes the metadata of every frame. Single-page output must not change.
     // A change that is meant to alter single-page output must check the new output and recapture these hashes.
@@ -622,6 +847,25 @@ public class TiffMetadataTests
 
         Assert.Equal(expectedSha256, actualSha256);
     }
+
+    private static Image<Rgba32> LoadImage(string path) => Image.Load<Rgba32>(TestFile.Create(path).Bytes);
+
+    private static void AssertHasSameValue<TValueType>(ExifProfile expected, ExifProfile actual, ExifTag<TValueType> tag)
+    {
+        Assert.NotNull(expected.GetValue(tag));
+        Assert.NotNull(actual.GetValue(tag));
+        Assert.Equal(expected.GetValue(tag).Value, actual.GetValue(tag).Value);
+    }
+
+    private static ExifProfile CreateExifProfile(string description)
+    {
+        var profile = new ExifProfile();
+        profile.SetValue(ExifTag.ImageDescription, description);
+        return profile;
+    }
+
+    private static XmpProfile CreateXmpProfile(string text)
+        => new(Encoding.UTF8.GetBytes($"<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">{text}</x:xmpmeta>"));
 
     private static void SetFrameProfiles(ImageFrameMetadata metadata, byte[] iccBytes, string text)
     {
@@ -663,6 +907,20 @@ public class TiffMetadataTests
         var image = new Image<Rgba32>(8, 8);
         image.Metadata.IccProfile = new IccProfile(iccBytes);
         return image;
+    }
+
+    private static List<(ushort Tag, uint Count)> ReadFirstIfd(ReadOnlySpan<byte> tiff)
+    {
+        var entries = new List<(ushort Tag, uint Count)>();
+        ReadOnlySpan<byte> ifd = tiff.Slice(BinaryPrimitives.ReadInt32LittleEndian(tiff.Slice(4)));
+        int entryCount = BinaryPrimitives.ReadUInt16LittleEndian(ifd);
+        for (int i = 0; i < entryCount; i++)
+        {
+            ReadOnlySpan<byte> entry = ifd.Slice(2 + (i * 12), 12);
+            entries.Add((BinaryPrimitives.ReadUInt16LittleEndian(entry), BinaryPrimitives.ReadUInt32LittleEndian(entry.Slice(4))));
+        }
+
+        return entries;
     }
 
     private static byte[] EncodeTiff(Image image)
