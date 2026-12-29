@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System.IO;
+using System.Linq;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression.Compressors;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
@@ -42,6 +43,39 @@ public class LzwTiffCompressionTests
         decompressor.Decompress(stream, 0, (uint)stream.Length, 1, buffer);
 
         Assert.Equal(data, buffer);
+    }
+
+    // The number of data codes is one before, at and one after each change of the code width, and the reset of the full table.
+    [Theory]
+    [InlineData(253, 9)]
+    [InlineData(254, 10)]
+    [InlineData(255, 10)]
+    [InlineData(765, 10)]
+    [InlineData(766, 11)]
+    [InlineData(767, 11)]
+    [InlineData(1789, 11)]
+    [InlineData(1790, 12)]
+    [InlineData(1791, 12)]
+    [InlineData(3837, 12)]
+    [InlineData(3838, 9)]
+    [InlineData(3839, 9)]
+    public void Compress_DataEndsNearCodeWidthChange_WritesEndMarkerThatTheDecoderFinds(int codes, int endMarkerWidth)
+    {
+        byte[] data = LzwTestStrip.CreateData(codes);
+        byte[] expected = LzwTestStrip.Write(data, endMarkerWidth);
+        using BufferedReadStream stream = CreateCompressedStream(data);
+        byte[] compressed = new byte[stream.Length];
+        _ = stream.Read(compressed, 0, compressed.Length);
+
+        Assert.Equal(expected, compressed.Take(expected.Length));
+
+        // The buffer has room for more than the data, so the decoder does not stop before the end marker.
+        byte[] buffer = new byte[data.Length + 100];
+        using var decompressor = new LzwTiffCompression(Configuration.Default.MemoryAllocator, 10, 8, 8, 1, TiffPredictor.None, false);
+        decompressor.Decompress(stream, 0, (uint)stream.Length, 1, buffer);
+
+        Assert.Equal(data.Length, decompressor.DecompressedByteCount);
+        Assert.Equal(data, buffer.Take(data.Length));
     }
 
     private static BufferedReadStream CreateCompressedStream(byte[] inputData)
