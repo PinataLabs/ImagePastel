@@ -18,8 +18,15 @@ internal static class TransformProcessorHelpers
     /// <param name="image">The image to update</param>
     public static void UpdateDimensionalMetadata<TPixel>(Image<TPixel> image)
         where TPixel : unmanaged, IPixel<TPixel>
+        => UpdateDimensionalMetadata(image.Metadata.ExifProfile, image.Size());
+
+    /// <summary>
+    /// Updates the pixel dimensions that an Exif profile has.
+    /// </summary>
+    /// <param name="profile">The profile to update, or <see langword="null"/>.</param>
+    /// <param name="size">The size of the image.</param>
+    public static void UpdateDimensionalMetadata(ExifProfile profile, Size size)
     {
-        ExifProfile profile = image.Metadata.ExifProfile;
         if (profile is null)
         {
             return;
@@ -28,12 +35,12 @@ internal static class TransformProcessorHelpers
         // Only set the value if it already exists.
         if (profile.GetValue(ExifTag.PixelXDimension) != null)
         {
-            profile.SetValue(ExifTag.PixelXDimension, image.Width);
+            profile.SetValue(ExifTag.PixelXDimension, size.Width);
         }
 
         if (profile.GetValue(ExifTag.PixelYDimension) != null)
         {
-            profile.SetValue(ExifTag.PixelYDimension, image.Height);
+            profile.SetValue(ExifTag.PixelYDimension, size.Height);
         }
     }
 }

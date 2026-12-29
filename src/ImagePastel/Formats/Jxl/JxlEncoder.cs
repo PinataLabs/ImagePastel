@@ -30,10 +30,10 @@ namespace PinataLabs.ImagePastel.Formats.Jxl;
 /// <para>
 /// The image's <see cref="Metadata.ImageMetadata.ExifProfile"/> and
 /// <see cref="Metadata.ImageMetadata.XmpProfile"/> are written in <c>Exif</c> and <c>xml </c> boxes of a
-/// JPEG XL container, uncompressed. An Exif profile without values and an empty XMP profile are not
-/// written. An Exif or XMP profile over 64 MiB, the most the JPEG XL decoder reads, throws
-/// <see cref="ImageFormatException"/>. The ICC profile is part of the codestream, not a box. IPTC, JUMBF
-/// and gain maps are not written.
+/// JPEG XL container, uncompressed. If the image has no Exif or no XMP, that of the root frame is written.
+/// An Exif profile without values and an empty XMP profile are not written. An Exif
+/// or XMP profile over 64 MiB, the most the JPEG XL decoder reads, throws <see cref="ImageFormatException"/>.
+/// The ICC profile is part of the codestream, not a box. IPTC, JUMBF and gain maps are not written.
 /// </para>
 /// <para>
 /// The output is a bare codestream unless it needs a container, as in libjxl. It needs one when there is

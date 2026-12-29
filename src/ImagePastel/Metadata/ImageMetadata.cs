@@ -137,11 +137,24 @@ public sealed class ImageMetadata : IDeepCloneable<ImageMetadata>
     /// <summary>
     /// Gets or sets the Exif profile.
     /// </summary>
+    /// <remarks>
+    /// The TIFF decoder sets the Exif of a page only on its frame, and leaves this property <see langword="null"/>.
+    /// If this property is <see langword="null"/>, the JPEG, PNG, WebP and JPEG XL encoders write the Exif of the root frame,
+    /// without the tags that are only right for a TIFF file.
+    /// To save an image without Exif, also set <see cref="ImageFrameMetadata.ExifProfile"/> to <see langword="null"/>:
+    /// on the root frame, or on every frame to save as TIFF.
+    /// </remarks>
     public ExifProfile ExifProfile { get; set; }
 
     /// <summary>
     /// Gets or sets the XMP profile.
     /// </summary>
+    /// <remarks>
+    /// The TIFF decoder sets the XMP of a page only on its frame, and leaves this property <see langword="null"/>.
+    /// If this property is <see langword="null"/>, the GIF, JPEG, PNG, WebP and JPEG XL encoders write the XMP of the root frame.
+    /// To save an image without XMP, also set <see cref="ImageFrameMetadata.XmpProfile"/> to <see langword="null"/>:
+    /// on the root frame, or on every frame to save as TIFF.
+    /// </remarks>
     public XmpProfile XmpProfile { get; set; }
 
     /// <summary>
@@ -177,9 +190,4 @@ public sealed class ImageMetadata : IDeepCloneable<ImageMetadata>
 
     /// <inheritdoc/>
     public ImageMetadata DeepClone() => new(this);
-
-    /// <summary>
-    /// Synchronizes the profiles with the current metadata.
-    /// </summary>
-    internal void SyncProfiles() => this.ExifProfile?.Sync(this);
 }

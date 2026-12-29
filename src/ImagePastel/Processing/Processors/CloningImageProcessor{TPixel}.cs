@@ -82,6 +82,7 @@ public abstract class CloningImageProcessor<TPixel> : ICloningImageProcessor<TPi
             // We now need to move the pixel data/size data from the clone to the source.
             this.CheckFrameCount(this.Source, clone);
             this.Source.SwapOrCopyPixelsBuffersFrom(clone);
+            this.AfterExecute();
         }
         finally
         {
@@ -142,6 +143,14 @@ public abstract class CloningImageProcessor<TPixel> : ICloningImageProcessor<TPi
     /// </summary>
     /// <param name="destination">The cloned/destination image. Cannot be null.</param>
     protected virtual void AfterImageApply(Image<TPixel> destination)
+    {
+    }
+
+    /// <summary>
+    /// This method is called after <see cref="Source"/> has taken the pixels of the clone.
+    /// The metadata of the clone is not copied, so a processor that changes metadata has to change that of the source here.
+    /// </summary>
+    private protected virtual void AfterExecute()
     {
     }
 

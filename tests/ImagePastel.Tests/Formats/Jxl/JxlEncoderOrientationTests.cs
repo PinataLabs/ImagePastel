@@ -33,7 +33,7 @@ public class JxlEncoderOrientationTests
     /// <summary>
     /// Gets Exif whose orientation tag cjxl ignores, each with a Software tag so that an Exif box is still
     /// written. Each row gives the IFD0 orientation entry's type, count and value fields as little-endian
-    /// hex, and the orientation that SyncProfiles leaves in the box (0 for none).
+    /// hex, and the orientation that the encoder leaves in the box (0 for none).
     /// </summary>
     public static TheoryData<string, string, ushort> IgnoredOrientations => new()
     {
@@ -113,7 +113,7 @@ public class JxlEncoderOrientationTests
         }
     }
 
-    // ImageSharp has no Orientation tag that is not a SHORT: SyncProfiles parses the profile, which drops a
+    // ImageSharp has no Orientation tag that is not a SHORT: the encoder parses the profile, which drops a
     // LONG, BYTE or two-value tag. The box then has no orientation, and value 0 or 9 is written as it is.
     // In each case the codestream is the one written with no Exif at all: orientation 1, as InterpretExif
     // leaves it.
@@ -141,7 +141,7 @@ public class JxlEncoderOrientationTests
         Assert.Equal(Height, info.Height);
     }
 
-    // A signed tag whose value fits is re-written as a SHORT when SyncProfiles parses the profile, so the
+    // A signed tag whose value fits is re-written as a SHORT when the encoder parses the profile, so the
     // box holds a valid orientation and the codestream follows it: the two stay in sync, as encode.h asks.
     // cjxl, which copies the Exif blob unchanged, would leave this file at orientation 1.
     [Theory]

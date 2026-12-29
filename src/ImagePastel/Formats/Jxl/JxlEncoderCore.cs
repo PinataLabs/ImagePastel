@@ -59,7 +59,7 @@ internal sealed class JxlEncoderCore : IImageEncoderInternals
         cancellationToken.ThrowIfCancellationRequested();
 
         // Taken before the encode, so that a box over the decoder's cap throws before any work is done.
-        JxlMetadataBoxes boxes = JxlMetadataBoxes.Create(image.Metadata);
+        JxlMetadataBoxes boxes = JxlMetadataBoxes.Create(image);
 
         bool lossy = this.distance != 0;
         JxlCodecMetadata metadata = CreateMetadata<TPixel>(image, lossy);

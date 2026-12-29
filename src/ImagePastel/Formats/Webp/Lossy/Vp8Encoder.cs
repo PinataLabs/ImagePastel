@@ -9,7 +9,6 @@ using System.Threading;
 using PinataLabs.ImagePastel.Advanced;
 using PinataLabs.ImagePastel.Formats.Webp.BitWriter;
 using PinataLabs.ImagePastel.Memory;
-using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.PixelFormats;
 
 namespace PinataLabs.ImagePastel.Formats.Webp.Lossy;
@@ -378,13 +377,11 @@ internal class Vp8Encoder : IDisposable
             this.AdjustFilterStrength();
 
             // Write bytes from the bitwriter buffer to the stream.
-            ImageMetadata metadata = image.Metadata;
-            metadata.SyncProfiles();
             this.bitWriter.WriteEncodedImageToStream(
                 stream,
-                metadata.ExifProfile,
-                metadata.XmpProfile,
-                metadata.IccProfile,
+                EncoderProfiles.GetExif(image),
+                EncoderProfiles.GetXmp(image),
+                image.Metadata.IccProfile,
                 (uint)width,
                 (uint)height,
                 hasAlpha,
