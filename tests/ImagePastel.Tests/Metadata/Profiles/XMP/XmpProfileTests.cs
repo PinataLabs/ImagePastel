@@ -307,6 +307,58 @@ public class XmpProfileTests
     }
 
     [Theory]
+    [InlineData("<x:a xmlns:x='{0}'/>")]
+    [InlineData("<a xmlns='{0}'/>")]
+    [InlineData("<a xmlns:x='{0}' b='' x:c=''/>")]
+    [InlineData("<a xmlns:x='{0}'><b/><b c='' x:d=''/></a>")]
+    public void GetDocument_NamespaceLength_IsLimited(string format)
+    {
+        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            string xml = string.Format(format, new string('n', 1024));
+            XDocument document = CreateProfile(xml, encoding).GetDocument();
+            Assert.True(XNode.DeepEquals(XDocument.Parse(xml), document));
+
+            XmpProfile profile = CreateProfile(string.Format(format, new string('n', 1025)), encoding);
+            XmlException exception = Assert.Throws<XmlException>(() => profile.GetDocument());
+            Assert.Contains("1024", exception.Message);
+        }
+    }
+
+    [Fact]
+    public void GetDocument_UnusedLongNamespace_Loads()
+    {
+        string xml = $"<a xmlns:x='{new string('n', 1025)}'><b/></a>";
+
+        Assert.True(XNode.DeepEquals(XDocument.Parse(xml), CreateProfile(xml).GetDocument()));
+    }
+
+    [Fact]
+    public void GetDocument_LongNamespaceUsedAlternately_Throws()
+    {
+        string elements = string.Concat(Enumerable.Repeat("<x:a/><b/>", 50_000));
+        XmpProfile profile = CreateProfile($"<a xmlns:x='{new string('n', 500_000)}'>{elements}</a>");
+
+        XmlException exception = Assert.Throws<XmlException>(() => profile.GetDocument());
+
+        Assert.Contains("1024", exception.Message);
+    }
+
+    [Fact]
+    public void GetDocument_SmallJxlWithLongNamespace_Throws()
+    {
+        // The compressed XMP box expands to 1 MB, half of which is one namespace URI.
+        byte[] file = Convert.FromBase64String(
+            "AAAADEpYTCANCocKAAAAFGZ0eXBqeGwgAAAAAGp4bCAAAAAqanhsY/8KABCQFDcCABOIAgBMALWf4CWMzfbCICGhkBgbDLFGJQkAAABQ" +
+            "YnJvYnhtbCBfPUKP31lgt6a18ojB3SXzWjEUPClXZ9cnOj0++iUMLg5swGngEshKk9hgeCOwwUtiaeF02ZgHRcgaNB9YzIM55RWDAQ==");
+        IImageInfo info = Image.Identify(file);
+
+        XmlException exception = Assert.Throws<XmlException>(() => info.Metadata.XmpProfile.GetDocument());
+
+        Assert.Contains("1024", exception.Message);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("\0")]
     [InlineData("\u000F")]
