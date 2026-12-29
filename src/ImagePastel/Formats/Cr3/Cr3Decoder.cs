@@ -12,8 +12,8 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// Image decoder for Canon CR3 camera raw files. It identifies them and, when <see cref="Target"/> asks for it,
 /// decodes the camera's embedded preview. It cannot develop the raw image yet, so <c>Image.Load</c> throws
 /// <see cref="NotSupportedException"/> unless it is given a decoder whose <see cref="Target"/> is
-/// <see cref="Cr3DecodeTarget.EmbeddedPreview"/>. No image is rotated: the camera's orientation is in the Exif
-/// profile.
+/// <see cref="Cr3DecodeTarget.EmbeddedPreview"/>. That target throws it too for an HDR PQ file, whose preview
+/// is HEVC. No image is rotated: the camera's orientation is in the Exif profile.
 /// </summary>
 public sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
 {

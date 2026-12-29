@@ -17,8 +17,7 @@ public enum Cr3DecodeTarget
     /// <summary>
     /// The full-size JPEG the camera embedded in the file, decoded by the JPEG decoder. It shows the camera's own
     /// processing, and it is <see cref="PixelFormats.Rgb24"/> unless another pixel type is asked for. An HDR PQ
-    /// file has no JPEG:
-    /// its preview is HEVC, and decoding throws <see cref="System.NotSupportedException"/>.
+    /// file has no JPEG: its preview is HEVC, and decoding throws <see cref="System.NotSupportedException"/>.
     /// </summary>
     EmbeddedPreview,
 }

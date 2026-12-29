@@ -26,7 +26,6 @@ public class Cr3MetadataTests
 
     public static TheoryData<string> AllIds => Cr3Corpus.Ids();
 
-    // A new property makes this fail until it gets a value here, and then until the copies carry it.
     [Fact]
     public void CopyFromAndDeepClone_CarryEveryProperty()
     {
@@ -45,11 +44,11 @@ public class Cr3MetadataTests
         copy.CopyFrom(original);
         var clone = (Cr3Metadata)original.DeepClone();
 
-        var fresh = new Cr3Metadata();
+        var defaults = new Cr3Metadata();
         Assert.All(typeof(Cr3Metadata).GetProperties(), property =>
         {
             object value = property.GetValue(original);
-            Assert.NotEqual(property.GetValue(fresh), value);
+            Assert.NotEqual(property.GetValue(defaults), value);
             Assert.Equal(value, property.GetValue(copy));
             Assert.Equal(value, property.GetValue(clone));
         });

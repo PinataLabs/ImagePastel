@@ -7,8 +7,8 @@ using PinataLabs.ImagePastel.Formats.Raw;
 namespace PinataLabs.ImagePastel.Formats.Cr3;
 
 /// <summary>
-/// What a CR3 file says about its raw image. The decoder fills it with every target, and whether or not it ignores
-/// the Exif and XMP profiles. Only <see cref="BlackLevels"/> can be null.
+/// What a CR3 file says about its raw image. <c>Identify</c> and the embedded preview target fill it, whether or
+/// not the decoder ignores the Exif and XMP profiles. Only <see cref="BlackLevels"/> can be null.
 /// </summary>
 /// <remarks>
 /// The white balance and black levels come from the camera's ColorData, which has several versions. Sample files
