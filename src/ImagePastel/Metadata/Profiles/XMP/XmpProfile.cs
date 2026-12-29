@@ -52,7 +52,9 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// Gets the raw XML document containing the XMP profile.
     /// </summary>
     /// <returns>The <see cref="XDocument"/></returns>
-    /// <exception cref="XmlException">The XML is malformed, or its elements nest more than 256 levels deep.</exception>
+    /// <exception cref="XmlException">
+    /// The XML is malformed, has a document type declaration (DTD), or nests elements more than 256 levels deep.
+    /// </exception>
     public XDocument GetDocument()
     {
         byte[] byteArray = this.Data;
@@ -71,10 +73,10 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
             }
         }
 
-        // Building an XDocument takes quadratic time in the nesting depth, so check the depth before XDocument.Load.
-        using (StreamReader depthReader = OpenText(byteArray, count))
+        // XDocument.Load parses a DTD, and takes quadratic time in the nesting depth, so check for both first.
+        using (StreamReader checkReader = OpenText(byteArray, count))
         {
-            ThrowIfNestedTooDeep(depthReader);
+            ThrowIfDtdOrNestedTooDeep(checkReader);
         }
 
         using StreamReader reader = OpenText(byteArray, count);
@@ -98,10 +100,10 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     private static StreamReader OpenText(byte[] data, int count)
         => new(new MemoryStream(data, 0, count), Encoding.UTF8);
 
-    private static void ThrowIfNestedTooDeep(TextReader text)
+    private static void ThrowIfDtdOrNestedTooDeep(TextReader text)
     {
-        // XDocument.Load accepts a DTD too.
-        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse };
+        // Default attributes and entities let a small DTD take many seconds to process.
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit };
         using var reader = XmlReader.Create(text, settings);
         while (reader.Read())
         {
