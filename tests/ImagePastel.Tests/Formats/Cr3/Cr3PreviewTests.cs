@@ -163,6 +163,58 @@ public class Cr3PreviewTests
             () => new Cr3Decoder().Decode(Configuration.CreateDefaultInstance(), new MemoryStream(bytes), CancellationToken)));
     }
 
+    public static TheoryData<string, bool, bool, bool> DamageCases()
+    {
+        var cases = new TheoryData<string, bool, bool, bool>();
+        foreach (string part in new[] { "CTMD", "CMT1", "CMT2", "CMT3", "CMT4", "XMP" })
+        {
+            foreach (bool preview in new[] { false, true })
+            {
+                foreach (bool ignoreMetadata in new[] { false, true })
+                {
+                    cases.Add(part, preview, ignoreMetadata, false);
+                    cases.Add(part, preview, ignoreMetadata, true);
+                }
+            }
+        }
+
+        return cases;
+    }
+
+    // Whatever Identify calls invalid, no target may call unsupported.
+    [Theory]
+    [MemberData(nameof(DamageCases))]
+    public void Decode_DamagedMetadata_AgreesWithIdentify(string part, bool preview, bool ignoreMetadata, bool hevc)
+    {
+        var file = Cr3TestFile.Create();
+        Damage(file, part);
+        if (hevc)
+        {
+            Cr3TestFile.Table(file.PictureTrack, "stsd").Child("CRAW").Child("JPEG").Type = "HEVC";
+        }
+
+        file.SetPreview(Jpeg());
+        byte[] bytes = file.ToArray();
+        var decoder = new Cr3Decoder { Target = Target(preview), IgnoreMetadata = ignoreMetadata };
+        Configuration configuration = Configuration.CreateDefaultInstance();
+
+        Exception identify = Record.Exception(() => decoder.Identify(configuration, new MemoryStream(bytes), CancellationToken));
+        Exception decode = Record.Exception(() => decoder.Decode(configuration, new MemoryStream(bytes), CancellationToken).Dispose());
+
+        // IgnoreMetadata leaves the Exif and XMP unread.
+        bool invalid = part is "CTMD" or "CMT3" || !ignoreMetadata;
+        if (invalid)
+        {
+            Assert.IsType<InvalidImageContentException>(identify);
+            Assert.IsType<InvalidImageContentException>(decode);
+        }
+        else
+        {
+            Assert.Null(identify);
+            Assert.Equal(!preview || hevc ? typeof(NotSupportedException) : null, decode?.GetType());
+        }
+    }
+
     [Fact]
     public void Decode_PreviewWithItsOwnMetadata_TakesTheCr3Metadata()
     {
@@ -295,6 +347,20 @@ public class Cr3PreviewTests
 
         Assert.Equal(!preview, exception is NotSupportedException);
         Assert.InRange(stream.BytesRead, 1, RawLength / 8);
+    }
+
+    // XMP is stored as it is, so only its length can make it invalid.
+    private static void Damage(Cr3TestFile file, string part)
+    {
+        if (part == "XMP")
+        {
+            Cr3TestFile.Box xmp = file.Top.Single(b => b.Fields.AsSpan().StartsWith(Cr3TestFile.XmpUuid));
+            xmp.Fields = Cr3TestFile.XmpUuid.Concat(new byte[(16 << 20) + 1]).ToArray();
+            return;
+        }
+
+        byte[] target = part == "CTMD" ? file.TimedSample.Fields : file.Canon.Child(part).Fields;
+        target.AsSpan(0, 4).Fill(0xFF);
     }
 
     private static Cr3DecodeTarget Target(bool preview)

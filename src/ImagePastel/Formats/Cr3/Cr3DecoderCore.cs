@@ -55,8 +55,7 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
     public Image<TPixel> Decode<TPixel>(BufferedReadStream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        // Read first, for both targets: "not supported" is said only of a file that is valid.
-        Cr3Container container = Cr3Container.Read(stream, cancellationToken);
+        (Cr3Container container, ImageMetadata metadata) = this.ReadFile(stream, cancellationToken);
         bool jpegPreview = container.Picture.Codec == Cr3PictureCodec.Jpeg;
         if (this.target != Cr3DecodeTarget.EmbeddedPreview)
         {
@@ -70,23 +69,17 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
 
         using IMemoryOwner<byte> jpeg = container.ReadPicture(stream, this.Configuration.MemoryAllocator);
         Image<TPixel> image = CanonPreviewJpeg.Decode<TPixel>(this.Configuration, jpeg.Memory, "CR3", cancellationToken);
-        try
-        {
-            this.Dimensions = new Size(image.Width, image.Height);
-            this.AddMetadata(image.Metadata, container, stream, cancellationToken);
-            return image;
-        }
-        catch
-        {
-            image.Dispose();
-            throw;
-        }
+        this.Dimensions = new Size(image.Width, image.Height);
+        image.Metadata.ExifProfile = metadata.ExifProfile;
+        image.Metadata.XmpProfile = metadata.XmpProfile;
+        image.Metadata.GetCr3Metadata().CopyFrom(metadata.GetCr3Metadata());
+        return image;
     }
 
     /// <inheritdoc/>
     public IImageInfo Identify(BufferedReadStream stream, CancellationToken cancellationToken)
     {
-        Cr3Container container = Cr3Container.Read(stream, cancellationToken);
+        (Cr3Container container, ImageMetadata metadata) = this.ReadFile(stream, cancellationToken);
         PixelTypeInfo pixelType;
 
         if (this.target == Cr3DecodeTarget.EmbeddedPreview && container.Picture.Codec == Cr3PictureCodec.Jpeg)
@@ -102,24 +95,26 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
             pixelType = new PixelTypeInfo(DevelopedBitsPerPixel);
         }
 
-        var metadata = new ImageMetadata();
-        this.AddMetadata(metadata, container, stream, cancellationToken);
         return new ImageInfo(pixelType, this.Dimensions.Width, this.Dimensions.Height, metadata);
     }
 
-    private void AddMetadata(ImageMetadata metadata, Cr3Container container, Stream stream, CancellationToken cancellationToken)
+    // Identify and every target start here, before any refusal. So a file that Identify calls invalid is
+    // invalid to Decode too, and only a valid file is called unsupported.
+    private (Cr3Container Container, ImageMetadata Metadata) ReadFile(Stream stream, CancellationToken cancellationToken)
     {
+        Cr3Container container = Cr3Container.Read(stream, cancellationToken);
+        var metadata = new ImageMetadata();
         FillCr3Metadata(metadata.GetCr3Metadata(), container, stream, cancellationToken);
-        if (this.ignoreMetadata)
+        if (!this.ignoreMetadata)
         {
-            return;
+            metadata.ExifProfile = Cr3Exif.Read(stream, container);
+            if (container.Xmp is { } xmp)
+            {
+                metadata.XmpProfile = new XmpProfile(xmp.ReadBytes(stream, MaxXmpLength));
+            }
         }
 
-        metadata.ExifProfile = Cr3Exif.Read(stream, container);
-        if (container.Xmp is { } xmp)
-        {
-            metadata.XmpProfile = new XmpProfile(xmp.ReadBytes(stream, MaxXmpLength));
-        }
+        return (container, metadata);
     }
 
     private static void FillCr3Metadata(Cr3Metadata cr3, Cr3Container container, Stream stream, CancellationToken cancellationToken)
