@@ -26,6 +26,7 @@ tests/Images/Input/Cr3/source.json, which hold every ColorData version of the co
 Pixel files. It adds files that stand for a CRM movie, RAW bursts and the other ColorData layouts. A sample that is not committed is taken from
 the test cache, which CR3_CORPUS_DIR can move, or downloaded and checked against its sha256. The corpus also gets
 the regression inputs of tests/Images/Input/Cr3/issues/fuzz. cr3.dict gives libFuzzer the box types, uuids and tags.
+Inputs of cr3 are up to 128 KB long, unless -MaxLength says otherwise, so that the regression inputs stay whole.
 
 The lossless-jpeg corpus gets the images in tests/Images/Input/Jpg/lossless. It and the cr2 corpus also get the
 regression inputs of their issues/fuzz folder, for lossless-jpeg those with a lossless frame. 
@@ -46,7 +47,7 @@ The CR2, CR3, lossless JPEG and icon targets run with a limit of 2 GB on managed
 ./tests/ImagePastel.Fuzz/fuzz.ps1 -Target cr2 -Replay tests/Images/Input/Cr2
 
 .EXAMPLE
-./tests/ImagePastel.Fuzz/fuzz.ps1 -Target cr3 -MaxTotalTime 3600 '-jobs=8' '-workers=8'
+./tests/ImagePastel.Fuzz/fuzz.ps1 -Target cr3 -MaxTotalTime 3600 -jobs=8 -workers=8
 #>
 [CmdletBinding()]
 param(
@@ -101,6 +102,8 @@ $env:IMAGEPASTEL_FUZZ_TARGET = $Target
 $heapLimit = $Target -in 'cr2', 'cr2-fields', 'lossless-jpeg', 'ico', 'cr3' ? '0x80000000' : $env:DOTNET_GCHeapHardLimit
 $callerHeapLimit = $env:DOTNET_GCHeapHardLimit
 if ($Target -eq 'cr2-fields' -and -not $PSBoundParameters.ContainsKey('MaxLength')) { $MaxLength = 256 }
+# libFuzzer cuts a longer seed, and the longest regression input of cr3 has 72,272 bytes.
+if ($Target -eq 'cr3' -and -not $PSBoundParameters.ContainsKey('MaxLength')) { $MaxLength = 128KB }
 
 # These run the harness, so they come before the instrumentation too.
 $samples = Join-Path $repoRoot 'tests/Images/Input/Cr2'
