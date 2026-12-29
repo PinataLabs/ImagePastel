@@ -222,7 +222,7 @@ internal sealed class ExifWriter
     /// Gets a value indicating whether the entry has a value to write.
     /// </summary>
     /// <param name="exifValue">The entry.</param>
-    /// <returns><see langword="true"/> if the value is not null, an empty string or an empty array.</returns>
+    /// <returns><see langword="true"/> if the value is not null, an empty string, an empty array or an encoded string with null text.</returns>
     internal static bool HasValue(IExifValue exifValue)
     {
         object value = exifValue.GetValue();
@@ -234,6 +234,11 @@ internal sealed class ExifWriter
         if (value is string stringValue)
         {
             return stringValue.Length > 0;
+        }
+
+        if (value is EncodedString encodedString)
+        {
+            return encodedString.Text is not null;
         }
 
         if (value is Array arrayValue)
