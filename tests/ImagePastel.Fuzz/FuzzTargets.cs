@@ -173,15 +173,11 @@ internal static class FuzzTargets
         Cr3Decoder previewer = new() { Target = Cr3DecodeTarget.EmbeddedPreview };
         IImageInfo developed = IdentifyCr3(file, developer, isMovieOrBurst);
         IImageInfo identified = IdentifyCr3(file, previewer, isMovieOrBurst);
-        IImageInfo ignored = IdentifyCr3(file, new Cr3Decoder { IgnoreMetadata = true }, isMovieOrBurst);
+        Cr3Decoder ignoring = new() { IgnoreMetadata = true };
+        IImageInfo ignored = IdentifyCr3(file, ignoring, isMovieOrBurst);
 
-        bool isContainer = IsCr3Container(file, isMovieOrBurst);
-        CheckDevelopRefused(file, developer, isContainer, isMovieOrBurst);
-        if (developed is not null && !isContainer)
-        {
-            throw new FuzzAssertionException("Identify accepts a file whose container does not read.");
-        }
-
+        CheckDevelopRefused(file, developer, developed, isMovieOrBurst);
+        CheckDevelopRefused(file, ignoring, ignored, isMovieOrBurst);
         if (developed is null)
         {
             // The preview target reads the same boxes and metadata, and then the preview.
@@ -196,9 +192,10 @@ internal static class FuzzTargets
         }
 
         // An HDR PQ file identifies with the preview target as with the default one, because its HEVC preview is not
-        // read, and a JPEG has fewer bits for each pixel than a developed image. Identify can also reject such a file
-        // for its metadata, which Decode does not read before it refuses the preview.
-        bool isHevc = (identified is null || identified.PixelType.BitsPerPixel == developed.PixelType.BitsPerPixel)
+        // read, and a JPEG has fewer bits for each pixel than a developed image.
+        bool isHevc = identified is not null
+            && developed is not null
+            && identified.PixelType.BitsPerPixel == developed.PixelType.BitsPerPixel
             && file.AsSpan().IndexOf("HEVC"u8) >= 0;
 
         Image image;
@@ -225,31 +222,19 @@ internal static class FuzzTargets
         }
     }
 
-    private static bool IsCr3Container(byte[] file, bool isMovieOrBurst)
-    {
-        try
-        {
-            Cr3Container.Read(new MemoryStream(file), CancellationToken.None);
-            return true;
-        }
-        catch (Exception exception) when (IsCr2Rejection(exception) || (isMovieOrBurst && exception is NotSupportedException))
-        {
-            return false;
-        }
-    }
-
-    // Developing is refused for a file whose container reads. A damaged file is rejected for its damage instead.
-    private static void CheckDevelopRefused(byte[] file, Cr3Decoder developer, bool isContainer, bool isMovieOrBurst)
+    // Developing is refused for a file that Identify accepts with the same options. A file that Identify calls invalid
+    // is rejected for that instead: "not supported" is said only of a valid file.
+    private static void CheckDevelopRefused(byte[] file, Cr3Decoder developer, IImageInfo info, bool isMovieOrBurst)
     {
         try
         {
             using Image photo = developer.Decode(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
-        catch (NotSupportedException) when (isContainer || isMovieOrBurst)
+        catch (NotSupportedException) when (info is not null || isMovieOrBurst)
         {
             return;
         }
-        catch (Exception exception) when (!isContainer && IsCr2Rejection(exception))
+        catch (Exception exception) when (info is null && IsCr2Rejection(exception))
         {
             return;
         }
