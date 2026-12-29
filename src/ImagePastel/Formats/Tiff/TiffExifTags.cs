@@ -19,12 +19,12 @@ internal static class TiffExifTags
         => !IsImageDataTag(entry.Tag)
             && !IsDirectoryPointer(entry.Tag)
             && !IsProfileTag(entry.Tag)
+            && !IsPhotoshopTag(entry.Tag)
             && HasCopyableDataType(entry)
             && ExifWriter.HasValue(entry);
 
     /// <summary>
     /// Gets a value indicating whether the tag has a meaning in a TIFF file only.
-    /// Photoshop image resources can hold XMP, IPTC and ICC profiles, and ImageSourceData holds the layers of the image.
     /// </summary>
     /// <param name="tag">The tag.</param>
     /// <returns><see langword="true"/> if the tag does not belong in a file of another format.</returns>
@@ -33,9 +33,7 @@ internal static class TiffExifTags
             or ExifTagValue.OldSubfileType
             or ExifTagValue.BadFaxLines
             or ExifTagValue.CleanFaxData
-            or ExifTagValue.ConsecutiveBadFaxLines
-            or ExifTagValue.Photoshop
-            or ExifTagValue.ImageSourceData;
+            or ExifTagValue.ConsecutiveBadFaxLines;
 
     /// <summary>
     /// Gets the directory of a TIFF file that the tag belongs in.
@@ -177,6 +175,17 @@ internal static class TiffExifTags
         => (ExifTagValue)(ushort)tag is ExifTagValue.XMP
             or ExifTagValue.IPTC
             or ExifTagValue.IccProfile;
+
+    /// <summary>
+    /// Gets a value indicating whether the tag holds Photoshop data.
+    /// The image resources can have their own XMP, IPTC and thumbnail, and ImageSourceData has the layers of the image.
+    /// A copy would keep what the caller removed or edited.
+    /// </summary>
+    /// <param name="tag">The tag.</param>
+    /// <returns><see langword="true"/> if the tag holds Photoshop data.</returns>
+    private static bool IsPhotoshopTag(ExifTag tag)
+        => (ExifTagValue)(ushort)tag is ExifTagValue.Photoshop
+            or ExifTagValue.ImageSourceData;
 
     /// <summary>
     /// Gets a value indicating whether the field type can be written to a TIFF file.

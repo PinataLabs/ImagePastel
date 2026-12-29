@@ -795,6 +795,58 @@ public class TiffMetadataTests
         Assert.Equal(expectedExif, exifProfile.ToByteArray());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Encode_DecodedMultiframeWithPhotoshopData_WritesItOnNoPage(bool removeProfiles)
+    {
+        using Image<Rgba32> source = LoadTwoPagesWithPhotoshopData();
+        if (removeProfiles)
+        {
+            RemoveProfiles(source);
+        }
+
+        byte[][] expectedExif = GetExifBytes(source);
+
+        byte[] tiff = EncodeTiff(source);
+
+        AssertHasNoPhotoshopData(tiff, expectedPages: 2);
+        Assert.Equal(expectedExif, GetExifBytes(source));
+        using Image<Rgba32> image = Image.Load<Rgba32>(tiff);
+        for (int i = 0; i < 2; i++)
+        {
+            ImageFrameMetadata metadata = image.Frames[i].Metadata;
+            if (removeProfiles)
+            {
+                Assert.Equal($"page {i}", metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
+                Assert.Null(metadata.XmpProfile);
+                Assert.Null(metadata.IptcProfile);
+                Assert.Null(metadata.IccProfile);
+            }
+            else
+            {
+                AssertFrameProfiles(metadata, GetJpegIccProfileBytes(), $"page {i}");
+            }
+        }
+    }
+
+    [Fact]
+    public void Encode_ImageExifWithPhotoshopData_LeavesItOut()
+    {
+        using Image<Rgba32> decoded = LoadTwoPagesWithPhotoshopData();
+        ExifProfile exifProfile = decoded.Frames.RootFrame.Metadata.ExifProfile;
+        byte[] expectedExif = exifProfile.ToByteArray();
+        using var source = new Image<Rgba32>(8, 8);
+        source.Metadata.ExifProfile = exifProfile;
+
+        byte[] tiff = EncodeTiff(source);
+
+        AssertHasNoPhotoshopData(tiff, expectedPages: 1);
+        Assert.Equal(expectedExif, exifProfile.ToByteArray());
+        using Image<Rgba32> image = Image.Load<Rgba32>(tiff);
+        Assert.Equal("page 0", image.Frames.RootFrame.Metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
+    }
+
     [Fact]
     public void Encode_ImageProfilesWithoutValue_AreLeftOut()
     {
@@ -1029,6 +1081,60 @@ public class TiffMetadataTests
         SetFrameProfiles(source.Frames[0].Metadata, GetJpegIccProfileBytes(), "page 1");
         SetFrameProfiles(source.Frames[1].Metadata, IccTestDataProfiles.Profile_Random_Array, "page 2");
         return Image.Load<Rgba32>(EncodeTiff(source));
+    }
+
+    private static Image<Rgba32> LoadTwoPagesWithPhotoshopData()
+    {
+        byte[] iccBytes = GetJpegIccProfileBytes();
+        byte[] imageResources = CreateImageResource(0x0404, "IPTC-SECRET").Concat(CreateImageResource(0x0424, "XMP-SECRET")).ToArray();
+        byte[] imageSourceData = Encoding.ASCII.GetBytes("Adobe Photoshop Document Data Block\0LAYER-SECRET");
+        var builder = new TiffTestFileBuilder();
+        for (int i = 0; i < 2; i++)
+        {
+            byte[] description = Encoding.ASCII.GetBytes($"page {i}\0");
+            byte[] xmp = CreateXmpProfile($"page {i}").Data;
+            var iptcProfile = new IptcProfile();
+            iptcProfile.SetValue(IptcTag.Byline, $"page {i}");
+            iptcProfile.UpdateData();
+            AddOnePixelRgbPage(builder, iccBytes);
+            builder
+                .AddEntry(ExifTagValue.ImageDescription, ExifDataType.Ascii, (uint)description.Length, description)
+                .AddEntry(ExifTagValue.XMP, ExifDataType.Byte, (uint)xmp.Length, xmp)
+                .AddEntry(ExifTagValue.IPTC, ExifDataType.Byte, (uint)iptcProfile.Data.Length, iptcProfile.Data)
+                .AddEntry(ExifTagValue.Photoshop, ExifDataType.Byte, (uint)imageResources.Length, imageResources)
+                .AddEntry(ExifTagValue.ImageSourceData, ExifDataType.Undefined, (uint)imageSourceData.Length, imageSourceData);
+        }
+
+        Image<Rgba32> image = Image.Load<Rgba32>(builder.Build());
+        Assert.All(image.Frames.Cast<ImageFrame>(), frame =>
+        {
+            Assert.Contains(frame.Metadata.ExifProfile.Values, value => (ushort)value.Tag == (ushort)ExifTagValue.Photoshop);
+            Assert.Contains(frame.Metadata.ExifProfile.Values, value => (ushort)value.Tag == (ushort)ExifTagValue.ImageSourceData);
+        });
+        return image;
+    }
+
+    private static byte[] CreateImageResource(ushort id, string text)
+    {
+        // Signature, ID, empty name, length and data, which is padded to an even length.
+        byte[] resource = new byte[12 + text.Length + (text.Length % 2)];
+        Encoding.ASCII.GetBytes("8BIM", resource);
+        BinaryPrimitives.WriteUInt16BigEndian(resource.AsSpan(4), id);
+        BinaryPrimitives.WriteInt32BigEndian(resource.AsSpan(8), text.Length);
+        Encoding.ASCII.GetBytes(text, resource.AsSpan(12));
+        return resource;
+    }
+
+    private static void AssertHasNoPhotoshopData(byte[] tiff, int expectedPages)
+    {
+        Assert.True(tiff.AsSpan().IndexOf(Encoding.ASCII.GetBytes("-SECRET")) < 0);
+        List<List<ushort>> pages = ReadPageTags(tiff);
+        Assert.Equal(expectedPages, pages.Count);
+        Assert.All(pages, tags =>
+        {
+            Assert.DoesNotContain((ushort)ExifTagValue.Photoshop, tags);
+            Assert.DoesNotContain((ushort)ExifTagValue.ImageSourceData, tags);
+        });
     }
 
     private static void RemoveProfiles(Image image)
