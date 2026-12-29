@@ -840,6 +840,7 @@ public class TiffMetadataTests
         byte[] tiff = EncodeTiff(source);
 
         Assert.DoesNotContain(ReadFirstIfd(tiff), e => e.Count == 0);
+        Assert.DoesNotContain(ReadFirstIfd(tiff), e => e.Tag is (ushort)ExifTagValue.SubIFDOffset or (ushort)ExifTagValue.GPSIFDOffset);
         using Image<Rgb24> image = Image.Load<Rgb24>(tiff);
         ImageComparer.Exact.VerifySimilarity(source, image);
     }
