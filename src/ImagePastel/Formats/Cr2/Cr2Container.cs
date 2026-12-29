@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using PinataLabs.ImagePastel.Formats.Canon;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Memory;
@@ -37,7 +38,7 @@ internal sealed class Cr2Container
         long rawStripLength,
         Cr2FrameHeader frameHeader,
         Cr2Slices slices,
-        Cr2SensorInfo sensorInfo,
+        CanonSensorInfo sensorInfo,
         CfaPattern cfaPattern,
         int leadingSampleCount)
     {
@@ -102,7 +103,7 @@ internal sealed class Cr2Container
     /// <summary>
     /// Gets the sensor size and the active area.
     /// </summary>
-    public Cr2SensorInfo SensorInfo { get; }
+    public CanonSensorInfo SensorInfo { get; }
 
     /// <summary>
     /// Gets the CFA pattern, named from the active area's top-left photosite.
@@ -146,7 +147,7 @@ internal sealed class Cr2Container
         (long stripOffset, long stripLength) = ReadRawStrip(rawDirectory, stream.Length);
         Cr2FrameHeader frameHeader = Cr2FrameHeader.Read(stream, stripOffset, stripLength);
         var makerNote = CanonMakerNote.Read(firstDirectory, stream);
-        Cr2SensorInfo sensorInfo = ReadSensorInfo(makerNote);
+        CanonSensorInfo sensorInfo = ReadSensorInfo(makerNote);
         Cr2Slices slices = ReadSlices(rawDirectory, sensorInfo.SensorSize.Width);
         CfaPattern cfaPattern = ReadCfaPattern(rawDirectory, sensorInfo.ActiveArea);
 
@@ -313,15 +314,15 @@ internal sealed class Cr2Container
         return stored.Shift(activeArea.Y, activeArea.X);
     }
 
-    private static Cr2SensorInfo ReadSensorInfo(CanonMakerNote makerNote)
+    private static CanonSensorInfo ReadSensorInfo(CanonMakerNote makerNote)
     {
-        Span<ushort> values = stackalloc ushort[Cr2SensorInfo.MaxValueCount];
-        if (!makerNote.TryReadShorts(SensorInfoTag, values, out int count) || count < Cr2SensorInfo.MinValueCount)
+        Span<ushort> values = stackalloc ushort[CanonSensorInfo.MaxValueCount];
+        if (!makerNote.TryReadShorts(SensorInfoTag, values, out int count) || count < CanonSensorInfo.MinValueCount)
         {
             throw new InvalidImageContentException("CR2 MakerNote has no valid SensorInfo.");
         }
 
-        return Cr2SensorInfo.Parse(values.Slice(0, count < Cr2SensorInfo.MaxValueCount ? Cr2SensorInfo.MinValueCount : Cr2SensorInfo.MaxValueCount));
+        return CanonSensorInfo.Parse(values.Slice(0, count < CanonSensorInfo.MaxValueCount ? CanonSensorInfo.MinValueCount : CanonSensorInfo.MaxValueCount));
     }
 
     private static bool TryGetIntegers(ExifProfile directory, ushort tag, out uint[] values)

@@ -3,6 +3,7 @@
 
 using System;
 using System.Numerics;
+using PinataLabs.ImagePastel.Formats.Canon;
 
 namespace PinataLabs.ImagePastel.Formats.Cr2;
 

@@ -1,0 +1,220 @@
+// Copyright (c) PinataLabs.
+// Licensed under the Apache License, Version 2.0.
+
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace PinataLabs.ImagePastel.Tests.Formats.Cr3;
+
+/// <summary>
+/// A small CR3 file built in memory: the boxes that <c>Identify</c> reads, for a 64x48 sensor with a 56x40
+/// active area. A test changes one box and builds the bytes.
+/// </summary>
+internal sealed class Cr3TestFile
+{
+    public const int SensorWidth = 64;
+    public const int SensorHeight = 48;
+    public const int ActiveWidth = 56;
+    public const int ActiveHeight = 40;
+    public const uint SampleLength = 8;
+
+    public static readonly byte[] CanonUuid = Convert.FromHexString("85c0b687820f11e08111f4ce462b6a48");
+    public static readonly byte[] XmpUuid = Convert.FromHexString("be7acfcb97a942e89c71999491e3afac");
+    public static readonly byte[] PreviewUuid = Convert.FromHexString("eaf42b5e1c984b88b9fbb7dc406e4d16");
+
+    private Cr3TestFile(List<Box> top) => this.Top = top;
+
+    public List<Box> Top { get; }
+
+    public Box Movie => this.Top.Single(b => b.Type == "moov");
+
+    public Box Canon => this.Movie.Child("uuid");
+
+    public Box PictureTrack => this.Movie.Children("trak").ElementAt(0);
+
+    public Box RawTrack => this.Movie.Children("trak").ElementAt(1);
+
+    public Box TimedTrack => this.Movie.Children("trak").ElementAt(2);
+
+    public Box RawHeader => Table(this.RawTrack, "stsd").Child("CRAW").Child("CMP1");
+
+    public static Box Table(Box track, string type) => track.Child("mdia").Child("minf").Child("stbl").Child(type);
+
+    public static Cr3TestFile Create(int sensorWidth = SensorWidth, int sensorHeight = SensorHeight)
+    {
+        var canon = new Box(
+            "uuid",
+            CanonUuid,
+            new Box("CNCV", Encoding.ASCII.GetBytes("CanonCR3_001/00.09.00/00.00.00")),
+            new Box("free", new byte[2]),
+            new Box("CMT1", TiffBlock()),
+            new Box("CMT2", TiffBlock()),
+            new Box("CMT3", MakerNoteBlock(sensorWidth, sensorHeight)),
+            new Box("CMT4", TiffBlock()),
+            new Box("THMB", new byte[16]));
+
+        var picture = new Box("CRAW", CrawFields(ActiveWidth, ActiveHeight), new Box("JPEG", new byte[4]));
+        var raw = new Box(
+            "CRAW",
+            CrawFields(sensorWidth, sensorHeight),
+            new Box("CMP1", Cmp1(sensorWidth, sensorHeight, sensorWidth, sensorHeight)),
+            new Box("CDI1", new byte[4], new Box("IAD1", Iad1(2))));
+
+        return new Cr3TestFile(new List<Box>
+        {
+            new("ftyp", Encoding.ASCII.GetBytes("crx \0\0\0\u0001crx isom")),
+            new("moov", Array.Empty<byte>(), canon, Track(picture), Track(raw), Track(new Box("CTMD", new byte[8]))),
+            new("uuid", XmpUuid.Concat(new byte[4]).ToArray()),
+            new("uuid", PreviewUuid.Concat(new byte[8]).ToArray(), new Box("PRVW", new byte[16])),
+            new("mdat", new byte[32]),
+        });
+    }
+
+    public static byte[] Cmp1(int width, int height, int tileWidth, int tileHeight, int bits = 14, int planes = 4, int layout = 0, int levels = 0, int encodingType = 0)
+    {
+        byte[] fields = new byte[52];
+        BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(8), (uint)width);
+        BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(12), (uint)height);
+        BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(16), (uint)tileWidth);
+        BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(20), (uint)tileHeight);
+        fields[24] = (byte)bits;
+        fields[25] = (byte)((planes << 4) | layout);
+        fields[26] = (byte)((encodingType << 4) | levels);
+        return fields;
+    }
+
+    public static byte[] Iad1(int kind)
+    {
+        byte[] fields = new byte[48];
+        BinaryPrimitives.WriteUInt16BigEndian(fields.AsSpan(10), (ushort)kind);
+        return fields;
+    }
+
+    /// <summary>
+    /// A TIFF structure whose one entry is SensorInfo, with its 13 values after the directory.
+    /// </summary>
+    public static byte[] MakerNoteBlock(int sensorWidth, int sensorHeight)
+    {
+        const int ValuesOffset = 26;
+        byte[] block = new byte[ValuesOffset + (13 * 2)];
+        "II*\0"u8.CopyTo(block);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(8), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(10), 0x00E0);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(12), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(14), 13);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(18), ValuesOffset);
+
+        int left = 4;
+        int top = 4;
+        ushort[] values = { 26, (ushort)sensorWidth, (ushort)sensorHeight, 1, 1, (ushort)left, (ushort)top, (ushort)(left + ActiveWidth - 1), (ushort)(top + ActiveHeight - 1), 0, 0, 0, 0 };
+        for (int i = 0; i < values.Length; i++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(ValuesOffset + (i * 2)), values[i]);
+        }
+
+        return block;
+    }
+
+    public byte[] ToArray()
+    {
+        using var stream = new MemoryStream();
+        foreach (Box box in this.Top)
+        {
+            box.WriteTo(stream);
+        }
+
+        return stream.ToArray();
+    }
+
+    private static byte[] TiffBlock() => new byte[] { 0x49, 0x49, 0x2A, 0, 8, 0, 0, 0, 0, 0 };
+
+    private static byte[] CrawFields(int width, int height)
+    {
+        byte[] fields = new byte[82];
+        BinaryPrimitives.WriteUInt16BigEndian(fields.AsSpan(24), (ushort)width);
+        BinaryPrimitives.WriteUInt16BigEndian(fields.AsSpan(26), (ushort)height);
+        return fields;
+    }
+
+    private static Box Track(Box entry)
+    {
+        byte[] sizes = new byte[12];
+        BinaryPrimitives.WriteUInt32BigEndian(sizes.AsSpan(8), 1);
+        byte[] offsets = new byte[16];
+        BinaryPrimitives.WriteUInt32BigEndian(offsets.AsSpan(4), 1);
+        byte[] descriptions = new byte[8];
+        descriptions[7] = 1;
+
+        var table = new Box("stbl", Array.Empty<byte>(), new Box("stsd", descriptions, entry), new Box("stsz", sizes), new Box("co64", offsets));
+        var track = new Box("trak", Array.Empty<byte>(), new Box("mdia", Array.Empty<byte>(), new Box("minf", Array.Empty<byte>(), table)));
+        SetSample(track, 0, SampleLength);
+        return track;
+    }
+
+    public static void SetSample(Box track, ulong offset, uint length)
+    {
+        BinaryPrimitives.WriteUInt64BigEndian(Table(track, "co64").Fields.AsSpan(8), offset);
+        BinaryPrimitives.WriteUInt32BigEndian(Table(track, "stsz").Fields.AsSpan(4), length);
+    }
+
+    /// <summary>
+    /// A box: its own fields, then its children.
+    /// </summary>
+    internal sealed class Box
+    {
+        public Box(string type, byte[] fields, params Box[] children)
+        {
+            this.Type = type;
+            this.Fields = fields;
+            this.Boxes = children.ToList();
+        }
+
+        public string Type { get; set; }
+
+        public byte[] Fields { get; set; }
+
+        public List<Box> Boxes { get; }
+
+        /// <summary>
+        /// Gets or sets the size written in the header, when it must differ from the true one.
+        /// </summary>
+        public uint? StatedSize { get; set; }
+
+        /// <summary>
+        /// Gets or sets a 64-bit size, which writes the header in its large form.
+        /// </summary>
+        public ulong? StatedLargeSize { get; set; }
+
+        public Box Child(string type) => this.Boxes.Single(b => b.Type == type);
+
+        public IEnumerable<Box> Children(string type) => this.Boxes.Where(b => b.Type == type);
+
+        public void WriteTo(Stream stream)
+        {
+            using var payload = new MemoryStream();
+            payload.Write(this.Fields);
+            foreach (Box box in this.Boxes)
+            {
+                box.WriteTo(payload);
+            }
+
+            byte[] header = new byte[this.StatedLargeSize is null ? 8 : 16];
+            uint size = this.StatedLargeSize is null ? (uint)(header.Length + payload.Length) : 1;
+            BinaryPrimitives.WriteUInt32BigEndian(header, this.StatedSize ?? size);
+            Encoding.ASCII.GetBytes(this.Type, header.AsSpan(4, 4));
+            if (this.StatedLargeSize is { } large)
+            {
+                BinaryPrimitives.WriteUInt64BigEndian(header.AsSpan(8), large);
+            }
+
+            stream.Write(header);
+            payload.Position = 0;
+            payload.CopyTo(stream);
+        }
+    }
+}
