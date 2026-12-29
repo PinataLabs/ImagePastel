@@ -5,8 +5,23 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/PinataLabs/ImagePastel/blob/main/LICENSE)
 
 PinataLabs.ImagePastel is a fully managed, cross-platform 2D graphics library for .NET.  
-It decodes, processes, and encodes BMP, GIF, JPEG, JPEG XL, PBM, PNG, TGA, TIFF, and WebP images, and Windows icons and cursors (ICO and CUR). It also decodes Canon CR2 camera raw files.  
+It decodes, processes, and encodes BMP, GIF, JPEG, JPEG XL, PBM, PNG, TGA, TIFF, and WebP images, and Windows icons and cursors (ICO and CUR). It also decodes Canon CR2 camera raw files, and reads the metadata and embedded preview of Canon CR3 files.  
 It also decodes JPEG 2000 images (JP2, JPX and raw J2K codestreams). `Jpeg2000RawDecoder` returns the codestream's components with no colour conversion, for callers that do their own colour handling, such as a PDF renderer.
+
+## Canon CR3
+
+CR3 support is the embedded preview and metadata only. The raw image is not decoded, and CR3 files cannot be saved.
+
+- `Image.Identify` reports the size of the camera's image, with the Exif and XMP profiles and `GetCr3Metadata()`.
+- `Image.Load` throws `NotSupportedException` unless you ask for the preview, the JPEG the camera stored in the file. Set `Target` to `EmbeddedPreview`:
+
+```csharp
+using FileStream stream = File.OpenRead("photo.cr3");
+using Image image = Image.Load(stream, new Cr3Decoder { Target = Cr3DecodeTarget.EmbeddedPreview });
+```
+
+HDR PQ files store their preview as HEVC, which is not supported, so they give metadata only.
+Canon RAW movies and RAW bursts are not read.
 
 ## Security
 
