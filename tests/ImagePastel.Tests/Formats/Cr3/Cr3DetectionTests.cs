@@ -24,12 +24,9 @@ public class Cr3DetectionTests
     public async Task DetectFormat_Sample_IsCr3AmongTheDefaultFormats(string id)
     {
         string path = await Cr3Corpus.GetFileAsync(Cr3Corpus.Get(id), CancellationToken);
-        Configuration configuration = Configuration.CreateDefaultInstance();
-        configuration.Configure(new Cr3ConfigurationModule());
-
         using FileStream stream = File.OpenRead(path);
 
-        Assert.Same(Cr3Format.Instance, Image.DetectFormat(configuration, stream));
+        Assert.Same(Cr3Format.Instance, Image.DetectFormat(Configuration.CreateDefaultInstance(), stream));
     }
 
     [Fact]
@@ -54,6 +51,10 @@ public class Cr3DetectionTests
     [InlineData("\0\0\0\u0018ftypcrx")]
     [InlineData("\0\0\0\u0018ftypisom")]
     [InlineData("\0\0\0\u0018ftypheic")]
+    [InlineData("\0\0\0\u001cftypavif")]
+    [InlineData("\0\0\0\u0018ftypmp42")]
+    [InlineData("\0\0\0\u0014ftypjxl ")]
+    [InlineData("\0\0\0\u000cjP  \r\n\u0087\n")]
     [InlineData("\0\0\0\u0018ftypcr3 ")]
     [InlineData("\0\0\0\u0018moovcrx ")]
     [InlineData("\0\0\0\u000cJXL \r\n\u0087\n")]

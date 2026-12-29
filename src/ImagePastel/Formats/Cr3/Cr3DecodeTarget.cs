@@ -6,7 +6,7 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// <summary>
 /// What <see cref="Cr3Decoder"/> returns from a CR3 file.
 /// </summary>
-internal enum Cr3DecodeTarget
+public enum Cr3DecodeTarget
 {
     /// <summary>
     /// The photo developed from the raw image. It is the default. It is not supported yet: decoding throws
@@ -15,7 +15,9 @@ internal enum Cr3DecodeTarget
     Developed,
 
     /// <summary>
-    /// The full-size JPEG the camera embedded in the file, decoded by the JPEG decoder. An HDR PQ file has none:
+    /// The full-size JPEG the camera embedded in the file, decoded by the JPEG decoder. It shows the camera's own
+    /// processing, and it is <see cref="PixelFormats.Rgb24"/> unless another pixel type is asked for. An HDR PQ
+    /// file has no JPEG:
     /// its preview is HEVC, and decoding throws <see cref="System.NotSupportedException"/>.
     /// </summary>
     EmbeddedPreview,

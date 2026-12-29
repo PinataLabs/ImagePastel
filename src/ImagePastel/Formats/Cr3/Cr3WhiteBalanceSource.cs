@@ -4,17 +4,18 @@
 namespace PinataLabs.ImagePastel.Formats.Cr3;
 
 /// <summary>
-/// Where the as-shot white balance of a CR3 file comes from.
+/// Where <see cref="Cr3Metadata.AsShotWhiteBalance"/> comes from.
 /// </summary>
-internal enum Cr3WhiteBalanceSource
+public enum Cr3WhiteBalanceSource
 {
     /// <summary>
-    /// The file has no white balance that can be read.
-    /// </summary>
-    Fallback,
-
-    /// <summary>
-    /// The camera's ColorData.
+    /// The white balance the camera recorded for the shot, from the ColorData in its MakerNote.
     /// </summary>
     AsShot,
+
+    /// <summary>
+    /// The file has no as-shot white balance that this reader understands.
+    /// <see cref="Cr3Metadata.AsShotWhiteBalance"/> is then all 1.
+    /// </summary>
+    Fallback,
 }
