@@ -62,7 +62,7 @@ internal class TiffEncoderEntriesCollector
 
             // The frame's own profiles take precedence over those of the image.
             // This keeps edits to a decoded frame's profiles even after a clone, which copies the frame and image profiles separately.
-            // The image's Exif is copied, because reading and processing it changes the profile, and saving must not change the caller's metadata.
+            // The image's Exif is copied, because reading its values changes what ToByteArray returns, and saving must not change the caller's metadata.
             ExifProfile exifProfile = frameMetadata.ExifProfile ?? imageMetadata?.ExifProfile?.DeepClone() ?? new ExifProfile();
             XmpProfile xmpProfile = frameMetadata.XmpProfile ?? imageMetadata?.XmpProfile;
             IccProfile iccProfile = frameMetadata.IccProfile ?? imageMetadata?.IccProfile;
@@ -93,7 +93,6 @@ internal class TiffEncoderEntriesCollector
                 case ExifTagValue.Artist:
                 case ExifTagValue.HostComputer:
                 case ExifTagValue.TargetPrinter:
-                case ExifTagValue.XMP:
                 case ExifTagValue.Rating:
                 case ExifTagValue.RatingPercent:
                 case ExifTagValue.ImageID:
@@ -217,6 +216,18 @@ internal class TiffEncoderEntriesCollector
                 or ExifTagValue.GlobalParametersIFD;
 
         /// <summary>
+        /// Gets a value indicating whether the tag holds an XMP, IPTC or ICC profile.
+        /// A decoded frame has these tags in its Exif as well as its own profiles. Only those profiles are written,
+        /// so that a profile the caller removed stays out of the file.
+        /// </summary>
+        /// <param name="tag">The tag.</param>
+        /// <returns><see langword="true"/> if the tag holds a profile.</returns>
+        private static bool IsProfileTag(ExifTag tag)
+            => (ExifTagValue)(ushort)tag is ExifTagValue.XMP
+                or ExifTagValue.IPTC
+                or ExifTagValue.IccProfile;
+
+        /// <summary>
         /// Gets a value indicating whether the field type can be written to a TIFF file.
         /// The BigTIFF types Long8, SignedLong8 and Ifd8 are not TIFF 6.0 types, and IFD offsets would point into the source file.
         /// </summary>
@@ -229,17 +240,9 @@ internal class TiffEncoderEntriesCollector
         {
             foreach (IExifValue entry in exifProfile.Values)
             {
-                if (IsDirectoryPointer(entry.Tag) || !HasCopyableDataType(entry) || !ExifWriter.HasValue(entry))
+                if (IsProfileTag(entry.Tag) || IsDirectoryPointer(entry.Tag) || !HasCopyableDataType(entry) || !ExifWriter.HasValue(entry))
                 {
                     continue;
-                }
-
-                switch ((ExifTagValue)(ushort)entry.Tag)
-                {
-                    case ExifTagValue.XMP:
-                    case ExifTagValue.IPTC:
-                    case ExifTagValue.IccProfile:
-                        continue;
                 }
 
                 ExifParts entryPart = ExifTags.GetPart(entry.Tag);
@@ -278,7 +281,7 @@ internal class TiffEncoderEntriesCollector
             {
                 foreach (IExifValue entry in exifProfile.Values)
                 {
-                    if (IsImageDataTag(entry.Tag) || IsDirectoryPointer(entry.Tag) || !HasCopyableDataType(entry))
+                    if (IsImageDataTag(entry.Tag) || IsProfileTag(entry.Tag) || IsDirectoryPointer(entry.Tag) || !HasCopyableDataType(entry))
                     {
                         continue;
                     }
@@ -293,10 +296,6 @@ internal class TiffEncoderEntriesCollector
                     }
                 }
             }
-            else
-            {
-                exifProfile.RemoveValue(ExifTag.SubIFDOffset);
-            }
 
             iptcProfile?.UpdateData();
             if (iptcProfile?.Data.Length > 0)
@@ -307,10 +306,6 @@ internal class TiffEncoderEntriesCollector
                 };
 
                 this.Collector.AddOrReplace(iptc);
-            }
-            else
-            {
-                exifProfile.RemoveValue(ExifTag.IPTC);
             }
 
             byte[] iccData = iccProfile?.ToByteArray();
@@ -323,10 +318,6 @@ internal class TiffEncoderEntriesCollector
 
                 this.Collector.AddOrReplace(icc);
             }
-            else
-            {
-                exifProfile.RemoveValue(ExifTag.IccProfile);
-            }
 
             if (xmpProfile?.Data?.Length > 0)
             {
@@ -336,10 +327,6 @@ internal class TiffEncoderEntriesCollector
                 };
 
                 this.Collector.AddOrReplace(xmp);
-            }
-            else
-            {
-                exifProfile.RemoveValue(ExifTag.XMP);
             }
         }
     }
