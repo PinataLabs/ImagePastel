@@ -683,6 +683,118 @@ public class TiffMetadataTests
         Assert.Equal(xmpBytes, source.Metadata.ExifProfile.GetValue(ExifTag.XMP)?.Value);
     }
 
+    [Theory]
+    [InlineData(SampleMetadata)]
+    [InlineData(InvalidIptcData)]
+    [InlineData(Rgba8BitUnassociatedAlpha)]
+    [InlineData(Issues1716Rgb161616BitLittleEndian)]
+    public void Encode_DecodedTiffWithXmpRemoved_WritesNoXmp(string imagePath)
+    {
+        using Image<Rgba32> source = LoadImage(imagePath);
+        byte[] xmpBytes = source.Frames.RootFrame.Metadata.XmpProfile.ToByteArray();
+        byte[] withXmp = EncodeTiff(source);
+        Assert.True(withXmp.AsSpan().IndexOf(xmpBytes) >= 0);
+        Assert.Contains((ushort)ExifTag.XMP, ReadPageTags(withXmp).Single());
+
+        source.Metadata.XmpProfile = null;
+        source.Frames.RootFrame.Metadata.XmpProfile = null;
+        byte[] withoutXmp = EncodeTiff(source);
+
+        Assert.True(withoutXmp.AsSpan().IndexOf(xmpBytes) < 0);
+        Assert.True(withoutXmp.AsSpan().IndexOf(Encoding.ASCII.GetBytes("adobe:ns:meta")) < 0);
+        Assert.DoesNotContain((ushort)ExifTag.XMP, ReadPageTags(withoutXmp).Single());
+    }
+
+    [Fact]
+    public void Encode_DecodedMultiframeWithProfilesRemoved_WritesThemOnNoPage()
+    {
+        using Image<Rgba32> source = LoadTwoPagesWithProfiles();
+        RemoveProfiles(source);
+
+        byte[] tiff = EncodeTiff(source);
+
+        Assert.True(tiff.AsSpan().IndexOf(Encoding.ASCII.GetBytes("adobe:ns:meta")) < 0);
+        List<List<ushort>> pages = ReadPageTags(tiff);
+        Assert.Equal(2, pages.Count);
+        Assert.All(pages, tags =>
+        {
+            Assert.Contains((ushort)ExifTag.ImageDescription, tags);
+            Assert.DoesNotContain((ushort)ExifTag.XMP, tags);
+            Assert.DoesNotContain((ushort)ExifTag.IccProfile, tags);
+            Assert.DoesNotContain((ushort)ExifTag.IPTC, tags);
+        });
+    }
+
+    [Fact]
+    public void Encode_DecodedMultiframeWithXmpEdits_AppliesThemToTheirOwnPage()
+    {
+        using Image<Rgba32> source = LoadTwoPagesWithProfiles();
+        source.Frames[0].Metadata.XmpProfile = CreateXmpProfile("replaced");
+        source.Frames[1].Metadata.XmpProfile = null;
+
+        using Image<Rgba32> image = Image.Load<Rgba32>(EncodeTiff(source));
+
+        Assert.Equal(CreateXmpProfile("replaced").Data, image.Frames[0].Metadata.XmpProfile?.Data);
+        Assert.Null(image.Frames[1].Metadata.XmpProfile);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Encode_DecodedMultiframeTwice_WritesTheSameAndKeepsTheExif(bool removeProfiles)
+    {
+        using Image<Rgba32> source = LoadTwoPagesWithProfiles();
+        if (removeProfiles)
+        {
+            RemoveProfiles(source);
+        }
+
+        byte[][] expectedExif = GetExifBytes(source);
+
+        byte[] first = EncodeTiff(source);
+        byte[] second = EncodeTiff(source);
+
+        Assert.Equal(expectedExif, GetExifBytes(source));
+        Assert.Equal(first, second);
+        if (!removeProfiles)
+        {
+            using Image<Rgba32> image = Image.Load<Rgba32>(first);
+            AssertFrameProfiles(image.Frames[0].Metadata, GetJpegIccProfileBytes(), "page 1");
+            AssertFrameProfiles(image.Frames[1].Metadata, IccTestDataProfiles.Profile_Random_Array, "page 2");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Encode_ProfilesOnlyAsExifTags_AreNotWritten(bool onImage)
+    {
+        // The Exif of a decoded TIFF frame holds the XMP, ICC and IPTC tags as well.
+        using Image<Rgba32> decoded = LoadTwoPagesWithProfiles();
+        ExifProfile exifProfile = decoded.Frames.RootFrame.Metadata.ExifProfile;
+        Assert.NotNull(exifProfile.GetValue(ExifTag.XMP));
+        Assert.NotNull(exifProfile.GetValue(ExifTag.IccProfile));
+        Assert.NotNull(exifProfile.GetValue(ExifTag.IPTC));
+        byte[] expectedExif = exifProfile.ToByteArray();
+        using var source = new Image<Rgba32>(8, 8);
+        if (onImage)
+        {
+            source.Metadata.ExifProfile = exifProfile;
+        }
+        else
+        {
+            source.Frames.RootFrame.Metadata.ExifProfile = exifProfile;
+        }
+
+        List<ushort> tags = ReadPageTags(EncodeTiff(source)).Single();
+
+        Assert.Contains((ushort)ExifTag.ImageDescription, tags);
+        Assert.DoesNotContain((ushort)ExifTag.XMP, tags);
+        Assert.DoesNotContain((ushort)ExifTag.IccProfile, tags);
+        Assert.DoesNotContain((ushort)ExifTag.IPTC, tags);
+        Assert.Equal(expectedExif, exifProfile.ToByteArray());
+    }
+
     [Fact]
     public void Encode_ImageProfilesWithoutValue_AreLeftOut()
     {
@@ -909,10 +1021,49 @@ public class TiffMetadataTests
         return image;
     }
 
+    private static Image<Rgba32> LoadTwoPagesWithProfiles()
+    {
+        using var source = new Image<Rgba32>(8, 8);
+        source.Frames.CreateFrame();
+        SetFrameProfiles(source.Frames[0].Metadata, GetJpegIccProfileBytes(), "page 1");
+        SetFrameProfiles(source.Frames[1].Metadata, IccTestDataProfiles.Profile_Random_Array, "page 2");
+        return Image.Load<Rgba32>(EncodeTiff(source));
+    }
+
+    private static void RemoveProfiles(Image image)
+    {
+        image.Metadata.IccProfile = null;
+        image.Metadata.IptcProfile = null;
+        foreach (ImageFrame frame in image.Frames)
+        {
+            frame.Metadata.XmpProfile = null;
+            frame.Metadata.IccProfile = null;
+            frame.Metadata.IptcProfile = null;
+        }
+    }
+
+    private static byte[][] GetExifBytes(Image<Rgba32> image)
+        => image.Frames.Cast<ImageFrame>().Select(frame => frame.Metadata.ExifProfile.ToByteArray()).ToArray();
+
     private static List<(ushort Tag, uint Count)> ReadFirstIfd(ReadOnlySpan<byte> tiff)
+        => ReadIfd(tiff, BinaryPrimitives.ReadInt32LittleEndian(tiff.Slice(4)), out _);
+
+    private static List<List<ushort>> ReadPageTags(ReadOnlySpan<byte> tiff)
+    {
+        var pages = new List<List<ushort>>();
+        int offset = BinaryPrimitives.ReadInt32LittleEndian(tiff.Slice(4));
+        while (offset != 0)
+        {
+            pages.Add(ReadIfd(tiff, offset, out offset).ConvertAll(entry => entry.Tag));
+        }
+
+        return pages;
+    }
+
+    private static List<(ushort Tag, uint Count)> ReadIfd(ReadOnlySpan<byte> tiff, int offset, out int nextOffset)
     {
         var entries = new List<(ushort Tag, uint Count)>();
-        ReadOnlySpan<byte> ifd = tiff.Slice(BinaryPrimitives.ReadInt32LittleEndian(tiff.Slice(4)));
+        ReadOnlySpan<byte> ifd = tiff.Slice(offset);
         int entryCount = BinaryPrimitives.ReadUInt16LittleEndian(ifd);
         for (int i = 0; i < entryCount; i++)
         {
@@ -920,6 +1071,7 @@ public class TiffMetadataTests
             entries.Add((BinaryPrimitives.ReadUInt16LittleEndian(entry), BinaryPrimitives.ReadUInt32LittleEndian(entry.Slice(4))));
         }
 
+        nextOffset = BinaryPrimitives.ReadInt32LittleEndian(ifd.Slice(2 + (entryCount * 12)));
         return entries;
     }
 
