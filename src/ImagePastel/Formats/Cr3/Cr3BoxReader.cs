@@ -123,7 +123,7 @@ internal sealed class Cr3BoxReader
                 throw new InvalidImageContentException($"CR3 box at offset {position} is cut short.");
             }
 
-            this.Fill(position, header);
+            Fill(this.stream, position, header);
             ulong size = BinaryPrimitives.ReadUInt32BigEndian(header);
             uint type = BinaryPrimitives.ReadUInt32BigEndian(header.Slice(4));
             int headerSize = HeaderSize;
@@ -137,7 +137,7 @@ internal sealed class Cr3BoxReader
                     throw new InvalidImageContentException($"CR3 box at offset {position} is cut short.");
                 }
 
-                this.Fill(position + HeaderSize, largeSize);
+                Fill(this.stream, position + HeaderSize, largeSize);
                 size = BinaryPrimitives.ReadUInt64BigEndian(largeSize);
                 headerSize = LargeHeaderSize;
             }
@@ -178,7 +178,7 @@ internal sealed class Cr3BoxReader
             throw TooShort(box);
         }
 
-        this.Fill(box.Payload.Offset + offset, destination);
+        Fill(this.stream, box.Payload.Offset + offset, destination);
     }
 
     /// <summary>
@@ -196,7 +196,7 @@ internal sealed class Cr3BoxReader
         }
 
         byte[] bytes = new byte[(int)box.Payload.Length];
-        this.Fill(box.Payload.Offset, bytes);
+        Fill(this.stream, box.Payload.Offset, bytes);
         return bytes;
     }
 
@@ -222,12 +222,16 @@ internal sealed class Cr3BoxReader
     private static InvalidImageContentException TooShort(Cr3Box box)
         => new($"CR3 '{Cr3BoxType.NameOf(box.Type)}' box is too short for its fields.");
 
-    private void Fill(long position, Span<byte> destination)
+    /// <summary>
+    /// Fills a buffer from a position in the stream.
+    /// </summary>
+    /// <exception cref="InvalidImageContentException">The stream ends first.</exception>
+    public static void Fill(Stream stream, long position, Span<byte> destination)
     {
-        this.stream.Position = position;
+        stream.Position = position;
         while (!destination.IsEmpty)
         {
-            int count = this.stream.Read(destination);
+            int count = stream.Read(destination);
             if (count == 0)
             {
                 throw new InvalidImageContentException("CR3 file ends before its boxes do.");

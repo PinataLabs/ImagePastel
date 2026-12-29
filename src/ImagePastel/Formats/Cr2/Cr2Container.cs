@@ -157,7 +157,7 @@ internal sealed class Cr2Container
             MakerNote = makerNote,
         };
 
-        if (Cr2ColorData.TryReadAsShot(makerNote, out Vector3 whiteBalance))
+        if (CanonColorData.Read(makerNote).AsShotWhiteBalance is { } whiteBalance)
         {
             container.AsShotWhiteBalance = whiteBalance;
             container.WhiteBalanceSource = Cr2WhiteBalanceSource.AsShot;

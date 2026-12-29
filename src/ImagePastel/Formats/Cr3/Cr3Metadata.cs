@@ -1,0 +1,68 @@
+// Copyright (c) PinataLabs.
+// Licensed under the Apache License, Version 2.0.
+
+using System.Numerics;
+using PinataLabs.ImagePastel.Formats.Raw;
+
+namespace PinataLabs.ImagePastel.Formats.Cr3;
+
+/// <summary>
+/// What a CR3 file says about its raw image. It is filled whether or not the Exif and XMP profiles are ignored.
+/// </summary>
+internal sealed class Cr3Metadata : IDeepCloneable
+{
+    public Cr3Metadata()
+    {
+    }
+
+    private Cr3Metadata(Cr3Metadata other)
+    {
+        this.RawKind = other.RawKind;
+        this.SensorSize = other.SensorSize;
+        this.ActiveArea = other.ActiveArea;
+        this.CfaPattern = other.CfaPattern;
+        this.BitsPerSample = other.BitsPerSample;
+        this.AsShotWhiteBalance = other.AsShotWhiteBalance;
+        this.WhiteBalanceSource = other.WhiteBalanceSource;
+        this.BlackLevels = other.BlackLevels;
+    }
+
+    public Cr3RawKind RawKind { get; set; }
+
+    /// <summary>
+    /// Gets or sets the size of the whole sensor, with the covered border that receives no light.
+    /// </summary>
+    public Size SensorSize { get; set; }
+
+    /// <summary>
+    /// Gets or sets the active area: the photosites that form the camera's own image.
+    /// </summary>
+    public Rectangle ActiveArea { get; set; }
+
+    /// <summary>
+    /// Gets or sets the colour filter pattern, named from the top-left photosite of <see cref="ActiveArea"/>.
+    /// </summary>
+    public CfaPattern CfaPattern { get; set; }
+
+    public int BitsPerSample { get; set; }
+
+    /// <summary>
+    /// Gets or sets the as-shot white balance as red, green and blue multipliers, with green as 1. It is all 1
+    /// when <see cref="WhiteBalanceSource"/> is <see cref="Cr3WhiteBalanceSource.Fallback"/>.
+    /// </summary>
+    public Vector3 AsShotWhiteBalance { get; set; } = Vector3.One;
+
+    public Cr3WhiteBalanceSource WhiteBalanceSource { get; set; }
+
+    /// <summary>
+    /// Gets or sets the black level at each place of the repeating 2x2 block of <see cref="CfaPattern"/>, in raw
+    /// counts: X is the top left, Y the top right, Z the bottom left and W the bottom right. It is null when the
+    /// file has none that can be read. The file does not name the channel of each of its four levels. The places
+    /// of red and of the green in the blue rows are supported by sample files; the green in the red rows and blue
+    /// could be the other way round.
+    /// </summary>
+    public Vector4? BlackLevels { get; set; }
+
+    /// <inheritdoc/>
+    public IDeepCloneable DeepClone() => new Cr3Metadata(this);
+}
