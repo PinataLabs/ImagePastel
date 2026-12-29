@@ -17,6 +17,8 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 {
     private const int MaxElementDepth = 256;
 
+    private const int MaxNamespaceLength = 1024;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="XmpProfile"/> class.
     /// </summary>
@@ -54,7 +56,8 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// </summary>
     /// <returns>The <see cref="XDocument"/></returns>
     /// <exception cref="XmlException">
-    /// The XML is malformed, has a document type declaration (DTD), or nests elements more than 256 levels deep.
+    /// The XML is malformed, has a document type declaration (DTD), nests elements more than 256 levels deep,
+    /// or has an element or attribute with a namespace URI longer than 1024 characters.
     /// </exception>
     public XDocument GetDocument()
     {
@@ -66,10 +69,11 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 
         int count = GetLengthWithoutPadding(byteArray);
 
-        // XDocument.Load parses a DTD, and takes quadratic time in the nesting depth, so check for both first.
+        // XDocument.Load parses a DTD, takes quadratic time in the nesting depth, and can hash the whole namespace URI
+        // again for each element and attribute, so check for these first.
         using (StreamReader checkReader = OpenText(byteArray, count))
         {
-            ThrowIfDtdOrNestedTooDeep(checkReader);
+            ThrowIfOverLimits(checkReader);
         }
 
         using StreamReader reader = OpenText(byteArray, count);
@@ -120,18 +124,32 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     private static StreamReader OpenText(byte[] data, int count)
         => new(new MemoryStream(data, 0, count), Encoding.UTF8);
 
-    private static void ThrowIfDtdOrNestedTooDeep(TextReader text)
+    private static void ThrowIfOverLimits(TextReader text)
     {
         // Default attributes and entities let a small DTD take many seconds to process.
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit };
         using var reader = XmlReader.Create(text, settings);
         while (reader.Read())
         {
+            if (reader.NodeType != XmlNodeType.Element)
+            {
+                continue;
+            }
+
             // The root element has depth 0.
-            if (reader.NodeType == XmlNodeType.Element && reader.Depth >= MaxElementDepth)
+            if (reader.Depth >= MaxElementDepth)
             {
                 throw new XmlException($"The XMP profile nests elements more than {MaxElementDepth} levels deep.");
             }
+
+            do
+            {
+                if (reader.NamespaceURI.Length > MaxNamespaceLength)
+                {
+                    throw new XmlException($"The XMP profile has a namespace URI longer than {MaxNamespaceLength} characters.");
+                }
+            }
+            while (reader.MoveToNextAttribute());
         }
     }
 }
