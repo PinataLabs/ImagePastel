@@ -1,6 +1,6 @@
 name: Restore LFS cache
 description: >
-  Restores the Git LFS objects that the Linux build leg saved, without saving a cache of its own.
+  Restores the Git LFS objects that the Linux build leg saved on main, without saving a cache of its own.
   Run it after checkout and before git lfs pull.
 
 runs:
