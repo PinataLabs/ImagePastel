@@ -61,6 +61,35 @@ public class ExifProfileTests
         { ExifTag.GPSAreaInformation, new EncodedString("Default constructor text (GPSAreaInformation)") },
     };
 
+    private static readonly (TestImageWriteFormat Format, bool OnFrame)[] SaveTargets =
+    {
+        (TestImageWriteFormat.Jpeg, false),
+        (TestImageWriteFormat.Png, false),
+        (TestImageWriteFormat.WebpLossless, false),
+        (TestImageWriteFormat.WebpLossy, false),
+        (TestImageWriteFormat.Tiff, false),
+        (TestImageWriteFormat.Tiff, true),
+    };
+
+    // A count of 0 with one of these types reads as a null text. Null stands for a value set in code.
+    public static readonly TheoryData<ExifDataType?> NullTextSources = new()
+    {
+        null,
+        ExifDataType.Rational,
+        ExifDataType.SignedRational,
+        ExifDataType.DoubleFloat,
+    };
+
+    public static IEnumerable<object[]> NullTextSaves
+        => from source in NullTextSources
+           from target in SaveTargets
+           select new object[] { source.Data, target.Format, target.OnFrame };
+
+    public static IEnumerable<object[]> TextSaves
+        => from text in new[] { string.Empty, "text" }
+           from target in SaveTargets
+           select new object[] { text, target.Format, target.OnFrame };
+
     [Theory]
     [InlineData(TestImageWriteFormat.Jpeg)]
     [InlineData(TestImageWriteFormat.Png)]
@@ -587,6 +616,49 @@ public class ExifProfileTests
         Assert.Equal(text, value.Text);
     }
 
+    [Theory]
+    [MemberData(nameof(NullTextSources))]
+    public void EncodedString_NullText_IsNotWritten(ExifDataType? emptyEntryType)
+    {
+        ExifProfile profile = CreateProfileWithNullTexts(emptyEntryType);
+
+        AssertHasMakeButNoEncodedStrings(new ExifProfile(profile.ToByteArray()));
+    }
+
+    [Theory]
+    [MemberData(nameof(NullTextSaves))]
+    public void EncodedString_NullText_DoesNotStopSave(ExifDataType? emptyEntryType, TestImageWriteFormat imageFormat, bool onFrame)
+    {
+        var image = new Image<Rgba32>(1, 1);
+        SetExifProfile(image, CreateProfileWithNullTexts(emptyEntryType), onFrame);
+
+        using Image<Rgba32> reloaded = WriteAndRead(image, imageFormat);
+
+        AssertHasMakeButNoEncodedStrings(reloaded.Metadata.ExifProfile ?? reloaded.Frames.RootFrame.Metadata.ExifProfile);
+    }
+
+    [Theory]
+    [MemberData(nameof(TextSaves))]
+    public void EncodedString_EmptyOrNormalText_RoundTrips(string text, TestImageWriteFormat imageFormat, bool onFrame)
+    {
+        var userComment = new EncodedString(EncodedString.CharacterCode.ASCII, text);
+        var processingMethod = new EncodedString(EncodedString.CharacterCode.JIS, text);
+        var areaInformation = new EncodedString(EncodedString.CharacterCode.Unicode, text);
+        var profile = new ExifProfile();
+        profile.SetValue(ExifTag.UserComment, userComment);
+        profile.SetValue(ExifTag.GPSProcessingMethod, processingMethod);
+        profile.SetValue(ExifTag.GPSAreaInformation, areaInformation);
+        var image = new Image<Rgba32>(1, 1);
+        SetExifProfile(image, profile, onFrame);
+
+        using Image<Rgba32> reloaded = WriteAndRead(image, imageFormat);
+
+        ExifProfile actual = reloaded.Metadata.ExifProfile ?? reloaded.Frames.RootFrame.Metadata.ExifProfile;
+        Assert.Equal(userComment, actual.GetValue(ExifTag.UserComment)?.Value);
+        Assert.Equal(processingMethod, actual.GetValue(ExifTag.GPSProcessingMethod)?.Value);
+        Assert.Equal(areaInformation, actual.GetValue(ExifTag.GPSAreaInformation)?.Value);
+    }
+
     [Fact]
     public void NestedSubIfdPointers_AreFollowed()
     {
@@ -824,6 +896,57 @@ public class ExifProfileTests
 
         IExifValue<Number> xDimension = profile.GetValue(ExifTag.PixelXDimension);
         Assert.Equal(2338U, xDimension.Value);
+    }
+
+    private static ExifProfile CreateProfileWithNullTexts(ExifDataType? emptyEntryType)
+    {
+        ExifProfile profile;
+        if (emptyEntryType is ExifDataType dataType)
+        {
+            // IFD0 at 8 points to the EXIF IFD at 50 and the GPS IFD at 68.
+            var builder = new ExifBuilder(false);
+            builder.WriteIfd(
+                (ExifTagValue.Make, ExifDataType.Ascii, 4, Encoding.ASCII.GetBytes("abc\0")),
+                (ExifTagValue.SubIFDOffset, ExifDataType.Long, 1, builder.Long(50)),
+                (ExifTagValue.GPSIFDOffset, ExifDataType.Long, 1, builder.Long(68)));
+            builder.WriteIfd((ExifTagValue.UserComment, dataType, 0, builder.Long(0)));
+            builder.WriteIfd(
+                (ExifTagValue.GPSProcessingMethod, dataType, 0, builder.Long(0)),
+                (ExifTagValue.GPSAreaInformation, dataType, 0, builder.Long(0)));
+            profile = new ExifProfile(builder.ToArray());
+        }
+        else
+        {
+            profile = new ExifProfile();
+            profile.SetValue(ExifTag.Make, "abc");
+            profile.SetValue(ExifTag.UserComment, default(EncodedString));
+            profile.SetValue(ExifTag.GPSProcessingMethod, default(EncodedString));
+            profile.SetValue(ExifTag.GPSAreaInformation, default(EncodedString));
+        }
+
+        // Reading the values also makes ToByteArray write them, and not return the original bytes.
+        Assert.Equal(3, profile.Values.Count(v => v.GetValue() is EncodedString { Text: null }));
+        return profile;
+    }
+
+    private static void SetExifProfile(Image image, ExifProfile profile, bool onFrame)
+    {
+        if (onFrame)
+        {
+            image.Frames.RootFrame.Metadata.ExifProfile = profile;
+        }
+        else
+        {
+            image.Metadata.ExifProfile = profile;
+        }
+    }
+
+    private static void AssertHasMakeButNoEncodedStrings(ExifProfile profile)
+    {
+        Assert.Equal("abc", profile.GetValue(ExifTag.Make)?.Value);
+        Assert.Null(profile.GetValue(ExifTag.UserComment));
+        Assert.Null(profile.GetValue(ExifTag.GPSProcessingMethod));
+        Assert.Null(profile.GetValue(ExifTag.GPSAreaInformation));
     }
 
     private static EncodedString GetEncodedString(ExifProfile profile, ushort tag)
