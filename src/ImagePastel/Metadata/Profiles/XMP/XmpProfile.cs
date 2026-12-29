@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
@@ -14,6 +15,8 @@ namespace PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 /// </summary>
 public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 {
+    private const int MaxElementDepth = 256;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="XmpProfile"/> class.
     /// </summary>
@@ -49,6 +52,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// Gets the raw XML document containing the XMP profile.
     /// </summary>
     /// <returns>The <see cref="XDocument"/></returns>
+    /// <exception cref="XmlException">The XML is malformed, or its elements nest more than 256 levels deep.</exception>
     public XDocument GetDocument()
     {
         byte[] byteArray = this.Data;
@@ -67,8 +71,13 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
             }
         }
 
-        using var stream = new MemoryStream(byteArray, 0, count);
-        using var reader = new StreamReader(stream, Encoding.UTF8);
+        // Building an XDocument takes quadratic time in the nesting depth, so check the depth before XDocument.Load.
+        using (StreamReader depthReader = OpenText(byteArray, count))
+        {
+            ThrowIfNestedTooDeep(depthReader);
+        }
+
+        using StreamReader reader = OpenText(byteArray, count);
         return XDocument.Load(reader);
     }
 
@@ -85,4 +94,22 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 
     /// <inheritdoc/>
     public XmpProfile DeepClone() => new(this);
+
+    private static StreamReader OpenText(byte[] data, int count)
+        => new(new MemoryStream(data, 0, count), Encoding.UTF8);
+
+    private static void ThrowIfNestedTooDeep(TextReader text)
+    {
+        // XDocument.Load accepts a DTD too.
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse };
+        using var reader = XmlReader.Create(text, settings);
+        while (reader.Read())
+        {
+            // The root element has depth 0.
+            if (reader.NodeType == XmlNodeType.Element && reader.Depth >= MaxElementDepth)
+            {
+                throw new XmlException($"The XMP profile nests elements more than {MaxElementDepth} levels deep.");
+            }
+        }
+    }
 }
