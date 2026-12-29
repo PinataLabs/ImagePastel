@@ -20,9 +20,9 @@ internal static class CanonTiffBlock
 
     private const int EntrySize = 12;
 
-    // Exif has four directories: IFD0, Exif, GPS and Interoperability. A block of a CR3 sample has one. Without a
-    // limit, pointers that chain through a block overflow the stack, and pointers to overlapping directories take
-    // minutes to check.
+    // Exif (CIPA DC-008) has five directories: IFD0, IFD1, Exif, GPS and Interoperability. A block of a CR3 sample
+    // has one. Without a limit, pointers that chain through a block overflow the stack, and pointers to overlapping
+    // directories take minutes to check.
     private const int MaxDirectories = 8;
 
     /// <summary>

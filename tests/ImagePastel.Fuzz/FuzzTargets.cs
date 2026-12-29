@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -124,7 +125,7 @@ internal static class FuzzTargets
         {
             info = decoder.Identify(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
-        catch (Exception exception) when (IsCr2Rejection(exception))
+        catch (Exception exception) when (IsContentRejection(exception))
         {
             info = null;
         }
@@ -135,7 +136,7 @@ internal static class FuzzTargets
         {
             image = decoder.Decode(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
-        catch (Exception exception) when (IsCr2Rejection(exception) || (isUnsupported && exception is NotSupportedException))
+        catch (Exception exception) when (IsContentRejection(exception) || (isUnsupported && exception is NotSupportedException))
         {
             return "rejected: " + exception.GetType().Name;
         }
@@ -165,7 +166,7 @@ internal static class FuzzTargets
         }
     }
 
-    // #579. Developing is not supported, so the two decoders differ in what Identify returns, and only the preview decodes.
+    // #579. Developing is not supported: the two targets differ in what Identify returns, and only the preview decodes.
     private static string DecodeCr3(byte[] file)
     {
         bool isMovieOrBurst = IsCr3MovieOrBurst(file);
@@ -203,7 +204,7 @@ internal static class FuzzTargets
         {
             image = previewer.Decode(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
-        catch (Exception exception) when (IsCr2Rejection(exception) || ((isMovieOrBurst || isHevc) && exception is NotSupportedException))
+        catch (Exception exception) when (IsContentRejection(exception) || ((isMovieOrBurst || isHevc) && exception is NotSupportedException))
         {
             return $"identified {Describe(developed)}; preview rejected: {exception.GetType().Name}";
         }
@@ -223,7 +224,7 @@ internal static class FuzzTargets
     }
 
     // Developing is refused for a file that Identify accepts with the same options. A file that Identify calls invalid
-    // is rejected for that instead: "not supported" is said only of a valid file.
+    // is rejected for that instead. Only a CRM movie or a burst is "not supported" without being read to the end.
     private static void CheckDevelopRefused(byte[] file, Cr3Decoder developer, IImageInfo info, bool isMovieOrBurst)
     {
         try
@@ -234,7 +235,7 @@ internal static class FuzzTargets
         {
             return;
         }
-        catch (Exception exception) when (info is null && IsCr2Rejection(exception))
+        catch (Exception exception) when (info is null && IsContentRejection(exception))
         {
             return;
         }
@@ -248,7 +249,7 @@ internal static class FuzzTargets
         {
             return decoder.Identify(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
         }
-        catch (Exception exception) when (IsCr2Rejection(exception) || (isMovieOrBurst && exception is NotSupportedException))
+        catch (Exception exception) when (IsContentRejection(exception) || (isMovieOrBurst && exception is NotSupportedException))
         {
             return null;
         }
@@ -263,10 +264,12 @@ internal static class FuzzTargets
             return true;
         }
 
-        // The encoding type is the high half of byte 26 of a CMP1 box's payload, and 3 in a frame of a burst.
+        // canon_cr3 readme, "CMP1": the encoding type is the high half of byte 26 of the box's payload, and 3 in a
+        // frame of a burst. A size of 1 before the type means that a 64-bit size comes before the payload.
         for (int at; (at = file.IndexOf("CMP1"u8)) >= 0; file = file[(at + 4)..])
         {
-            if (file.Length > at + 30 && file[at + 30] >> 4 == 3)
+            int encoding = at + 4 + 26 + (at >= 4 && BinaryPrimitives.ReadUInt32BigEndian(file[(at - 4)..]) == 1 ? 8 : 0);
+            if (encoding < file.Length && file[encoding] >> 4 == 3)
             {
                 return true;
             }
@@ -299,7 +302,6 @@ internal static class FuzzTargets
         }
     }
 
-    // Identify and Decode read the metadata of the raw file the same way.
     private static void CheckSameMetadata(ImageMetadata expected, ImageMetadata actual)
     {
         Cr3Metadata e = expected.GetCr3Metadata();
@@ -489,7 +491,7 @@ internal static class FuzzTargets
     }
 
     // #392. OperationCanceledException is legal for these decoders too, but the targets pass no token that can be cancelled.
-    private static bool IsCr2Rejection(Exception exception)
+    private static bool IsContentRejection(Exception exception)
         => exception is InvalidImageContentException or InvalidMemoryOperationException;
 
     // An sRAW or mRAW file has no raw mosaic, and develops only if the layout of its colours is known (#413).

@@ -16,12 +16,13 @@ namespace PinataLabs.ImagePastel.Fuzz;
 
 /// <summary>
 /// Shrinks CR3 samples into seeds of a few tens of KB. Each seed keeps its camera's boxes, Exif blocks, MakerNote
-/// entries, ColorData and timed metadata records. The raw pixels, the padding and the long MakerNote values go, and
-/// a tiny JPEG stands for the previews, because a fuzzer cannot work on files of 10 MB.
+/// entries, the start of ColorData and the timed metadata records. The raw pixels, the padding, most of the XMP and
+/// the long MakerNote values go, and a tiny JPEG stands for the previews, because a fuzzer cannot work on files of
+/// 10 MB.
 /// </summary>
 internal static class Cr3SeedGenerator
 {
-    // The value of ColorData that CanonColorData reads furthest in is number 812.
+    // CanonColorData reads at most the first 812 values of ColorData, which are 1,624 bytes.
     private const int MaxColorDataBytes = 2000;
 
     // Longer values of the other MakerNote tags are cut to this. No reader asks for them.
@@ -35,8 +36,7 @@ internal static class Cr3SeedGenerator
     private static readonly string XmpUuid = "be7acfcb97a942e89c71999491e3afac";
     private static readonly string PreviewUuid = "eaf42b5e1c984b88b9fbb7dc406e4d16";
 
-    // No sample has these, so these seeds change one of the samples. The CNCV values and the encoding type are those
-    // that Cr3Container refuses.
+    // No sample has these, so these seeds change one of the samples (canon_cr3 readme, "CNCV" and "CMP1").
     private static readonly (string Name, Action<List<Box>> Change)[] Unsupported =
     [
         ("crm-movie", top => SetVersion(top, "CanonCRM0001/02.09.00/00.00.00")),
@@ -44,7 +44,8 @@ internal static class Cr3SeedGenerator
         ("burst-frame", top => RawHeader(top).Fields[26] = (byte)((RawHeader(top).Fields[26] & 15) | 0x30)),
     ];
 
-    // The ColorData versions that no sample of the corpus has, and the one table that has no version.
+    // The ColorData versions that no sample of the corpus has, and the table of 582 values, which has no version and
+    // starts with its size in bytes (CanonColorData). Only the first value and the count change, not the layout.
     private static readonly (string Name, short Version, int Count)[] ColorDataVariants =
     [
         ("colordata-19", 19, 0),
@@ -109,6 +110,7 @@ internal static class Cr3SeedGenerator
         }
         catch (NotSupportedException) when (seed.AsSpan().IndexOf("HEVC"u8) >= 0)
         {
+            // The preview of an HDR PQ file is HEVC.
         }
     }
 
@@ -136,7 +138,7 @@ internal static class Cr3SeedGenerator
     private static List<Box> Shrink(byte[] file, (short Version, int Count)? colorData = null)
     {
         List<Box> top = Box.ReadAll(file, 0, file.Length);
-        top.RemoveAll(b => b.Type is "mdat" or "free");
+        top.RemoveAll(b => b.Type == "mdat");
 
         Box movie = top.Single(b => b.Type == "moov");
         Box canon = movie.Child("uuid", CanonUuid);
@@ -188,7 +190,6 @@ internal static class Cr3SeedGenerator
         return top;
     }
 
-    // The samples go into mdat, and each track's co64 box gets the place of its own.
     private static byte[] Serialize(List<Box> top)
     {
         List<Box> tables = top.Single(b => b.Type == "moov").Boxes
@@ -215,7 +216,7 @@ internal static class Cr3SeedGenerator
         return stream.ToArray();
     }
 
-    // The header of THMB and PRVW stays. Nothing decodes what follows it.
+    // The first 16 bytes of THMB and PRVW are their headers (canon_cr3 readme). Nothing reads what follows.
     private static void ReplaceImage(Box box) => box.Fields = [.. box.Fields.AsSpan(0, 16), .. TinyJpeg()];
 
     private static byte[] TinyJpeg()
@@ -330,7 +331,7 @@ internal static class Cr3SeedGenerator
         return [.. header, .. values.ToArray()];
     }
 
-    // TIFF 6.0, "Types".
+    // TIFF 6.0, "Types", and type 13, IFD, of the Adobe PageMaker 6.0 TIFF technical notes.
     private static int TypeSize(ushort type) => type switch
     {
         3 or 8 => 2,
@@ -349,9 +350,7 @@ internal static class Cr3SeedGenerator
             .SelectMany(e => e.Boxes)
             .First(b => b.Type == "CMP1");
 
-    /// <summary>
-    /// A box: its own fields, then its children.
-    /// </summary>
+    // A box of ISO/IEC 14496-12: its own fields, then its children. Cr3Container cites the lengths of the fields.
     private sealed class Box
     {
         public Box(string type) => this.Type = type;
@@ -362,7 +361,6 @@ internal static class Cr3SeedGenerator
 
         public List<Box> Boxes { get; private set; } = [];
 
-        // The sample of the track, for an stbl box.
         public byte[] Sample { get; set; }
 
         public string Uuid => this.Type == "uuid" ? Convert.ToHexStringLower(this.Fields.AsSpan(0, 16)) : null;
@@ -371,7 +369,7 @@ internal static class Cr3SeedGenerator
 
         public Box Child(string type, string uuid = null) => this.Boxes.Single(b => b.Type == type && (uuid is null || b.Uuid == uuid));
 
-        // Reads the boxes that hold the boxes the reader looks at, and leaves out free boxes.
+        // Reads the boxes that hold the boxes the reader looks at. It leaves out free boxes and the payload of mdat.
         public static List<Box> ReadAll(byte[] file, long start, long end)
         {
             List<Box> boxes = [];

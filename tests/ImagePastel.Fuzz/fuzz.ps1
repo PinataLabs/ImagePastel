@@ -23,9 +23,9 @@ input to a folder with the name of the input's folder and "-expanded".
 
 The cr3 corpus gets files of a few tens of KB that Cr3SeedGenerator makes from samples of
 tests/Images/Input/Cr3/source.json, which hold every ColorData version of the corpus and HDR PQ, C-RAW and Dual
-Pixel files. It adds files that stand for a CRM movie and RAW bursts. A sample that is not committed is taken from
+Pixel files. It adds files that stand for a CRM movie, RAW bursts and the other ColorData layouts. A sample that is not committed is taken from
 the test cache, which CR3_CORPUS_DIR can move, or downloaded and checked against its sha256. The corpus also gets
-the regression inputs of tests/Images/Input/Cr3/issues/fuzz. cr3.dict names the box types for libFuzzer.
+the regression inputs of tests/Images/Input/Cr3/issues/fuzz. cr3.dict gives libFuzzer the box types, uuids and tags.
 
 The lossless-jpeg corpus gets the images in tests/Images/Input/Jpg/lossless. It and the cr2 corpus also get the
 regression inputs of their issues/fuzz folder, for lossless-jpeg those with a lossless frame. 
@@ -247,7 +247,7 @@ try {
 
     # If the harness dies at startup, libFuzzer waits for it forever and ignores -max_total_time.
     $grace = 120
-    # libFuzzer writes the logs of -jobs to its working directory.
+    # libFuzzer writes the logs of -jobs to its working directory. A relative path in LibFuzzerArgument starts there.
     $logs = Join-Path $workRoot "logs/$Target"
     New-Item -ItemType Directory -Force -Path $logs | Out-Null
     $process = Start-Process -FilePath $libFuzzer -ArgumentList $arguments -WorkingDirectory $logs -NoNewWindow -PassThru

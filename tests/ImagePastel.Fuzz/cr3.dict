@@ -1,5 +1,5 @@
-# Box types, brands and tags of CR3, for the cr3 target. SharpFuzz does not trace comparisons, so libFuzzer cannot
-# find these by itself.
+# Box types, brands and tags of CR3, for the cr3 target. SharpFuzz does not trace comparisons, so libFuzzer is unlikely
+# to build these by mutation.
 "ftyp"
 "crx "
 "moov"
