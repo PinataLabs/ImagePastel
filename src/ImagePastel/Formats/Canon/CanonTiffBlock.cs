@@ -20,6 +20,11 @@ internal static class CanonTiffBlock
 
     private const int EntrySize = 12;
 
+    // Exif has four directories: IFD0, Exif, GPS and Interoperability. A block of a CR3 sample has one. Without a
+    // limit, pointers that chain through a block overflow the stack, and pointers to overlapping directories take
+    // minutes to check.
+    private const int MaxDirectories = 8;
+
     /// <summary>
     /// Checks that every offset in the structure's directory, and in the Exif and GPS directories it points to,
     /// stays inside the structure. The Exif readers skip what does not fit, which would hide a broken file.
@@ -28,7 +33,7 @@ internal static class CanonTiffBlock
     /// <returns>The offset of the first directory.</returns>
     /// <exception cref="InvalidImageContentException">
     /// The block is longer than 1 MiB or is not a little-endian TIFF structure, a directory or a value does not
-    /// lie inside it, or two pointers name one directory.
+    /// lie inside it, two pointers name one directory, or there are more than 8 directories.
     /// </exception>
     public static int Check(ReadOnlySpan<byte> block)
     {
@@ -45,6 +50,11 @@ internal static class CanonTiffBlock
 
     private static void CheckDirectory(ReadOnlySpan<byte> block, uint offset, HashSet<uint> seen)
     {
+        if (seen.Count == MaxDirectories)
+        {
+            throw new InvalidImageContentException($"Canon metadata has more than {MaxDirectories} directories in one TIFF structure.");
+        }
+
         if (offset < HeaderSize || offset > block.Length - sizeof(ushort) || !seen.Add(offset))
         {
             throw new InvalidImageContentException("Canon metadata directory lies outside its TIFF structure or is read twice.");
