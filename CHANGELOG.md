@@ -125,6 +125,8 @@
 
 - **A PNG without a header chunk throws `InvalidImageContentException`.** `Image.Load<TPixel>` threw `ArgumentOutOfRangeException` for such a file, and for one with a width or height of 0. `Image.Identify` accepted a file where only one of them is 0 ([#568](https://github.com/PinataLabs/ImagePastel/issues/568)).
 
+- **`XmpProfile.GetDocument()` refuses XML that has a document type declaration (DTD) or nests elements more than 256 levels deep.** A hostile image could hold the caller for many seconds with a 700 KB packet of nested elements, or with a much smaller one that declares thousands of default attributes in a DTD. Such XML now throws `XmlException`, as malformed XML does. Images with such a packet still load, and saving them does not change it ([#602](https://github.com/PinataLabs/ImagePastel/issues/602)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
