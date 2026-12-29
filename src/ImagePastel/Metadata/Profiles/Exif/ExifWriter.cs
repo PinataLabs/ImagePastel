@@ -4,6 +4,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 
@@ -18,9 +19,9 @@ internal sealed class ExifWriter
     private readonly ExifParts allowedParts;
     private readonly IList<IExifValue> values;
     private List<int> dataOffsets;
-    private readonly List<IExifValue> ifdValues;
-    private readonly List<IExifValue> exifValues;
-    private readonly List<IExifValue> gpsValues;
+    private List<IExifValue> ifdValues;
+    private List<IExifValue> exifValues;
+    private List<IExifValue> gpsValues;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ExifWriter"/> class.
@@ -48,6 +49,10 @@ internal sealed class ExifWriter
 
         IExifValue exifOffset = GetOffsetValue(this.ifdValues, this.exifValues, ExifTag.SubIFDOffset);
         IExifValue gpsOffset = GetOffsetValue(this.ifdValues, this.gpsValues, ExifTag.GPSIFDOffset);
+
+        this.ifdValues = SortByTag(this.ifdValues);
+        this.exifValues = SortByTag(this.exifValues);
+        this.gpsValues = SortByTag(this.gpsValues);
 
         uint ifdLength = this.GetLength(this.ifdValues);
         uint exifLength = this.GetLength(this.exifValues);
@@ -161,6 +166,11 @@ internal sealed class ExifWriter
         return offset + 4;
     }
 
+    // TIFF 6.0, section 2, requires the entries of a directory in ascending tag order. OrderBy is stable, so
+    // entries with the same tag keep their order. List<T>.Sort is not.
+    private static List<IExifValue> SortByTag(List<IExifValue> values)
+        => values.OrderBy(v => (ushort)v.Tag).ToList();
+
     private static IExifValue GetOffsetValue(List<IExifValue> ifdValues, List<IExifValue> values, ExifTag offset)
     {
         int index = -1;
@@ -222,7 +232,7 @@ internal sealed class ExifWriter
     /// Gets a value indicating whether the entry has a value to write.
     /// </summary>
     /// <param name="exifValue">The entry.</param>
-    /// <returns><see langword="true"/> if the value is not null, an empty string or an empty array.</returns>
+    /// <returns><see langword="true"/> if the value is not null, an empty string, an empty array or an encoded string with null text.</returns>
     internal static bool HasValue(IExifValue exifValue)
     {
         object value = exifValue.GetValue();
@@ -234,6 +244,11 @@ internal sealed class ExifWriter
         if (value is string stringValue)
         {
             return stringValue.Length > 0;
+        }
+
+        if (value is EncodedString encodedString)
+        {
+            return encodedString.Text is not null;
         }
 
         if (value is Array arrayValue)

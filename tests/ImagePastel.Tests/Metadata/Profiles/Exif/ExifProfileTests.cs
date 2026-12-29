@@ -61,6 +61,35 @@ public class ExifProfileTests
         { ExifTag.GPSAreaInformation, new EncodedString("Default constructor text (GPSAreaInformation)") },
     };
 
+    private static readonly (TestImageWriteFormat Format, bool OnFrame)[] SaveTargets =
+    {
+        (TestImageWriteFormat.Jpeg, false),
+        (TestImageWriteFormat.Png, false),
+        (TestImageWriteFormat.WebpLossless, false),
+        (TestImageWriteFormat.WebpLossy, false),
+        (TestImageWriteFormat.Tiff, false),
+        (TestImageWriteFormat.Tiff, true),
+    };
+
+    // A count of 0 with one of these types reads as a null text. Null stands for a value set in code.
+    public static readonly TheoryData<ExifDataType?> NullTextSources = new()
+    {
+        null,
+        ExifDataType.Rational,
+        ExifDataType.SignedRational,
+        ExifDataType.DoubleFloat,
+    };
+
+    public static IEnumerable<object[]> NullTextSaves
+        => from source in NullTextSources
+           from target in SaveTargets
+           select new object[] { source.Data, target.Format, target.OnFrame };
+
+    public static IEnumerable<object[]> TextSaves
+        => from text in new[] { string.Empty, "text" }
+           from target in SaveTargets
+           select new object[] { text, target.Format, target.OnFrame };
+
     [Theory]
     [InlineData(TestImageWriteFormat.Jpeg)]
     [InlineData(TestImageWriteFormat.Png)]
@@ -206,9 +235,9 @@ public class ExifProfileTests
      2 x due to use of non-standard padding tag 0xEA1C listed in EXIF Tool. We can read those values but adhere
      strictly to the 2.3.1 specification when writing. (TODO: Support 2.3.2)
      https://exiftool.org/TagNames/EXIF.html */
-    [InlineData(TestImageWriteFormat.Jpeg, 18)]
-    [InlineData(TestImageWriteFormat.Png, 18)]
-    [InlineData(TestImageWriteFormat.WebpLossless, 18)]
+    [InlineData(TestImageWriteFormat.Jpeg, 16)]
+    [InlineData(TestImageWriteFormat.Png, 16)]
+    [InlineData(TestImageWriteFormat.WebpLossless, 16)]
     public void SetValue(TestImageWriteFormat imageFormat, int expectedProfileValueCount)
     {
         Image<Rgba32> image = TestFile.Create(TestImages.Jpeg.Baseline.Floorplan).CreateRgba32Image();
@@ -587,6 +616,49 @@ public class ExifProfileTests
         Assert.Equal(text, value.Text);
     }
 
+    [Theory]
+    [MemberData(nameof(NullTextSources))]
+    public void EncodedString_NullText_IsNotWritten(ExifDataType? emptyEntryType)
+    {
+        ExifProfile profile = CreateProfileWithNullTexts(emptyEntryType);
+
+        AssertHasMakeButNoEncodedStrings(new ExifProfile(profile.ToByteArray()));
+    }
+
+    [Theory]
+    [MemberData(nameof(NullTextSaves))]
+    public void EncodedString_NullText_DoesNotStopSave(ExifDataType? emptyEntryType, TestImageWriteFormat imageFormat, bool onFrame)
+    {
+        var image = new Image<Rgba32>(1, 1);
+        SetExifProfile(image, CreateProfileWithNullTexts(emptyEntryType), onFrame);
+
+        using Image<Rgba32> reloaded = WriteAndRead(image, imageFormat);
+
+        AssertHasMakeButNoEncodedStrings(reloaded.Metadata.ExifProfile ?? reloaded.Frames.RootFrame.Metadata.ExifProfile);
+    }
+
+    [Theory]
+    [MemberData(nameof(TextSaves))]
+    public void EncodedString_EmptyOrNormalText_RoundTrips(string text, TestImageWriteFormat imageFormat, bool onFrame)
+    {
+        var userComment = new EncodedString(EncodedString.CharacterCode.ASCII, text);
+        var processingMethod = new EncodedString(EncodedString.CharacterCode.JIS, text);
+        var areaInformation = new EncodedString(EncodedString.CharacterCode.Unicode, text);
+        var profile = new ExifProfile();
+        profile.SetValue(ExifTag.UserComment, userComment);
+        profile.SetValue(ExifTag.GPSProcessingMethod, processingMethod);
+        profile.SetValue(ExifTag.GPSAreaInformation, areaInformation);
+        var image = new Image<Rgba32>(1, 1);
+        SetExifProfile(image, profile, onFrame);
+
+        using Image<Rgba32> reloaded = WriteAndRead(image, imageFormat);
+
+        ExifProfile actual = reloaded.Metadata.ExifProfile ?? reloaded.Frames.RootFrame.Metadata.ExifProfile;
+        Assert.Equal(userComment, actual.GetValue(ExifTag.UserComment)?.Value);
+        Assert.Equal(processingMethod, actual.GetValue(ExifTag.GPSProcessingMethod)?.Value);
+        Assert.Equal(areaInformation, actual.GetValue(ExifTag.GPSAreaInformation)?.Value);
+    }
+
     [Fact]
     public void NestedSubIfdPointers_AreFollowed()
     {
@@ -725,6 +797,145 @@ public class ExifProfileTests
         Assert.Null(profile.GetValue(ExifTag.TimeZoneOffset));
     }
 
+    [Fact]
+    public void ToByteArray_ValuesSetInAnyOrder_WritesDirectoriesInTagOrder()
+    {
+        var profile = new ExifProfile();
+        profile.SetValue(ExifTag.XPAuthor, "author");
+        profile.SetValue(ExifTag.GPSDestBearing, new Rational(2, 1));
+        profile.SetValue(ExifTag.PixelXDimension, 7U);
+        profile.SetValue(ExifTag.Copyright, "copyright");
+        profile.SetValue(ExifTag.Orientation, (ushort)5);
+        profile.SetValue(ExifTag.ExposureTime, new Rational(1, 100));
+        profile.SetValue(ExifTag.GPSLatitudeRef, "N");
+        profile.SetValue(ExifTag.ImageDescription, "description");
+        List<string> before = Describe(profile.Values);
+
+        byte[] data = profile.ToByteArray();
+
+        Assert.Equal(new ushort[] { 0x010E, 0x0112, 0x8298, 0x8769, 0x8825, 0x9C9D }, ReadTags(data, 0));
+        Assert.Equal(new ushort[] { 0x829A, 0xA002 }, ReadTags(data, 0x8769));
+        Assert.Equal(new ushort[] { 0x0001, 0x0018 }, ReadTags(data, 0x8825));
+        Assert.Equal(before, Describe(profile.Values));
+        Assert.Equal(before.Order(), Describe(new ExifProfile(data).Values).Order());
+    }
+
+    [Theory]
+    [InlineData(TestImageWriteFormat.Jpeg)]
+    [InlineData(TestImageWriteFormat.Png)]
+    [InlineData(TestImageWriteFormat.WebpLossless)]
+    [InlineData(TestImageWriteFormat.WebpLossy)]
+    public void SaveLoadedImage_WritesDirectoriesInTagOrder(TestImageWriteFormat imageFormat)
+    {
+        Image<Rgba32> image = TestFile.Create(TestImages.Jpeg.Baseline.Exif).CreateRgba32Image();
+        image.Metadata.ExifProfile.SetValue(ExifTag.GPSDestBearing, new Rational(2, 1));
+        image.Metadata.ExifProfile.SetValue(ExifTag.GPSLatitudeRef, "N");
+
+        // A save replaces the resolution in the profile with that of the image.
+        image.Metadata.HorizontalResolution = 180;
+        image.Metadata.VerticalResolution = 180;
+
+        // The writer leaves out tags that it has no directory for, such as the Interoperability pointer.
+        List<string> expected = Describe(image.Metadata.ExifProfile.Values.Where(v => ExifTags.GetPart(v.Tag) != ExifParts.None));
+
+        using Image<Rgba32> reloaded = WriteAndRead(image, imageFormat);
+
+        byte[] data = reloaded.Metadata.ExifProfile.ToByteArray();
+        foreach (ushort pointer in new ushort[] { 0, 0x8769, 0x8825 })
+        {
+            List<ushort> tags = ReadTags(data, pointer);
+            Assert.True(tags.Count > 1);
+            Assert.Equal(tags.Order(), tags);
+        }
+
+        Assert.Equal(expected.Order(), Describe(reloaded.Metadata.ExifProfile.Values).Order());
+    }
+
+    [Fact]
+    public void ToByteArray_RepeatedTags_KeepTheirOrder()
+    {
+        // More than 16 entries, because List<T>.Sort happens to be stable for fewer.
+        ushort[] values = Enumerable.Range(0, 40).Select(i => (ushort)i).ToArray();
+        var builder = new ExifBuilder(false);
+        builder.WriteIfd(values.Select(i => (
+            i % 2 == 0 ? ExifTagValue.ResolutionUnit : ExifTagValue.Orientation,
+            ExifDataType.Short,
+            1U,
+            builder.Long(i))).ToArray());
+        var profile = new ExifProfile(builder.ToArray());
+        Assert.Equal(values, profile.Values.Select(v => (ushort)v.GetValue()));
+
+        var reloaded = new ExifProfile(profile.ToByteArray());
+
+        Assert.Equal(
+            values.Where(i => i % 2 == 1).Concat(values.Where(i => i % 2 == 0)),
+            reloaded.Values.Select(v => (ushort)v.GetValue()));
+    }
+
+    [Fact]
+    public void Values_ImageWithThumbnail_HasTheResolutionOfTheMainImageOnce()
+    {
+        using Image<Rgba32> image = TestFile.Create(TestImages.Jpeg.Baseline.Floorplan).CreateRgba32Image();
+
+        // The thumbnail directory of this file has both at 96.
+        ExifProfile profile = image.Metadata.ExifProfile;
+        Assert.Equal(new Rational(300, 1), Assert.Single(profile.Values, v => v.Tag == ExifTag.XResolution).GetValue());
+        Assert.Equal(new Rational(300, 1), Assert.Single(profile.Values, v => v.Tag == ExifTag.YResolution).GetValue());
+    }
+
+    [Fact]
+    public void Values_ThumbnailDirectory_IsNotPartOfTheProfile()
+    {
+        byte[] thumbnail = CreateThumbnailJpeg();
+
+        // IFD0 at 8, the thumbnail directory at 38, its GPS directory at 104, Make at 122, Model at 130.
+        var builder = new ExifBuilder(false);
+        builder.WriteIfd(
+            38,
+            (ExifTagValue.Make, ExifDataType.Ascii, 8, builder.Long(122)),
+            (ExifTagValue.Orientation, ExifDataType.Short, 1, builder.Long(6)));
+        builder.WriteIfd(
+            (ExifTagValue.Model, ExifDataType.Ascii, 8, builder.Long(130)),
+            (ExifTagValue.ResolutionUnit, ExifDataType.Short, 1, builder.Long(2)),
+            (ExifTagValue.JPEGInterchangeFormat, ExifDataType.Long, 1, builder.Long(138)),
+            (ExifTagValue.JPEGInterchangeFormatLength, ExifDataType.Long, 1, builder.Long((uint)thumbnail.Length)),
+            (ExifTagValue.GPSIFDOffset, ExifDataType.Long, 1, builder.Long(104)));
+        builder.WriteIfd((ExifTagValue.GPSVersionID, ExifDataType.Byte, 4, new byte[] { 2, 2, 0, 0 }));
+        builder.WriteBytes(Encoding.ASCII.GetBytes("camera!\0thumb!!\0"));
+        builder.WriteBytes(thumbnail);
+
+        var profile = new ExifProfile(builder.ToArray());
+
+        Assert.Equal(new ExifTag[] { ExifTag.Make, ExifTag.Orientation }, profile.Values.Select(v => v.Tag).OrderBy(t => (ushort)t));
+        Assert.Equal("camera!", profile.GetValue(ExifTag.Make).Value);
+        using Image image = profile.CreateThumbnail();
+        Assert.Equal(new Size(3, 2), image.Size());
+    }
+
+    [Fact]
+    public void Values_ThumbnailDirectoryOverTheBudget_IsNotReadToTheEnd()
+    {
+        const int valueSize = 50_000;
+        byte[] thumbnail = CreateThumbnailJpeg();
+
+        // IFD0 at 8, the thumbnail directory at 26. Its entries share one value, and its last two give the thumbnail.
+        const int sharers = 1000;
+        const uint valueOffset = 26 + 2 + ((sharers + 2) * 12) + 4;
+        var builder = new ExifBuilder(false);
+        var entries = Enumerable.Repeat((ExifTagValue.MakerNote, ExifDataType.Undefined, (uint)valueSize, builder.Long(valueOffset)), sharers).ToList();
+        entries.Add((ExifTagValue.JPEGInterchangeFormat, ExifDataType.Long, 1, builder.Long(valueOffset + valueSize)));
+        entries.Add((ExifTagValue.JPEGInterchangeFormatLength, ExifDataType.Long, 1, builder.Long((uint)thumbnail.Length)));
+        builder.WriteIfd(26, (ExifTagValue.Orientation, ExifDataType.Short, 1, builder.Long(6)));
+        builder.WriteIfd(entries.ToArray());
+        builder.WriteBytes(new byte[valueSize]);
+        builder.WriteBytes(thumbnail);
+
+        var profile = new ExifProfile(builder.ToArray());
+
+        Assert.Equal(ExifTag.Orientation, Assert.Single(profile.Values).Tag);
+        Assert.Null(profile.CreateThumbnail());
+    }
+
     internal static ExifProfile GetExifProfile()
     {
         using Image<Rgba32> image = TestFile.Create(TestImages.Jpeg.Baseline.Floorplan).CreateRgba32Image();
@@ -809,7 +1020,7 @@ public class ExifProfileTests
         // todo: duplicate tags
         Assert.Equal(2, profile.Values.Count(v => (ushort)v.Tag == 59932));
 
-        Assert.Equal(18, profile.Values.Count);
+        Assert.Equal(16, profile.Values.Count);
 
         foreach (IExifValue value in profile.Values)
         {
@@ -824,6 +1035,89 @@ public class ExifProfileTests
 
         IExifValue<Number> xDimension = profile.GetValue(ExifTag.PixelXDimension);
         Assert.Equal(2338U, xDimension.Value);
+    }
+
+    private static ExifProfile CreateProfileWithNullTexts(ExifDataType? emptyEntryType)
+    {
+        ExifProfile profile;
+        if (emptyEntryType is ExifDataType dataType)
+        {
+            // IFD0 at 8 points to the EXIF IFD at 50 and the GPS IFD at 68.
+            var builder = new ExifBuilder(false);
+            builder.WriteIfd(
+                (ExifTagValue.Make, ExifDataType.Ascii, 4, Encoding.ASCII.GetBytes("abc\0")),
+                (ExifTagValue.SubIFDOffset, ExifDataType.Long, 1, builder.Long(50)),
+                (ExifTagValue.GPSIFDOffset, ExifDataType.Long, 1, builder.Long(68)));
+            builder.WriteIfd((ExifTagValue.UserComment, dataType, 0, builder.Long(0)));
+            builder.WriteIfd(
+                (ExifTagValue.GPSProcessingMethod, dataType, 0, builder.Long(0)),
+                (ExifTagValue.GPSAreaInformation, dataType, 0, builder.Long(0)));
+            profile = new ExifProfile(builder.ToArray());
+        }
+        else
+        {
+            profile = new ExifProfile();
+            profile.SetValue(ExifTag.Make, "abc");
+            profile.SetValue(ExifTag.UserComment, default(EncodedString));
+            profile.SetValue(ExifTag.GPSProcessingMethod, default(EncodedString));
+            profile.SetValue(ExifTag.GPSAreaInformation, default(EncodedString));
+        }
+
+        // Reading the values also makes ToByteArray write them, and not return the original bytes.
+        Assert.Equal(3, profile.Values.Count(v => v.GetValue() is EncodedString { Text: null }));
+        return profile;
+    }
+
+    private static void SetExifProfile(Image image, ExifProfile profile, bool onFrame)
+    {
+        if (onFrame)
+        {
+            image.Frames.RootFrame.Metadata.ExifProfile = profile;
+        }
+        else
+        {
+            image.Metadata.ExifProfile = profile;
+        }
+    }
+
+    private static void AssertHasMakeButNoEncodedStrings(ExifProfile profile)
+    {
+        Assert.Equal("abc", profile.GetValue(ExifTag.Make)?.Value);
+        Assert.Null(profile.GetValue(ExifTag.UserComment));
+        Assert.Null(profile.GetValue(ExifTag.GPSProcessingMethod));
+        Assert.Null(profile.GetValue(ExifTag.GPSAreaInformation));
+    }
+
+    private static List<string> Describe(IEnumerable<IExifValue> values)
+        => values.Select(v => $"{(ushort)v.Tag:X4} {(v.GetValue() is Array array ? string.Join(",", array.Cast<object>()) : v.GetValue())}").ToList();
+
+    /// <summary>
+    /// Returns the tags of a directory in the little-endian Exif data, in the order of the file.
+    /// </summary>
+    /// <param name="data">The Exif data.</param>
+    /// <param name="pointerTag">The tag in IFD0 that points to the directory, or 0 for IFD0.</param>
+    private static List<ushort> ReadTags(byte[] data, ushort pointerTag)
+    {
+        int offset = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4));
+        if (pointerTag != 0)
+        {
+            int entry = ReadTags(data, 0).IndexOf(pointerTag);
+            Assert.NotEqual(-1, entry);
+            offset = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset + 2 + (entry * 12) + 8));
+        }
+
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset));
+        return Enumerable.Range(0, count)
+            .Select(i => BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset + 2 + (i * 12))))
+            .ToList();
+    }
+
+    private static byte[] CreateThumbnailJpeg()
+    {
+        using var image = new Image<Rgba32>(3, 2);
+        using var stream = new MemoryStream();
+        image.SaveAsJpeg(stream);
+        return stream.ToArray();
     }
 
     private static EncodedString GetEncodedString(ExifProfile profile, ushort tag)
@@ -896,6 +1190,9 @@ public class ExifProfileTests
         /// Each entry value is the raw 4-byte value or offset field.
         /// </summary>
         public void WriteIfd(params (ExifTagValue Tag, ExifDataType DataType, uint Count, byte[] Value)[] entries)
+            => this.WriteIfd(0, entries);
+
+        public void WriteIfd(uint nextIfdOffset, params (ExifTagValue Tag, ExifDataType DataType, uint Count, byte[] Value)[] entries)
         {
             this.WriteBytes(this.Short((ushort)entries.Length));
             foreach ((ExifTagValue tag, ExifDataType dataType, uint count, byte[] value) in entries)
@@ -906,7 +1203,7 @@ public class ExifProfileTests
                 this.WriteBytes(value);
             }
 
-            this.WriteBytes(this.Long(0));
+            this.WriteBytes(this.Long(nextIfdOffset));
         }
 
         public void WriteBytes(byte[] bytes) => this.data.AddRange(bytes);
