@@ -66,7 +66,8 @@ jobs:
 
       # The fallback restores an older set, so git lfs pull downloads only the changed files.
       - name: Restore LFS cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: lfs-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .git/lfs
           key: ${{ runner.os }}-lfs-${{ hashFiles('.lfs-assets-id') }}-v1
@@ -74,6 +75,15 @@ jobs:
 
       - name: Pull LFS files
         run: git lfs pull
+
+      # Only main saves the large caches (this one and the test corpora). A cache saved by a pull request
+      # is of no use to main or to other pull requests, and fills the repository's 10 GB limit.
+      - name: Save LFS cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.lfs-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs
+          key: ${{ steps.lfs-cache.outputs.cache-primary-key }}
 
       # global.json selects the .NET 11 SDK. The tests also run on net10.0, which
       # needs the .NET 10 runtime.
@@ -199,7 +209,7 @@ jobs:
       # Only the JPEG XL test data is needed from LFS: the inputs, the djxl references, the PNG and
       # TIFF inputs of the encoder's lossless corpus, the ICC profiles that the encoder tests embed, and
       # the Exif-oriented JPEG that JxlEncoderOrientationTests encodes.
-      # The Linux build leg saves every LFS file under this key, so this job only restores it.
+      # The Linux build leg on main saves every LFS file under this key, so this job only restores it.
       # Without the cache, each run downloads about 170 MB of LFS bandwidth.
       - name: Restore LFS cache
         uses: ./.github/actions/restore-lfs-cache
@@ -223,7 +233,8 @@ jobs:
       # The tests download the 665 MB of references by sha256 into this directory.
       # The key changes only when the vectors or the pinned source change.
       - name: Restore JPEG XL conformance cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: jxl-conformance-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/Images/External/Jxl/.cache
           key: jxl-conformance-v2-${{ hashFiles('tests/Images/Input/Jxl/Conformance/**/test.json', 'tests/Images/Input/Jxl/Conformance/source.json') }}
@@ -273,6 +284,13 @@ jobs:
           JXL_CONFORMANCE: '1'
         run: dotnet test tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release --no-build -f net11.0 --filter "Format=Jxl"
 
+      - name: Save JPEG XL conformance cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.jxl-conformance-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tests/Images/External/Jxl/.cache
+          key: ${{ steps.jxl-conformance-cache.outputs.cache-primary-key }}
+
   cr2-corpus:
     name: CR2 corpus
     runs-on: ubuntu-latest
@@ -309,7 +327,8 @@ jobs:
           restore-keys: ${{ runner.os }}-nuget-
 
       - name: Restore CR2 sample cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cr2-corpus-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/Images/External/Cr2/.cache
           key: cr2-corpus-v2-${{ hashFiles('tests/Images/Input/Cr2/source.json', 'tests/ImagePastel.Tests/Formats/Cr2/Kodak/kodak-manifest.json') }}
@@ -329,7 +348,14 @@ jobs:
           CR2_CORPUS: '1'
         run: dotnet test tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release --no-build -f net11.0 --filter "Format=Cr2"
 
-  # It waits for the build job, which saves the LFS cache, so it does not download the files again.
+      - name: Save CR2 sample cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.cr2-corpus-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tests/Images/External/Cr2/.cache
+          key: ${{ steps.cr2-corpus-cache.outputs.cache-primary-key }}
+
+  # It waits for the build job, which on main saves the LFS cache, so it does not download the files again.
   cr3-corpus:
     name: CR3 corpus
     needs: build
@@ -366,7 +392,8 @@ jobs:
           restore-keys: ${{ runner.os }}-nuget-
 
       - name: Restore CR3 sample cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cr3-corpus-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/Images/External/Cr3/.cache
           key: cr3-corpus-v1-${{ hashFiles('tests/Images/Input/Cr3/source.json') }}
@@ -379,9 +406,16 @@ jobs:
           CR3_CORPUS: '1'
         run: dotnet test tests/ImagePastel.Tests/ImagePastel.Tests.csproj -c Release --no-build -f net11.0 --filter "Format=Cr3"
 
+      - name: Save CR3 sample cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.cr3-corpus-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tests/Images/External/Cr3/.cache
+          key: ${{ steps.cr3-corpus-cache.outputs.cache-primary-key }}
+
   # Runs the test suite against the netstandard2.1 build of the library, on net10.0. The other legs
   # test the net10.0 and net11.0 builds only. LibraryTargetFrameworkTests fails if another build loads.
-  # It waits for the build job, which saves the LFS cache, so it does not download the files again.
+  # It waits for the build job, which on main saves the LFS cache, so it does not download the files again.
   netstandard:
     name: Test the netstandard2.1 build
     needs: build
