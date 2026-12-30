@@ -346,6 +346,8 @@ internal sealed class JxlDecoderCore : IImageDecoderInternals
             this.imageMetadata.XmpProfile = new XmpProfile(contents.Xmp);
         }
 
+        // JxlDecoder does not decode through ImageDecoderUtilities.
+        ImageDecoderUtilities.SetXmpFromExif(this.imageMetadata);
         return contents.Codestream;
     }
 

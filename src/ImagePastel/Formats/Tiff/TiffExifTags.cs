@@ -44,8 +44,11 @@ internal static class TiffExifTags
     public static bool IsSourceCopy(ExifTag tag)
         => (ushort)tag is
 
+            // Decoders put XMP in an XmpProfile, which each encoder writes in the normal place of its format.
+            (ushort)ExifTagValue.XMP
+
             // Thumbnail of the source image, with its own description, artist and copyright.
-            (>= 0x5012 and <= 0x5019) or (>= 0x501B and <= 0x503B)
+            or (>= 0x5012 and <= 0x5019) or (>= 0x501B and <= 0x503B)
 
             // AFCP IPTC.
             or 0x8568
@@ -207,15 +210,14 @@ internal static class TiffExifTags
             or ExifTagValue.GlobalParametersIFD;
 
     /// <summary>
-    /// Gets a value indicating whether the tag holds an XMP, IPTC or ICC profile.
+    /// Gets a value indicating whether the tag holds an IPTC or ICC profile.
     /// A decoded frame has these tags in its Exif as well as its own profiles. Only those profiles are written,
     /// so that a profile the caller removed stays out of the file.
     /// </summary>
     /// <param name="tag">The tag.</param>
     /// <returns><see langword="true"/> if the tag holds a profile.</returns>
     private static bool IsProfileTag(ExifTag tag)
-        => (ExifTagValue)(ushort)tag is ExifTagValue.XMP
-            or ExifTagValue.IPTC
+        => (ExifTagValue)(ushort)tag is ExifTagValue.IPTC
             or ExifTagValue.IccProfile;
 
     /// <summary>

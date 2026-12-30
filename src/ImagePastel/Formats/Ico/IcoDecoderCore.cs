@@ -194,6 +194,9 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
         using BufferedReadStream pngStream = this.CopyPngEntry(stream, entry);
         Image<TPixel> image = this.entryDecoder.Decode<TPixel>(pngStream ?? stream, cancellationToken);
         SetMetadata(image.Metadata, fileType, entry);
+
+        // IconFile does not decode through ImageDecoderUtilities.
+        ImageDecoderUtilities.SetXmpFromExif(image.Metadata);
         return image;
     }
 

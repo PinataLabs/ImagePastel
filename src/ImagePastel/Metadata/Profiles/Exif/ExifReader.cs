@@ -74,6 +74,17 @@ internal class ExifReader : BaseExifReader
         return values;
     }
 
+    /// <summary>
+    /// Reads the first XMP packet in tag 0x02BC, without making the other values of the block.
+    /// </summary>
+    /// <returns>The packet, or <see langword="null"/> if there is none.</returns>
+    public byte[] ReadXmp()
+    {
+        this.ReadOnlyXmp = true;
+        List<IExifValue> values = this.ReadValues();
+        return values.Count > 0 ? (byte[])values[0].GetValue() : null;
+    }
+
     private void GetThumbnail(uint offset)
     {
         if (offset == 0)
@@ -153,6 +164,12 @@ internal abstract class BaseExifReader
     public ExifValueBudget ValueBudget { get; set; }
 
     public List<(ulong Offset, ExifDataType DataType, ulong NumberOfComponents, ExifValue Exif)> BigValues { get; } = new();
+
+    /// <summary>
+    /// Gets or sets a value indicating whether to skip every entry of a classic TIFF directory except the pointers to
+    /// other directories and the first XMP packet.
+    /// </summary>
+    protected bool ReadOnlyXmp { get; set; }
 
     protected void ReadBigValues(List<IExifValue> values)
     {
@@ -475,6 +492,12 @@ internal abstract class BaseExifReader
         this.ValueBudget?.ChargeEntry();
 
         var tag = (ExifTagValue)this.ReadUInt16();
+        if (this.ReadOnlyXmp && tag is not (ExifTagValue.XMP or ExifTagValue.SubIFDOffset or ExifTagValue.GPSIFDOffset))
+        {
+            this.data.Seek(10, SeekOrigin.Current);
+            return;
+        }
+
         ExifDataType dataType = EnumUtils.Parse(this.ReadUInt16(), ExifDataType.Unknown);
 
         uint numberOfComponents = this.ReadUInt32();
@@ -494,6 +517,11 @@ internal abstract class BaseExifReader
         if (isEmpty)
         {
             numberOfComponents = 4 / ExifDataTypes.GetSize(dataType);
+        }
+
+        if (this.ReadOnlyXmp && !(tag == ExifTagValue.XMP ? this.IsFirstXmpPacket(dataType, numberOfComponents) : IsInsideEntry(dataType, numberOfComponents)))
+        {
+            return;
         }
 
         ExifValue exifValue = ExifValues.Create(tag) ?? ExifValues.Create(tag, dataType, numberOfComponents);
@@ -524,6 +552,15 @@ internal abstract class BaseExifReader
             this.Add(values, exifValue, value, isEmpty);
         }
     }
+
+    // Only a pointer inside its entry is followed. In this mode, any other would be queued in the place of the XMP.
+    private static bool IsInsideEntry(ExifDataType dataType, uint numberOfComponents)
+        => (ulong)numberOfComponents * ExifDataTypes.GetSize(dataType) <= 4;
+
+    // A value inside the entry is too short for XMP. An entry without a value is read as such.
+    // Only the first packet is queued, because any number of entries can share the bytes of a large one.
+    private bool IsFirstXmpPacket(ExifDataType dataType, uint numberOfComponents)
+        => dataType is ExifDataType.Byte or ExifDataType.Undefined && numberOfComponents > 4 && this.BigValues.Count == 0;
 
     private void ReadValue64(List<IExifValue> values, Span<byte> offsetBuffer, Predicate<ExifTag> isRefused)
     {

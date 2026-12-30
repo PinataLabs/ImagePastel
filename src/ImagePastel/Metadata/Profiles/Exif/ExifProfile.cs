@@ -246,6 +246,30 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     public ExifProfile DeepClone() => new ExifProfile(this);
 
     /// <summary>
+    /// Returns the first XMP packet in tag 0x02BC. A profile whose values were not read yet stays that way,
+    /// because reading them changes what <see cref="ToByteArray"/> returns.
+    /// </summary>
+    /// <returns>The packet, or <see langword="null"/> if there is none.</returns>
+    internal byte[] GetXmp()
+    {
+        if (this.values is null)
+        {
+            return this.data is null ? null : new ExifReader(this.data).ReadXmp();
+        }
+
+        foreach (IExifValue value in this.values)
+        {
+            // A value of 4 bytes or fewer is an empty entry, see ExifReader.
+            if (value.Tag == ExifTag.XMP && value.GetValue() is byte[] { Length: > 4 } xmp)
+            {
+                return xmp;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Returns the value with the specified tag.
     /// </summary>
     /// <param name="tag">The tag of the exif value.</param>
