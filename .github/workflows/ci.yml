@@ -60,6 +60,14 @@ jobs:
           # MinVer computes the version from tags.
           fetch-depth: 0
 
+      # A pull request is tested as merged into main. GitHub replaces that merge commit
+      # when main moves, so sonarqube.yml needs its ID to analyze the same source.
+      - name: Record the tested commit
+        if: ${{ matrix.coverage }}
+        run: |
+          mkdir -p artifacts/coverage
+          git rev-parse HEAD > artifacts/coverage/commit.txt
+
       # See https://github.com/actions/checkout/issues/165#issuecomment-657673315
       - name: Create LFS file list
         run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
@@ -171,6 +179,7 @@ jobs:
         with:
           name: coverage
           path: |
+            artifacts/coverage/commit.txt
             artifacts/coverage/**/coverage.info
             artifacts/coverage/**/coverage.cobertura.xml
             artifacts/coverage/**/coverage.opencover.xml
