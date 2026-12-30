@@ -8,6 +8,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
@@ -142,6 +143,26 @@ public class EmbeddedMetadataCostTests
         Assert.Equal(
             Describe(new ExifProfile(ExifBlock((UnknownTag, 1, 7))).Values),
             Describe(info.Metadata.ExifProfile.Values.Skip(4)));
+    }
+
+    // Each repeated tag that is left out used to be removed by a scan of the profile from its start.
+    [Fact]
+    public void EncoderProfiles_RepeatedSourceCopies_ReadEachTagAFixedNumberOfTimes()
+    {
+        const int ValuesPerTag = 1_000;
+        var reads = new TagReadCounter();
+        List<IExifValue> values =
+        [
+            .. CountedProfile(ExifTag.ResolutionUnit, 2, ValuesPerTag, reads).Values,
+            .. Enumerable.Range(0, ValuesPerTag).Select(_ => new CountedValue(ExifTag.ImageSourceData, new byte[1], reads))
+        ];
+        using var image = new Image<L8>(1, 1);
+        image.Metadata.ExifProfile = new ExifProfile(values, []);
+
+        ExifProfile profile = EncoderProfiles.GetExif(image);
+
+        Assert.DoesNotContain(profile.Values, value => value.Tag == ExifTag.ImageSourceData);
+        Assert.InRange(reads.Count, 1, 40 * ValuesPerTag);
     }
 
     // A "Raw profile type exif" text chunk adds the tags the profile lacks, and keeps the values it holds.

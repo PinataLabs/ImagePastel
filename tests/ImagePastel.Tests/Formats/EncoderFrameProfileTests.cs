@@ -189,6 +189,52 @@ public class EncoderFrameProfileTests
         Assert.Equal(72, image.Metadata.ExifProfile.GetValue(ExifTag.XResolution).Value.ToDouble());
     }
 
+    [Theory]
+    [MemberData(nameof(OtherFormats))]
+    public void Encode_ImageExifWithPhotoshopLayers_LeavesThemOut(string format)
+    {
+        byte[] marker = Encoding.ASCII.GetBytes("LAYER-SECRET");
+        var layers = new ExifByteArray(ExifTagValue.ImageSourceData, ExifDataType.Undefined) { Value = marker };
+        using var image = new Image<Rgba32>(8, 8);
+        image.Metadata.ExifProfile = new ExifProfile(new List<IExifValue>(CreateExif("image").Values) { layers }, Array.Empty<ExifTag>());
+        byte[] exifBefore = image.Metadata.ExifProfile.ToByteArray();
+        using var imageWithOnlyLayers = new Image<Rgba32>(8, 8);
+        imageWithOnlyLayers.Metadata.ExifProfile = new ExifProfile(new List<IExifValue> { layers.DeepClone() }, Array.Empty<ExifTag>());
+
+        byte[] saved = Save(image, format);
+        byte[] savedWithOnlyLayers = Save(imageWithOnlyLayers, format);
+
+        Assert.True(saved.AsSpan().IndexOf(marker) < 0);
+        Assert.True(savedWithOnlyLayers.AsSpan().IndexOf(marker) < 0);
+        Assert.Equal(exifBefore, image.Metadata.ExifProfile.ToByteArray());
+        Assert.Single(imageWithOnlyLayers.Metadata.ExifProfile.Values);
+        using Image<Rgba32> loaded = Load(saved);
+        using Image<Rgba32> loadedWithOnlyLayers = Load(savedWithOnlyLayers);
+        Assert.Equal("image", loaded.Metadata.ExifProfile?.GetValue(ExifTag.ImageDescription)?.Value);
+        Assert.Null(loadedWithOnlyLayers.Metadata.ExifProfile);
+    }
+
+    // A damaged file can hold the same tag more than once.
+    [Theory]
+    [MemberData(nameof(OtherFormats))]
+    public void Encode_ImageExifWithRepeatedPhotoshopLayers_LeavesAllOut(string format)
+    {
+        byte[] marker = Encoding.ASCII.GetBytes("LAYER-SECRET");
+        var layers = new ExifByteArray(ExifTagValue.ImageSourceData, ExifDataType.Undefined) { Value = marker };
+        var values = new List<IExifValue> { layers };
+        values.AddRange(CreateExif("image").Values);
+        values.Add(layers.DeepClone());
+        values.Add(layers.DeepClone());
+        using var image = new Image<Rgba32>(8, 8);
+        image.Metadata.ExifProfile = new ExifProfile(values, Array.Empty<ExifTag>());
+
+        byte[] saved = Save(image, format);
+
+        Assert.True(saved.AsSpan().IndexOf(marker) < 0);
+        using Image<Rgba32> loaded = Load(saved);
+        Assert.Equal("image", loaded.Metadata.ExifProfile?.GetValue(ExifTag.ImageDescription)?.Value);
+    }
+
     [Fact]
     public void Encode_ResizedTiff_WritesTheNewPixelDimensions()
     {

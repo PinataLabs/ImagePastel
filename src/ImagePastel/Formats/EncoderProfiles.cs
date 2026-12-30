@@ -31,6 +31,12 @@ internal static class EncoderProfiles
             return CopyFrameExif(image);
         }
 
+        profile.RemoveValues(TiffExifTags.IsSourceCopy);
+        if (profile.Values.Count == 0)
+        {
+            return null;
+        }
+
         profile.Sync(image.Metadata);
         return profile;
     }
