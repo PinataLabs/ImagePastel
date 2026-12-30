@@ -5,6 +5,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Formats.Tiff.Writers;
 using PinataLabs.ImagePastel.Metadata;
@@ -206,6 +207,78 @@ public class BigTiffMetadataTests
         }
     }
 
+    [Theory]
+    [InlineData(0xC5A0, new ulong[] { 5, 6 })]
+    [InlineData(0x9C9A, new ulong[] { 5, 6 })]
+    [InlineData(0xC5A0, new ulong[] { 0, uint.MaxValue, 7 })]
+    [InlineData(0xC5A0, new ulong[] { 5 })]
+    [InlineData(0xC5A0, new ulong[] { uint.MaxValue })]
+    public void SaveBigTiffAsTiff_Long8ValuesThatFitInLong_AreKeptAsLong(ushort tag, ulong[] values)
+    {
+        using Image<L8> image = Image.Load<L8>(CreateTwoPageBigTiff(tag, values));
+
+        using Image<L8> saved = SaveAndLoadTiff(image);
+
+        Assert.Equal(2, saved.Frames.Count);
+        Assert.Equal(values, GetLongValues(saved.Frames[0], tag));
+        Assert.Equal(values.Reverse(), GetLongValues(saved.Frames[1], tag));
+    }
+
+    [Theory]
+    [InlineData(new ulong[] { 5, 1UL << 40 })]
+    [InlineData(new ulong[] { uint.MaxValue + 1UL })]
+    public void SaveBigTiffAsTiff_Long8ValuesOver32Bits_AreLeftOut(ulong[] values)
+    {
+        const ushort tag = 0xC5A0;
+        using Image<L8> image = Image.Load<L8>(CreateTwoPageBigTiff(tag, values));
+
+        using Image<L8> saved = SaveAndLoadTiff(image);
+
+        Assert.Equal(2, saved.Frames.Count);
+        foreach (ImageFrame<L8> frame in saved.Frames)
+        {
+            Assert.DoesNotContain(frame.Metadata.ExifProfile.Values, v => (ushort)v.Tag == tag);
+        }
+    }
+
+    [Fact]
+    public void ToByteArray_ExifOfABigTiffFrame_KeepsTheStripOffsets()
+    {
+        using Image<L8> image = Image.Load<L8>(CreateTwoPageBigTiff(0xC5A0, new ulong[] { 5, 6 }));
+
+        foreach (ImageFrame<L8> frame in image.Frames)
+        {
+            var offsets = (ulong[])frame.Metadata.ExifProfile.GetValueInternal(ExifTag.StripOffsets).GetValue();
+
+            var actual = new ExifProfile(frame.Metadata.ExifProfile.ToByteArray());
+
+            Assert.Equal(offsets.Select(v => (Number)(uint)v), actual.GetValue(ExifTag.StripOffsets).Value);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, new ulong[] { 5 }, ExifDataType.Long)]
+    [InlineData(false, new ulong[] { uint.MaxValue }, ExifDataType.Long)]
+    [InlineData(false, new ulong[] { uint.MaxValue + 1UL }, ExifDataType.Long8)]
+    [InlineData(true, new ulong[] { 5 }, ExifDataType.Long)]
+    [InlineData(true, new ulong[] { 5, uint.MaxValue }, ExifDataType.Long)]
+    [InlineData(true, new ulong[] { 5, uint.MaxValue + 1UL }, ExifDataType.Long8)]
+    public void ToByteArray_Long8_WritesTheSmallestTypeThatHoldsEveryValue(bool isArray, ulong[] values, ExifDataType expectedType)
+    {
+        ExifValue entry = isArray ? new ExifLong8Array(ExifTagValue.StripOffsets) : new ExifLong8(ExifTagValue.StripOffsets);
+        Assert.True(entry.TrySetValue(isArray ? values : values[0]));
+
+        byte[] exif = new ExifProfile(new List<IExifValue> { entry }, Array.Empty<ExifTag>()).ToByteArray();
+
+        // The directory starts at offset 8 with the number of entries, and its only entry follows.
+        Span<byte> actual = exif.AsSpan(10, 12);
+        Assert.Equal((ushort)expectedType, BinaryPrimitives.ReadUInt16LittleEndian(actual.Slice(2)));
+        Assert.Equal(values.Length, BinaryPrimitives.ReadInt32LittleEndian(actual.Slice(4)));
+        byte[] expected = values.SelectMany(v => expectedType == ExifDataType.Long ? BitConverter.GetBytes((uint)v) : BitConverter.GetBytes(v)).ToArray();
+        int offset = expected.Length <= 4 ? 18 : BinaryPrimitives.ReadInt32LittleEndian(actual.Slice(8));
+        Assert.Equal(expected, exif.AsSpan(offset, expected.Length).ToArray());
+    }
+
     [Fact]
     public void ReadTags_ValueLargerThanIntMaxValue_IsAnInvalidTag()
     {
@@ -278,6 +351,68 @@ public class BigTiffMetadataTests
         public override void SetLength(long value) => throw new NotSupportedException();
 
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private static Image<L8> SaveAndLoadTiff(Image image)
+    {
+        using var stream = new MemoryStream();
+        image.Save(stream, new TiffEncoder());
+        stream.Position = 0;
+        return Image.Load<L8>(stream);
+    }
+
+    private static IEnumerable<ulong> GetLongValues(ImageFrame frame, ushort tag)
+    {
+        IExifValue entry = frame.Metadata.ExifProfile.Values.Single(v => (ushort)v.Tag == tag);
+        Assert.Equal(ExifDataType.Long, entry.DataType);
+        return entry.GetValue() is uint[] array ? array.Select(v => (ulong)v) : new ulong[] { (uint)entry.GetValue() };
+    }
+
+    /// <summary>
+    /// Creates a little-endian BigTIFF with two gray pages of one pixel. Each has a LONG8 entry, with the values in reverse order on the second page.
+    /// </summary>
+    private static byte[] CreateTwoPageBigTiff(ushort tag, ulong[] values)
+    {
+        const int entryCount = 10;
+        const int directoryLength = 8 + (entryCount * 20) + 8;
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(new byte[] { 0x49, 0x49, 43, 0, 8, 0, 0, 0 });
+        writer.Write(16UL);
+
+        for (int page = 0; page < 2; page++)
+        {
+            ulong[] pageValues = page == 0 ? values : values.Reverse().ToArray();
+            ulong dataOffset = (ulong)stream.Position + directoryLength;
+            ulong nextDirectory = dataOffset + ((ulong)values.Length * 8);
+
+            writer.Write((ulong)entryCount);
+            WriteEntry(ExifTagValue.ImageWidth, ExifDataType.Long, 1, 1);
+            WriteEntry(ExifTagValue.ImageLength, ExifDataType.Long, 1, 1);
+            WriteEntry(ExifTagValue.BitsPerSample, ExifDataType.Short, 1, 8);
+            WriteEntry(ExifTagValue.Compression, ExifDataType.Short, 1, 1);
+            WriteEntry(ExifTagValue.PhotometricInterpretation, ExifDataType.Short, 1, 1);
+            WriteEntry(ExifTagValue.StripOffsets, ExifDataType.Long8, 1, 8);
+            WriteEntry(ExifTagValue.SamplesPerPixel, ExifDataType.Short, 1, 1);
+            WriteEntry(ExifTagValue.RowsPerStrip, ExifDataType.Long, 1, 1);
+            WriteEntry(ExifTagValue.StripByteCounts, ExifDataType.Long8, 1, 1);
+            WriteEntry((ExifTagValue)tag, ExifDataType.Long8, (ulong)values.Length, values.Length == 1 ? values[0] : dataOffset);
+            writer.Write(page == 0 ? nextDirectory : 0UL);
+            foreach (ulong value in pageValues)
+            {
+                writer.Write(value);
+            }
+        }
+
+        return stream.ToArray();
+
+        void WriteEntry(ExifTagValue entryTag, ExifDataType dataType, ulong count, ulong value)
+        {
+            writer.Write((ushort)entryTag);
+            writer.Write((ushort)dataType);
+            writer.Write(count);
+            writer.Write(value);
+        }
     }
 
     private static byte[] WriteIfdTags64Bit(List<IExifValue> values)
