@@ -26,6 +26,9 @@ internal sealed class IccTransformCache
     // In the order they were last used, the latest at the end.
     private readonly List<(IccProfile Profile, byte[] Bytes, IccColorTransform Transform)> entries = new(Capacity);
 
+    // What the profiles may read, or null when every profile has been read once.
+    private IccReadBudget budget = new();
+
     /// <summary>
     /// Gets the number of transforms held now.
     /// </summary>
@@ -35,9 +38,12 @@ internal sealed class IccTransformCache
     /// Gets the transform built for a profile with the same bytes, or builds and keeps a new one.
     /// </summary>
     /// <param name="profile">The source profile, or <see langword="null"/> for sRGB.</param>
-    /// <param name="create">Builds the transform; it may return <see langword="null"/>, which is kept too.</param>
+    /// <param name="create">
+    /// Builds the transform from the profile it is given, whose entries count against an <see cref="IccReadBudget"/> and are not
+    /// kept in <paramref name="profile"/>. It may return <see langword="null"/>, which is kept too.
+    /// </param>
     /// <returns>The transform.</returns>
-    public IccColorTransform GetOrCreate(IccProfile profile, Func<IccColorTransform> create)
+    public IccColorTransform GetOrCreate(IccProfile profile, Func<IccProfile, IccColorTransform> create)
     {
         // The frames of a GIF all pass the instance of the image, so its bytes are not copied for each of them.
         if (this.entries.Count > 0 && ReferenceEquals(this.entries[^1].Profile, profile))
@@ -55,7 +61,7 @@ internal sealed class IccTransformCache
         }
         else
         {
-            entry = (profile, bytes, create());
+            entry = (profile, bytes, create(profile?.ForConversion(this.budget)));
             if (this.entries.Count == Capacity)
             {
                 this.entries.RemoveAt(0);
@@ -65,6 +71,13 @@ internal sealed class IccTransformCache
         this.entries.Add(entry);
         return entry.Transform;
     }
+
+    /// <summary>
+    /// Ends the count against the budget. Call this between a first pass that gets the transforms of all frames and a
+    /// second pass in the same order. The second pass finds at least as many transforms in the cache as the first, so it
+    /// reads no more than the budget allowed, and it cannot stop halfway through the frames.
+    /// </summary>
+    public void EndFirstPass() => this.budget = null;
 
     private static bool HasSameBytes(byte[] a, byte[] b)
         => a is null ? b is null : b is not null && a.AsSpan().SequenceEqual(b);

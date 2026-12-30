@@ -39,12 +39,12 @@ public class IccTransformCacheTests
         int builds = 0;
         for (int i = 0; i < 200; i++)
         {
-            cache.GetOrCreate(CreateProfile(-1), () =>
+            cache.GetOrCreate(CreateProfile(-1), _ =>
             {
                 builds++;
                 return new IccColorTransform(null, null);
             });
-            cache.GetOrCreate(CreateProfile(i), () => null);
+            cache.GetOrCreate(CreateProfile(i), _ => null);
         }
 
         Assert.Equal(1, builds);
@@ -57,13 +57,13 @@ public class IccTransformCacheTests
         var first = new IccColorTransform(null, null);
         var second = new IccColorTransform(null, null);
 
-        cache.GetOrCreate(CreateProfile(1), () => first);
-        cache.GetOrCreate(CreateProfile(2), () => second);
-        cache.GetOrCreate(null, () => null);
+        cache.GetOrCreate(CreateProfile(1), _ => first);
+        cache.GetOrCreate(CreateProfile(2), _ => second);
+        cache.GetOrCreate(null, _ => null);
 
-        Assert.Same(first, cache.GetOrCreate(CreateProfile(1), () => throw new InvalidOperationException()));
-        Assert.Same(second, cache.GetOrCreate(CreateProfile(2), () => throw new InvalidOperationException()));
-        Assert.Null(cache.GetOrCreate(null, () => throw new InvalidOperationException()));
+        Assert.Same(first, cache.GetOrCreate(CreateProfile(1), _ => throw new InvalidOperationException()));
+        Assert.Same(second, cache.GetOrCreate(CreateProfile(2), _ => throw new InvalidOperationException()));
+        Assert.Null(cache.GetOrCreate(null, _ => throw new InvalidOperationException()));
     }
 
     // The frames of a GIF all use the profile of the image, which can be much larger than a frame.
@@ -77,7 +77,7 @@ public class IccTransformCacheTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++)
         {
-            cache.GetOrCreate(profile, () => null);
+            cache.GetOrCreate(profile, _ => null);
         }
 
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 2 * ProfileLength);
@@ -86,7 +86,7 @@ public class IccTransformCacheTests
     // A separate method, so that no local variable of the test keeps the transform alive.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference BuildTransform(IccTransformCache cache, int id)
-        => new(cache.GetOrCreate(CreateProfile(id), () => new IccColorTransform(null, null)));
+        => new(cache.GetOrCreate(CreateProfile(id), _ => new IccColorTransform(null, null)));
 
     private static IccProfile CreateProfile(int id)
     {

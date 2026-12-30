@@ -18,6 +18,11 @@ internal sealed class ExifByteArray : ExifArrayValue<byte>
 
     public override ExifDataType DataType { get; }
 
+    /// <summary>
+    /// Gets or sets the offset that the value was read from, or null when it was not read or was stored inside its entry.
+    /// </summary>
+    public ulong? Offset { get; set; }
+
     public override bool TrySetValue(object value)
     {
         if (base.TrySetValue(value))

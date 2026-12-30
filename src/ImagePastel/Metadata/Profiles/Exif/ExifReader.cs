@@ -357,6 +357,11 @@ internal abstract class BaseExifReader
             return;
         }
 
+        if (tag.Exif is ExifByteArray bytes)
+        {
+            bytes.Offset = tag.Offset;
+        }
+
         object value = this.ConvertValue(tag.DataType, buffer, tag.NumberOfComponents > 1 || tag.Exif.IsArray);
         this.Add(values, tag.Exif, value);
     }

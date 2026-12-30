@@ -25,6 +25,8 @@ internal sealed class IccProfileInfo
     // reading a LUT model copies its tables.
     private readonly Dictionary<(bool AsSource, IccRenderingIntent Intent), IccProfileModel> models = [];
 
+    private readonly Dictionary<IccRenderingIntent, (double X, double Y, double Z)> destinationBlackPoints = [];
+
     /// <summary>
     /// Initializes a new instance of the <see cref="IccProfileInfo"/> class.
     /// </summary>
@@ -159,6 +161,22 @@ internal sealed class IccProfileInfo
         }
 
         return model;
+    }
+
+    /// <summary>
+    /// Gets the black point of the profile as the target. Each one is found once.
+    /// </summary>
+    /// <param name="intent">The rendering intent.</param>
+    /// <returns>The black point in PCS XYZ.</returns>
+    public (double X, double Y, double Z) DetectDestinationBlackPoint(IccRenderingIntent intent)
+    {
+        if (!this.destinationBlackPoints.TryGetValue(intent, out (double X, double Y, double Z) blackPoint))
+        {
+            blackPoint = IccBlackPoint.DetectDestination(this, intent);
+            this.destinationBlackPoints[intent] = blackPoint;
+        }
+
+        return blackPoint;
     }
 
     private static IccProfileModel ReadModel(IccProfile profile, string role, bool asSource, IccRenderingIntent intent)

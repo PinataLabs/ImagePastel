@@ -73,6 +73,11 @@ public sealed class IccColorTransform
     /// color space, or one with a <c>D2Bn</c> or <c>B2Dn</c> multi-process element table for the intent).
     /// </exception>
     public IccColorTransform(IccProfile source, IccProfile target, IccColorTransformOptions options)
+        : this(source, new IccTransformTarget(target), options)
+    {
+    }
+
+    private IccColorTransform(IccProfile source, IccTransformTarget target, IccColorTransformOptions options)
     {
         Guard.NotNull(options, nameof(options));
 
@@ -85,7 +90,7 @@ public sealed class IccColorTransform
         List<IccStage> stages = IccIntentLink.Link(source, target, intent, options.BlackPointCompensation);
         this.pipeline = new IccPipeline(stages);
         this.SourceColorSpace = source?.Header.DataColorSpace ?? IccColorSpaceType.Rgb;
-        this.TargetColorSpace = target?.Header.DataColorSpace ?? IccColorSpaceType.Rgb;
+        this.TargetColorSpace = target.Profile?.Header.DataColorSpace ?? IccColorSpaceType.Rgb;
     }
 
     /// <summary>
@@ -97,6 +102,18 @@ public sealed class IccColorTransform
     /// Gets the data color space of the target profile: RGB, gray or CMYK.
     /// </summary>
     internal IccColorSpaceType TargetColorSpace { get; }
+
+    /// <summary>
+    /// Creates a transform to a target that other transforms can share.
+    /// </summary>
+    /// <param name="source">The profile of the colors to convert, or <see langword="null"/> for sRGB.</param>
+    /// <param name="target">The target.</param>
+    /// <param name="options">The options. Their values are copied.</param>
+    /// <returns>The transform.</returns>
+    /// <exception cref="InvalidImageContentException">A profile is corrupt.</exception>
+    /// <exception cref="NotSupportedException">The engine does not support a profile.</exception>
+    internal static IccColorTransform Create(IccProfile source, IccTransformTarget target, IccColorTransformOptions options)
+        => new(source, target, options);
 
     /// <summary>
     /// Converts colors in place. Each <see cref="Vector4"/> holds red, green, blue and alpha (or gray

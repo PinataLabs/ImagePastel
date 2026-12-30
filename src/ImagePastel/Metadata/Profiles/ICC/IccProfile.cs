@@ -27,6 +27,16 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     private IccProfileHeader header;
 
     /// <summary>
+    /// The budget to read the entries from, or null when only the limit of this profile applies.
+    /// </summary>
+    private IccReadBudget readBudget;
+
+    /// <summary>
+    /// Where the file that the profile was read from stores it, or null when no other profile can share that place.
+    /// </summary>
+    private readonly IccProfileStorage storage;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="IccProfile"/> class.
     /// </summary>
     public IccProfile()
@@ -39,6 +49,14 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     /// </summary>
     /// <param name="data">The raw ICC profile data</param>
     public IccProfile(byte[] data) => this.data = data;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="IccProfile"/> class.
+    /// </summary>
+    /// <param name="data">The raw ICC profile data</param>
+    /// <param name="storage">Where the file stores the data</param>
+    internal IccProfile(byte[] data, IccProfileStorage storage)
+        : this(data) => this.storage = storage;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="IccProfile"/> class.
@@ -62,6 +80,7 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
         Guard.NotNull(other, nameof(other));
 
         this.data = other.ToByteArray();
+        this.storage = other.storage;
     }
 
     /// <summary>
@@ -209,6 +228,17 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     public IccProfile DeepClone() => new IccProfile(this);
 
     /// <summary>
+    /// Gets a profile to read the entries from for a conversion. The entries can take many times the memory of the
+    /// profile, so they are not kept in this instance, which can live as long as the image.
+    /// </summary>
+    /// <param name="budget">The budget to read the entries from, or <see langword="null"/>.</param>
+    /// <returns>This instance when it has its entries already; otherwise a new one with the same data and header.</returns>
+    internal IccProfile ForConversion(IccReadBudget budget)
+        => this.entries is not null || this.data is null
+            ? this
+            : new IccProfile(this.data, this.storage) { header = this.header, readBudget = budget };
+
+    /// <summary>
     /// Calculates the MD5 hash value of an ICC profile
     /// </summary>
     /// <param name="data">The data of which to calculate the hash value</param>
@@ -354,6 +384,8 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
         }
 
         var reader = new IccReader();
-        this.entries = reader.ReadTagData(this.data);
+        this.readBudget?.AddProfile(this.data.Length, this.storage);
+        this.entries = reader.ReadTagData(this.data, out long cost);
+        this.readBudget?.Charge(cost);
     }
 }

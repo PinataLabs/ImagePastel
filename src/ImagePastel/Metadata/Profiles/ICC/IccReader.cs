@@ -11,6 +11,9 @@ namespace PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 /// </summary>
 internal sealed class IccReader
 {
+    // A tag that cannot be read costs an exception, whatever its size.
+    private const long TagCost = 128;
+
     /// <summary>
     /// Reads an ICC profile
     /// </summary>
@@ -23,7 +26,7 @@ internal sealed class IccReader
 
         var reader = new IccDataReader(data);
         IccProfileHeader header = this.ReadHeader(reader);
-        IccTagDataEntry[] tagData = this.ReadTagData(reader);
+        IccTagDataEntry[] tagData = this.ReadTagData(reader, this.ReadTagTable(reader));
 
         return new IccProfile(header, tagData);
     }
@@ -46,14 +49,18 @@ internal sealed class IccReader
     /// Reads the ICC profile tag data
     /// </summary>
     /// <param name="data">The raw ICC data</param>
+    /// <param name="cost">What the profile counts against an <see cref="IccReadBudget"/></param>
     /// <returns>The read ICC profile tag data</returns>
-    public IccTagDataEntry[] ReadTagData(byte[] data)
+    public IccTagDataEntry[] ReadTagData(byte[] data, out long cost)
     {
         Guard.NotNull(data, nameof(data));
         Guard.IsTrue(data.Length >= 128, nameof(data), "Data length must be at least 128 to be a valid ICC profile");
 
         var reader = new IccDataReader(data);
-        return this.ReadTagData(reader);
+        IccTagTableEntry[] tagTable = this.ReadTagTable(reader);
+        IccTagDataEntry[] entries = this.ReadTagData(reader, tagTable);
+        cost = reader.BytesRead + (tagTable.Length * TagCost);
+        return entries;
     }
 
     private IccProfileHeader ReadHeader(IccDataReader reader)
@@ -82,9 +89,8 @@ internal sealed class IccReader
         };
     }
 
-    private IccTagDataEntry[] ReadTagData(IccDataReader reader)
+    private IccTagDataEntry[] ReadTagData(IccDataReader reader, IccTagTableEntry[] tagTable)
     {
-        IccTagTableEntry[] tagTable = this.ReadTagTable(reader);
         var entries = new List<IccTagDataEntry>(tagTable.Length);
         var store = new Dictionary<uint, IccTagDataEntry>();
 

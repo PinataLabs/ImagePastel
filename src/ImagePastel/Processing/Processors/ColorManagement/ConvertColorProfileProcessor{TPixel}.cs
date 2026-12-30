@@ -4,6 +4,7 @@
 using System;
 using System.Threading;
 using PinataLabs.ImagePastel.ColorManagement;
+using PinataLabs.ImagePastel.ColorManagement.Icc;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 using PinataLabs.ImagePastel.PixelFormats;
 
@@ -16,7 +17,7 @@ namespace PinataLabs.ImagePastel.Processing.Processors.ColorManagement;
 internal sealed class ConvertColorProfileProcessor<TPixel> : ImageProcessor<TPixel>
     where TPixel : unmanaged, IPixel<TPixel>
 {
-    private readonly IccProfile targetProfile;
+    private readonly IccTransformTarget target;
 
     private readonly IccColorTransformOptions options;
 
@@ -37,7 +38,7 @@ internal sealed class ConvertColorProfileProcessor<TPixel> : ImageProcessor<TPix
     public ConvertColorProfileProcessor(Configuration configuration, ConvertColorProfileProcessor definition, Image<TPixel> source, Rectangle sourceRectangle)
         : base(configuration, source, sourceRectangle)
     {
-        this.targetProfile = definition.TargetProfile;
+        this.target = new IccTransformTarget(definition.TargetProfile);
         this.options = definition.Options;
         foreach (ImageFrame<TPixel> frame in source.Frames)
         {
@@ -48,6 +49,8 @@ internal sealed class ConvertColorProfileProcessor<TPixel> : ImageProcessor<TPix
         {
             this.GetTransform(frame);
         }
+
+        this.transforms.EndFirstPass();
     }
 
     /// <inheritdoc/>
@@ -63,13 +66,13 @@ internal sealed class ConvertColorProfileProcessor<TPixel> : ImageProcessor<TPix
     /// <inheritdoc/>
     protected override void AfterImageApply()
     {
-        this.Source.Metadata.IccProfile = this.targetProfile?.DeepClone();
+        this.Source.Metadata.IccProfile = this.target.CreateCopy();
         if (this.perFrame)
         {
             // Every frame now holds the target's colors, also the frames that held sRGB.
             foreach (ImageFrame<TPixel> frame in this.Source.Frames)
             {
-                frame.Metadata.IccProfile = this.targetProfile?.DeepClone();
+                frame.Metadata.IccProfile = this.target.CreateCopy();
             }
         }
 
@@ -81,14 +84,14 @@ internal sealed class ConvertColorProfileProcessor<TPixel> : ImageProcessor<TPix
     {
         // When the frames have their own profiles, a frame without one holds sRGB.
         IccProfile sourceProfile = this.perFrame ? frame.Metadata.IccProfile : this.Source.Metadata.IccProfile;
-        return sourceProfile is null && this.targetProfile is null
+        return sourceProfile is null && this.target.Profile is null
             ? null
-            : this.transforms.GetOrCreate(sourceProfile, () => CreateTransform(sourceProfile, this.targetProfile, this.options));
+            : this.transforms.GetOrCreate(sourceProfile, profile => CreateTransform(profile, this.target, this.options));
     }
 
-    private static IccColorTransform CreateTransform(IccProfile sourceProfile, IccProfile targetProfile, IccColorTransformOptions options)
+    private static IccColorTransform CreateTransform(IccProfile sourceProfile, IccTransformTarget target, IccColorTransformOptions options)
     {
-        IccColorTransform transform = new(sourceProfile, targetProfile, options);
+        var transform = IccColorTransform.Create(sourceProfile, target, options);
 
         // CMYK fills all four components, so it needs a pixel type whose four components can hold any value.
         if ((transform.SourceColorSpace == IccColorSpaceType.Cmyk || transform.TargetColorSpace == IccColorSpaceType.Cmyk)

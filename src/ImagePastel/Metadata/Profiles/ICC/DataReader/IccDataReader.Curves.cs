@@ -199,6 +199,7 @@ internal sealed partial class IccDataReader
         var tdata = new IccTagDataEntry[count];
         for (int i = 0; i < count; i++)
         {
+            this.Charge(ElementCost);
             IccTypeSignature type = this.ReadTagDataEntryHeader();
             if (type != IccTypeSignature.Curve && type != IccTypeSignature.ParametricCurve)
             {
