@@ -171,6 +171,10 @@
 
 - **Exif, XMP, IPTC and ICC in "Raw profile type" text chunks of a PNG are read into the profiles.** ImageMagick and other programs store them there as hexadecimal text. The decoder kept most of them in `PngMetadata.TextData`, so they stayed in a saved PNG after you set all profiles to `null`. `Raw profile type` `exif`, `APP1`, `iptc`, `8bim`, `icc`, `icm` and `xmp` chunks now give `ExifProfile`, `XmpProfile`, `IptcProfile` and `IccProfile`, and are no longer in `TextData`, also if they are damaged. **PNG files are saved without IPTC, so the IPTC of such a file is now lost when you load it and save it as PNG.** Before, the text entry kept it. JPEG and TIFF files keep `IptcProfile`. Other Photoshop data in these chunks is dropped. An image can now have an `IccProfile` that it did not have before. Its pixels change only if you set `ColorProfileConversion`. The standard chunks are used first, wherever they are in the file. An `sRGB` chunk also goes before an ICC profile in a text chunk. An empty or cut-short standard XMP chunk no longer replaces a complete XMP packet ([#649](https://github.com/PinataLabs/ImagePastel/issues/649)).
 
+- **Saving a TIFF takes time in proportion to the number of Exif tags.** An image with 60,000 different tags, about 720 KB of Exif, held the save for about 20 seconds. The time grew with the square of the number of tags. It is now less than a second. The saved files are byte for byte the same, and the first value of a repeated tag is still the one saved ([#650](https://github.com/PinataLabs/ImagePastel/issues/650)).
+
+- **A JPEG 2000 file with many color specifications no longer holds the caller.** A file of 1.5 MB with 100,000 color boxes that the decoder cannot use held `Image.Load` and `Image.Identify` for about 20 seconds. `IptcProfile.RemoveValue` had the same fault for a profile with many matching values. The time of both now grows in proportion to the number of items ([#650](https://github.com/PinataLabs/ImagePastel/issues/650)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
