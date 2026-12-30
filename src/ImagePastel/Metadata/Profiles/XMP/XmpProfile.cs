@@ -15,6 +15,8 @@ namespace PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 /// </summary>
 public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 {
+    private const int MaxDocumentSize = 16 * 1024 * 1024;
+
     private const int MaxElementDepth = 256;
 
     private const int MaxNamespaceLength = 1024;
@@ -54,9 +56,14 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// Gets the raw XML document containing the XMP profile.
     /// NUL and U+000F characters at the end of the profile are ignored.
     /// </summary>
+    /// <remarks>
+    /// To read a profile larger than 16 MiB, pass the bytes from <see cref="ToByteArray"/> to your own XML reader.
+    /// The limits of this method on DTDs, nesting and namespace URIs do not apply there.
+    /// </remarks>
     /// <returns>The <see cref="XDocument"/></returns>
     /// <exception cref="XmlException">
-    /// The XML is malformed, has a document type declaration (DTD), nests elements more than 256 levels deep,
+    /// The profile is larger than 16 MiB (16,777,216 bytes, including padding), or the XML is malformed,
+    /// has a document type declaration (DTD), nests elements more than 256 levels deep,
     /// or has an element or attribute with a namespace URI longer than 1024 characters.
     /// </exception>
     public XDocument GetDocument()
@@ -65,6 +72,11 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
         if (byteArray is null)
         {
             return null;
+        }
+
+        if (byteArray.Length > MaxDocumentSize)
+        {
+            throw new XmlException($"The XMP profile is larger than {MaxDocumentSize} bytes.");
         }
 
         int count = GetLengthWithoutPadding(byteArray);
