@@ -15,7 +15,10 @@ namespace PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 /// </summary>
 public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 {
-    private const int MaxDocumentSize = 16 * 1024 * 1024;
+    /// <summary>
+    /// The largest profile, in bytes, that is parsed.
+    /// </summary>
+    internal const int MaxDocumentSize = 16 * 1024 * 1024;
 
     private const int MaxElementDepth = 256;
 
@@ -75,18 +78,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
             return null;
         }
 
-        if (byteArray.Length > MaxDocumentSize)
-        {
-            throw new XmlException($"The XMP profile is larger than {MaxDocumentSize} bytes.");
-        }
-
-        string text = DecodeText(byteArray);
-
-        // XDocument.Load parses a DTD, takes quadratic time in the nesting depth, and can hash the whole namespace URI
-        // again for each element and attribute, so check for these first.
-        ThrowIfOverLimits(text);
-
-        using var reader = new StringReader(text);
+        using var reader = new StringReader(GetCheckedText(byteArray));
         return XDocument.Load(reader);
     }
 
@@ -105,11 +97,35 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     public XmpProfile DeepClone() => new(this);
 
     /// <summary>
+    /// Decodes an XMP packet and checks that it is well-formed and within the limits of <see cref="GetDocument"/>.
+    /// </summary>
+    /// <param name="data">The XMP packet.</param>
+    /// <param name="throwOnInvalidBytes">Whether to throw for bytes that are not valid in the encoding. If not, U+FFFD replaces them.</param>
+    /// <returns>The text.</returns>
+    /// <exception cref="XmlException">The packet is not well-formed or exceeds a limit.</exception>
+    /// <exception cref="DecoderFallbackException">The packet has invalid bytes.</exception>
+    internal static string GetCheckedText(byte[] data, bool throwOnInvalidBytes = false)
+    {
+        if (data.Length > MaxDocumentSize)
+        {
+            throw new XmlException($"The XMP profile is larger than {MaxDocumentSize} bytes.");
+        }
+
+        string text = DecodeText(data, throwOnInvalidBytes);
+
+        // XDocument.Load parses a DTD, takes quadratic time in the nesting depth, and can hash the whole namespace URI
+        // again for each element and attribute, so check for these first.
+        ThrowIfOverLimits(text);
+        return text;
+    }
+
+    /// <summary>
     /// Decodes an XMP packet in UTF-8, UTF-16 or UTF-32.
     /// </summary>
     /// <param name="data">The XMP packet.</param>
+    /// <param name="throwOnInvalidBytes">Whether to throw for bytes that are not valid in the encoding. If not, U+FFFD replaces them.</param>
     /// <returns>The text, without the byte order mark, and without NUL and U+000F characters at the end.</returns>
-    internal static string DecodeText(byte[] data)
+    internal static string DecodeText(byte[] data, bool throwOnInvalidBytes = false)
     {
         // Without a byte order mark, the zero bytes of the first character, which is ASCII in XML, give the encoding.
         Encoding encoding = data switch
@@ -120,6 +136,11 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
             [0xFE, 0xFF, ..] or [0, not 0, ..] => Encoding.BigEndianUnicode,
             _ => Encoding.UTF8
         };
+
+        if (throwOnInvalidBytes)
+        {
+            encoding = Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+        }
 
         // Some files have a padding byte after the packet, which is not a whole character.
         int count = data.Length - (data.Length % encoding.GetByteCount("<"));

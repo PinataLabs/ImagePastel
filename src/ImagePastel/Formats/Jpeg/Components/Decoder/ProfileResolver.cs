@@ -73,6 +73,18 @@ internal static class ProfileResolver
     };
 
     /// <summary>
+    /// Gets the marker of extended XMP, which is "http://ns.adobe.com/xmp/extension/" and a null character.
+    /// </summary>
+    public static ReadOnlySpan<byte> ExtendedXmpMarker => new[]
+    {
+        (byte)'h', (byte)'t', (byte)'t', (byte)'p', (byte)':', (byte)'/', (byte)'/',
+        (byte)'n', (byte)'s', (byte)'.', (byte)'a', (byte)'d', (byte)'o', (byte)'b',
+        (byte)'e', (byte)'.', (byte)'c', (byte)'o', (byte)'m', (byte)'/', (byte)'x',
+        (byte)'m', (byte)'p', (byte)'/', (byte)'e', (byte)'x', (byte)'t', (byte)'e',
+        (byte)'n', (byte)'s', (byte)'i', (byte)'o', (byte)'n', (byte)'/', (byte)0
+    };
+
+    /// <summary>
     /// Gets the Adobe specific markers <see href="http://www.sno.phy.queensu.ca/~phil/exiftool/TagNames/JPEG.html#Adobe"/>.
     /// </summary>
     public static ReadOnlySpan<byte> AdobeMarker => new[]

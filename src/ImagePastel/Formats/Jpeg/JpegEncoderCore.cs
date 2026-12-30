@@ -5,6 +5,7 @@ using System;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using PinataLabs.ImagePastel.Common.Helpers;
 using PinataLabs.ImagePastel.Formats.Jpeg.Components;
@@ -471,12 +472,9 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
     }
 
     /// <summary>
-    /// Writes the XMP metadata.
+    /// Writes the XMP metadata. If it is too large for one segment, the largest properties go into extended XMP.
     /// </summary>
     /// <param name="xmpProfile">The XMP metadata to write.</param>
-    /// <exception cref="ImageFormatException">
-    /// Thrown if the XMP profile size exceeds the limit of 65533 bytes.
-    /// </exception>
     private void WriteXmpProfile(XmpProfile xmpProfile)
     {
         if (xmpProfile is null)
@@ -488,6 +486,9 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
         const int Max = 65533;
         const int MaxData = Max - XmpOverheadLength;
 
+        // The limit in the XMP specification, which is less than fits in a segment.
+        const int MaxStandardLength = 65502;
+
         byte[] data = xmpProfile.Data;
 
         if (data is null || data.Length == 0)
@@ -495,9 +496,17 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
             return;
         }
 
+        byte[] extended = null;
+        string digest = null;
+        if (data.Length > MaxData && ExtendedXmp.TrySplit(data, MaxStandardLength, out byte[] standard, out extended, out digest))
+        {
+            data = standard;
+        }
+
         int dataLength = data.Length;
         int offset = 0;
 
+        // XMP that cannot be split is cut at the segment limit. Other programs cannot read it, but this library joins the segments.
         while (dataLength > 0)
         {
             int length = dataLength; // Number of bytes to write.
@@ -513,6 +522,33 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
             this.WriteApp1Header(app1Length);
             this.outputStream.Write(ProfileResolver.XmpMarker);
             this.outputStream.Write(data, offset, length);
+
+            offset += length;
+        }
+
+        if (extended is not null)
+        {
+            this.WriteExtendedXmp(extended, digest);
+        }
+    }
+
+    private void WriteExtendedXmp(byte[] extended, string digest)
+    {
+        int overhead = 2 + ProfileResolver.ExtendedXmpMarker.Length + JpegExtendedXmpSegments.HeaderLength;
+        byte[] header = new byte[JpegExtendedXmpSegments.HeaderLength];
+        Encoding.ASCII.GetBytes(digest, header);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(ExtendedXmp.DigestLength), extended.Length);
+
+        int offset = 0;
+        while (offset < extended.Length)
+        {
+            int length = Math.Min(extended.Length - offset, JpegConstants.MaxLength - overhead);
+            BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(ExtendedXmp.DigestLength + 4), offset);
+
+            this.WriteApp1Header(overhead + length);
+            this.outputStream.Write(ProfileResolver.ExtendedXmpMarker);
+            this.outputStream.Write(header);
+            this.outputStream.Write(extended, offset, length);
 
             offset += length;
         }

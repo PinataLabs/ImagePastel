@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -187,7 +188,23 @@ public class XmpProfileTests
         // assert
         XmpProfile actual = reloadedImage.Metadata.XmpProfile ?? reloadedImage.Frames.RootFrame.Metadata.XmpProfile;
         XmpProfileContainsExpectedValues(actual);
-        Assert.Equal(original.Data, actual.Data);
+
+        // The encoder divides the properties between two parts, so their order can change.
+        List<string> expected = GetProperties(original);
+        Assert.Contains(expected, x => x.Contains("RawFileName"));
+        Assert.Equal(expected, GetProperties(actual));
+    }
+
+    private static List<string> GetProperties(XmpProfile profile)
+    {
+        XNamespace rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        return profile.GetDocument().Descendants(rdf + "RDF").Single().Elements()
+            .SelectMany(x => x.Attributes()
+                .Where(y => !y.IsNamespaceDeclaration && y.Name.Namespace != rdf)
+                .Select(y => y.ToString())
+                .Concat(x.Elements().Select(y => y.ToString(SaveOptions.DisableFormatting))))
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToList();
     }
 
     [Fact]

@@ -113,6 +113,8 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     /// </summary>
     private readonly JpegProfileSegments xmpData = new();
 
+    private readonly JpegExtendedXmpSegments extendedXmpData = new();
+
     /// <summary>
     /// Contains information about the JFIF marker.
     /// </summary>
@@ -870,7 +872,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
     {
         if (this.hasXmp)
         {
-            var profile = new XmpProfile(this.xmpData.ToArray());
+            var profile = new XmpProfile(this.extendedXmpData.MergeInto(this.xmpData.ToArray()));
             this.Metadata.XmpProfile = profile;
         }
     }
@@ -998,10 +1000,27 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
                 byte[] profile = new byte[remaining];
                 stream.Read(profile, 0, remaining);
 
-                // If the XMP information exceeds 64K, it will be split over multiple APP1 markers.
+                // Older versions of this library split an XMP packet over 64K into several segments of this kind.
                 this.xmpData.Add(profile);
 
                 remaining = 0;
+            }
+            else if (ProfileResolver.IsProfile(this.temp, ProfileResolver.ExtendedXmpMarker.Slice(0, XmpMarkerLength)))
+            {
+                int remainingMarkerBytes = ProfileResolver.ExtendedXmpMarker.Length - XmpMarkerLength;
+                if (remaining >= remainingMarkerBytes + JpegExtendedXmpSegments.HeaderLength)
+                {
+                    stream.Read(this.temp, XmpMarkerLength, remainingMarkerBytes);
+                    remaining -= remainingMarkerBytes;
+                    if (ProfileResolver.IsProfile(this.temp, ProfileResolver.ExtendedXmpMarker))
+                    {
+                        byte[] segment = new byte[remaining];
+                        stream.Read(segment, 0, remaining);
+                        this.extendedXmpData.Add(segment);
+
+                        remaining = 0;
+                    }
+                }
             }
         }
 
