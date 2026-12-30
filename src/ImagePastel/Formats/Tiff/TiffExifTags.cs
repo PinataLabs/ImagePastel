@@ -19,7 +19,7 @@ internal static class TiffExifTags
         => !IsImageDataTag(entry.Tag)
             && !IsDirectoryPointer(entry.Tag)
             && !IsProfileTag(entry.Tag)
-            && !IsPhotoshopTag(entry.Tag)
+            && !IsSourceCopy(entry.Tag)
             && HasCopyableDataType(entry)
             && ExifWriter.HasValue(entry);
 
@@ -34,6 +34,48 @@ internal static class TiffExifTags
             or ExifTagValue.BadFaxLines
             or ExifTagValue.CleanFaxData
             or ExifTagValue.ConsecutiveBadFaxLines;
+
+    /// <summary>
+    /// Gets a value indicating whether the tag holds another copy of the metadata, or a copy or the name of the source file.
+    /// No encoder writes such a tag, because it would keep what the caller removed or edited.
+    /// </summary>
+    /// <param name="tag">The tag.</param>
+    /// <returns><see langword="true"/> if the tag holds a copy of source data.</returns>
+    public static bool IsSourceCopy(ExifTag tag)
+        => (ushort)tag is
+
+            // Thumbnail of the source image, with its own description, artist and copyright.
+            (>= 0x5012 and <= 0x5019) or (>= 0x501B and <= 0x503B)
+
+            // AFCP IPTC.
+            or 0x8568
+
+            // LeafData, which has ICC profiles and a preview.
+            or 0x8606
+
+            // Photoshop image resources, which can have their own XMP, IPTC and thumbnail, and layers.
+            or (ushort)ExifTagValue.Photoshop
+            or (ushort)ExifTagValue.ImageSourceData
+
+            // HasselbladRawImage and HasselbladExif.
+            or 0xB4C3
+            or 0xC51B
+
+            // DNGPrivateData, which can have the maker note.
+            or 0xC634
+
+            // OriginalFileName, OriginalRawFileName, OriginalRawFileData and RawFile.
+            or 0xC573
+            or 0xC68B
+            or 0xC68C
+            or 0xFE4C
+
+            // AsShotICCProfile and CurrentICCProfile.
+            or 0xC68F
+            or 0xC691
+
+            // JUMBF: the C2PA manifest, signed for the source file.
+            or 0xCD41;
 
     /// <summary>
     /// Gets the directory of a TIFF file that the tag belongs in.
@@ -175,17 +217,6 @@ internal static class TiffExifTags
         => (ExifTagValue)(ushort)tag is ExifTagValue.XMP
             or ExifTagValue.IPTC
             or ExifTagValue.IccProfile;
-
-    /// <summary>
-    /// Gets a value indicating whether the tag holds Photoshop data.
-    /// The image resources can have their own XMP, IPTC and thumbnail, and ImageSourceData has the layers of the image.
-    /// A copy would keep what the caller removed or edited.
-    /// </summary>
-    /// <param name="tag">The tag.</param>
-    /// <returns><see langword="true"/> if the tag holds Photoshop data.</returns>
-    private static bool IsPhotoshopTag(ExifTag tag)
-        => (ExifTagValue)(ushort)tag is ExifTagValue.Photoshop
-            or ExifTagValue.ImageSourceData;
 
     /// <summary>
     /// Gets a value indicating whether the field type can be written to a TIFF file.
