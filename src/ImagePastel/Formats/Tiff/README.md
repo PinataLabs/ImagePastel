@@ -43,7 +43,12 @@ Corrupt, so `InvalidImageContentException`:
 
 - A bad header, no image file directory, or a directory chain that loops or points outside the file.
 - A missing `StripOffsets` or `StripByteCounts`, or a missing `ColorMap` for a palette image.
-- An entry whose value lies past the end of the file, where no default can stand for it: `BitsPerSample`, `JPEGTables` of a JPEG file, and `SampleFormat` of 32-bit samples. Other entries lost this way are ignored, and the decoder uses their default.
+- An entry that decides the pixels but cannot be read, because of its type, its number of values, a value out of range, or a value past the end of the file. The exception names the entry. These are:
+  - for every image: `ImageWidth`, `ImageLength`, `BitsPerSample`, `Compression`, `PhotometricInterpretation`, `FillOrder`, `StripOffsets`, `SamplesPerPixel`, `RowsPerStrip`, `StripByteCounts`, `PlanarConfiguration`, `Predictor`, `TileOffsets`, `TileByteCounts`, `ExtraSamples`, `SampleFormat` and `StripRowCounts`;
+  - for a palette image: `ColorMap`;
+  - for a separated image: `InkSet` and `NumberOfInks`;
+  - for a YCbCr image: `YCbCrSubsampling`, `YCbCrCoefficients` and `ReferenceBlackWhite`;
+  - for Group 3, Group 4 and JPEG compression: `T4Options`, `T6Options` and `JPEGTables`, in that order.
 - `SamplesPerPixel` of 0, a `BitsPerSample` count other than 1 or `SamplesPerPixel`, or a `BitsPerSample` of 0. A single `BitsPerSample` value applies to every sample.
 - A number of samples that does not fit the `PhotometricInterpretation` and `ExtraSamples`, such as a grey image with four samples and no `ExtraSamples`, or fewer `ExtraSamples` values than samples after the color samples. Values beyond those samples are ignored.
 - A value that TIFF 6.0 does not define: `Compression` 0, `PlanarConfiguration`, `FillOrder`, `Predictor` or `SampleFormat` outside the defined values, an `ExtraSamples` value above 2, a `YCbCrSubsampling` value other than 1, 2 or 4, or `T4Options` and `T6Options` bits that are not defined.
@@ -51,7 +56,9 @@ Corrupt, so `InvalidImageContentException`:
 - Strip data that does not decode, such as a bad LZW code, deflate stream, PackBits run, CCITT code or JPEG stream, and a JPEG strip whose component count is not the number of samples per pixel. A CCITT strip whose data ends after a complete row is not corrupt, with or without an end marker: the missing rows are white runs. The same applies to the rest of a Group 3 row that an EOL ends early. A Group 3 row that is too long is cut at the image width, and the next row starts after the next EOL. It is corrupt if rows are missing and no EOL follows, or if the strip does not start with an EOL. A Group 3 strip can have fill, which is any number of 0 bits, before each EOL and after the data, whatever `T4Options` says. It can also have no EOL before its first row, or none at all. Each row then ends when it is full. A strip that holds only 0 bits is corrupt.
 - Compressed strips that together hold more than 16 times the length of the file plus 4 MiB of bytes that give no pixels, over all pages. This can only happen when strips share data. Such bytes are CCITT runs of no pixels, fill bits and the rest of a Group 3 row that is too long, PackBits no-operation bytes, Deflate code tables, and JPEG tables and headers. Strips can share data that gives pixels any number of times, and a byte count can be larger than the data.
 
-An entry with a type that the decoder does not expect for its tag is ignored, as TIFF 6.0 tells readers to do. The decoder then uses the default value of the tag, or reports the tag as missing.
+The decoder uses the default of `YCbCrCoefficients`, `ReferenceBlackWhite` and `SampleFormat`, the last not for 32-bit samples, if their value lies past the end of the file. A file that is cut short in its last values then still loads.
+
+Integers of any size are read for a tag that expects SHORT or LONG, if they fit: a BigTIFF can store `ImageWidth` or `PageNumber` as LONG8, for example. A value that does not fit is never cut off. Any other entry that cannot be read is ignored, and `ExifProfile.InvalidTags` lists its tag.
 
 Unsupported, so `NotSupportedException`:
 

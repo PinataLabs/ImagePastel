@@ -23,6 +23,30 @@ internal static class TiffDecoderOptionsParser
     private const ushort InkSetCmyk = 1;
 
     /// <summary>
+    /// The entries that decide the pixels of every image. Some other entries do so only for one compression or
+    /// PhotometricInterpretation.
+    /// </summary>
+    private static readonly ExifTag[] PixelTags =
+    {
+        ExifTag.ImageWidth,
+        ExifTag.ImageLength,
+        ExifTag.BitsPerSample,
+        ExifTag.Compression,
+        ExifTag.PhotometricInterpretation,
+        ExifTag.FillOrder,
+        ExifTag.StripOffsets,
+        ExifTag.SamplesPerPixel,
+        ExifTag.RowsPerStrip,
+        ExifTag.StripByteCounts,
+        ExifTag.PlanarConfiguration,
+        ExifTag.Predictor,
+        ExifTag.TileOffsets,
+        ExifTag.TileByteCounts,
+        ExifTag.ExtraSamples,
+        ExifTag.StripRowCounts,
+    };
+
+    /// <summary>
     /// Checks that the entries describing the pixel layout can be read and agree with each other. Run before
     /// <see cref="TiffFrameMetadata.Parse(ExifProfile)"/>, which removes BitsPerSample from the profile. A single
     /// BitsPerSample value for several samples is copied to each sample.
@@ -30,26 +54,9 @@ internal static class TiffDecoderOptionsParser
     /// <param name="exifProfile">The exif profile of the frame.</param>
     public static void VerifyLayout(ExifProfile exifProfile)
     {
-        // An entry whose value lies past the end of the file is dropped, and the decoder uses the TIFF default, as
-        // for an entry of the wrong type. Some lost values have no default that could stand for them. A lost
-        // BitsPerSample held at least three values, so the default of 1 bit per sample is wrong. A JPEG strip
-        // needs the tables that a lost JPEGTables held. 32-bit samples are float or unsigned by their SampleFormat.
-        if (IsLost(exifProfile, ExifTag.BitsPerSample))
-        {
-            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF BitsPerSample entry cannot be read.");
-        }
-
-        if (IsLost(exifProfile, ExifTag.JPEGTables) && exifProfile.GetValue(ExifTag.Compression)?.Value == (ushort)TiffCompression.Jpeg)
-        {
-            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF JPEGTables entry cannot be read.");
-        }
+        VerifyPixelTags(exifProfile);
 
         ushort[] bitsPerSample = exifProfile.GetValue(ExifTag.BitsPerSample)?.Value;
-        if (IsLost(exifProfile, ExifTag.SampleFormat) && bitsPerSample?.Contains((ushort)32) == true)
-        {
-            TiffThrowHelper.ThrowInvalidImageContentException("The TIFF SampleFormat entry cannot be read.");
-        }
-
         ushort? samplesPerPixel = exifProfile.GetValue(ExifTag.SamplesPerPixel)?.Value;
         if (samplesPerPixel == 0)
         {
@@ -96,6 +103,76 @@ internal static class TiffDecoderOptionsParser
     }
 
     /// <summary>
+    /// Checks that each entry which decides the pixels can be read. The decoder would take one that cannot for a
+    /// missing entry, and use the TIFF default without an error.
+    /// </summary>
+    private static void VerifyPixelTags(ExifProfile exifProfile)
+    {
+        VerifyReadable(exifProfile, PixelTags);
+
+        switch ((TiffCompression?)exifProfile.GetValue(ExifTag.Compression)?.Value)
+        {
+            case TiffCompression.CcittGroup3Fax:
+                VerifyReadable(exifProfile, ExifTag.T4Options);
+                break;
+            case TiffCompression.CcittGroup4Fax:
+                VerifyReadable(exifProfile, ExifTag.T6Options);
+                break;
+            case TiffCompression.Jpeg:
+                VerifyReadable(exifProfile, ExifTag.JPEGTables);
+                break;
+        }
+
+        switch ((TiffPhotometricInterpretation?)exifProfile.GetValue(ExifTag.PhotometricInterpretation)?.Value)
+        {
+            case TiffPhotometricInterpretation.PaletteColor:
+                VerifyReadable(exifProfile, ExifTag.ColorMap);
+                break;
+            case TiffPhotometricInterpretation.Separated:
+                VerifyReadable(exifProfile, ExifTag.InkSet, ExifTag.NumberOfInks);
+                break;
+            case TiffPhotometricInterpretation.YCbCr:
+                VerifyReadable(exifProfile, ExifTag.YCbCrSubsampling);
+                VerifyReadableOrPastEndOfFile(exifProfile, ExifTag.YCbCrCoefficients);
+                VerifyReadableOrPastEndOfFile(exifProfile, ExifTag.ReferenceBlackWhite);
+                break;
+        }
+
+        // 32-bit samples are float or unsigned by their SampleFormat, so the default cannot stand for a lost one.
+        if (exifProfile.GetValue(ExifTag.BitsPerSample)?.Value.Contains((ushort)32) == true)
+        {
+            VerifyReadable(exifProfile, ExifTag.SampleFormat);
+        }
+        else
+        {
+            VerifyReadableOrPastEndOfFile(exifProfile, ExifTag.SampleFormat);
+        }
+    }
+
+    private static void VerifyReadable(ExifProfile exifProfile, params ExifTag[] tags)
+    {
+        foreach (ExifTag tag in tags)
+        {
+            if (IsLost(exifProfile, tag))
+            {
+                TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF {tag} entry cannot be read.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Checks an entry that nearly always holds its default. A file cut short in front of the value still loads
+    /// with that default.
+    /// </summary>
+    private static void VerifyReadableOrPastEndOfFile(ExifProfile exifProfile, ExifTag tag)
+    {
+        if (!exifProfile.TagsPastEndOfFile.Contains(tag))
+        {
+            VerifyReadable(exifProfile, tag);
+        }
+    }
+
+    /// <summary>
     /// Checks that no sample has more bits than the decoder handles. Run before
     /// <see cref="TiffFrameMetadata.Parse(TiffFrameMetadata, ExifProfile)"/>, because <see cref="TiffBitsPerSample"/>
     /// limits a larger number to 32.
@@ -113,11 +190,10 @@ internal static class TiffDecoderOptionsParser
     /// Gets a value indicating whether the directory has the entry, but its value could not be read.
     /// </summary>
     /// <remarks>
-    /// The invalid tags include those of the Exif and GPS sub-directories, so a tag the profile holds a value for
-    /// was read from this directory.
+    /// The invalid tags of the profile are no use here, because they include those of the Exif and GPS sub-directories.
     /// </remarks>
     private static bool IsLost(ExifProfile exifProfile, ExifTag tag)
-        => exifProfile.InvalidTags.Contains(tag) && exifProfile.GetValueInternal(tag) is null;
+        => exifProfile.UnresolvedTags.Contains(tag) && exifProfile.GetValueInternal(tag) is null;
 
     /// <summary>
     /// Gets the number of color samples that the PhotometricInterpretation defines, or null where it is unknown.
