@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System.Collections.Generic;
+using System.Linq;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 
 namespace PinataLabs.ImagePastel.Formats.Jpeg2000.Color;
@@ -128,24 +129,12 @@ internal sealed class Jpeg2000ColorLayout
         return channels.ToArray();
     }
 
-    // JPX readers pick the colour specification with the highest precedence that they can use; ties keep file order.
+    // JPX readers pick the colour specification with the highest precedence that they can use; ties keep file order,
+    // as OrderByDescending is stable.
     private static (Jpeg2000ColorKind Kind, IccProfile Profile) SelectColor(Jpeg2000ColorMetadata metadata)
     {
-        IReadOnlyList<Jpeg2000ColorSpecification> specifications = metadata.ColorSpecifications;
-        bool[] tried = new bool[specifications.Count];
-        for (int round = 0; round < specifications.Count; round++)
+        foreach (Jpeg2000ColorSpecification specification in metadata.ColorSpecifications.OrderByDescending(s => s.Precedence))
         {
-            int best = -1;
-            for (int i = 0; i < specifications.Count; i++)
-            {
-                if (!tried[i] && (best < 0 || specifications[i].Precedence > specifications[best].Precedence))
-                {
-                    best = i;
-                }
-            }
-
-            tried[best] = true;
-            Jpeg2000ColorSpecification specification = specifications[best];
             switch (specification.Method)
             {
                 case Jpeg2000ColorMethod.Enumerated:

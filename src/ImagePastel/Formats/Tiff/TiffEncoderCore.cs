@@ -235,7 +235,7 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
         entriesCollector.ProcessFrameInfo(frame, imageMetadata);
         entriesCollector.ProcessImageFormat(this);
 
-        List<IExifValue> entries = entriesCollector.Entries;
+        List<IExifValue> entries = entriesCollector.GetEntries();
         this.WriteSubIfd(writer, entries, ExifParts.ExifTags, ExifTagValue.SubIFDOffset);
         this.WriteSubIfd(writer, entries, ExifParts.GpsTags, ExifTagValue.GPSIFDOffset);
 

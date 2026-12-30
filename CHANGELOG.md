@@ -165,6 +165,10 @@
 
 - **XMP in older PNG text chunks is read into `XmpProfile`.** Some PNG files hold XMP in a `tEXt` or `zTXt` chunk, or as hexadecimal text under the keyword `Raw profile type xmp`. The decoder put it in `PngMetadata.TextData`, so it stayed in a saved PNG after you set `XmpProfile` to `null`, and it was lost when you saved the image in another format. It is now in `XmpProfile` and no longer in `TextData`. XMP in the standard `iTXt` chunk is used first. If the hexadecimal text is damaged, `XmpProfile` has the bytes before the damage, and a chunk without readable XMP is dropped ([#638](https://github.com/PinataLabs/ImagePastel/issues/638)).
 
+- **Saving a TIFF takes time in proportion to the number of Exif tags.** An image with 60,000 different tags, about 720 KB of Exif, held the save for about 20 seconds. The time grew with the square of the number of tags. It is now less than a second. The saved files are byte for byte the same, and the first value of a repeated tag is still the one saved ([#650](https://github.com/PinataLabs/ImagePastel/issues/650)).
+
+- **A JPEG 2000 file with many color specifications no longer holds the caller.** A file of 1.5 MB with 100,000 color boxes that the decoder cannot use held `Image.Load` and `Image.Identify` for about 20 seconds. `IptcProfile.RemoveValue` had the same fault for a profile with many matching values. The time of both now grows in proportion to the number of items ([#650](https://github.com/PinataLabs/ImagePastel/issues/650)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features

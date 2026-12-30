@@ -16,7 +16,13 @@ internal class TiffEncoderEntriesCollector
 {
     private const string SoftwareValue = "ImageSharp";
 
-    public List<IExifValue> Entries { get; } = new List<IExifValue>();
+    private readonly Dictionary<ExifTag, IExifValue> entries = new();
+
+    /// <summary>
+    /// Gets a copy of the entries, one for each tag.
+    /// </summary>
+    /// <returns>The entries.</returns>
+    public List<IExifValue> GetEntries() => new(this.entries.Values);
 
     public void ProcessMetadata(ImageFrame frame, ImageMetadata imageMetadata)
         => new MetadataProcessor(this).Process(frame, imageMetadata);
@@ -27,20 +33,9 @@ internal class TiffEncoderEntriesCollector
     public void ProcessImageFormat(TiffEncoderCore encoder)
         => new ImageFormatProcessor(this).Process(encoder);
 
-    public void AddOrReplace(IExifValue entry)
-    {
-        int index = this.Entries.FindIndex(t => t.Tag == entry.Tag);
-        if (index >= 0)
-        {
-            this.Entries[index] = entry;
-        }
-        else
-        {
-            this.Entries.Add(entry);
-        }
-    }
+    public void AddOrReplace(IExifValue entry) => this.entries[entry.Tag] = entry;
 
-    private void Add(IExifValue entry) => this.Entries.Add(entry);
+    private bool Contains(ExifTag tag) => this.entries.ContainsKey(tag);
 
     private abstract class BaseProcessor
     {
@@ -71,9 +66,9 @@ internal class TiffEncoderEntriesCollector
             this.ProcessProfiles(exifProfile, xmpProfile, iccProfile, iptcProfile);
             this.ProcessMetadata(exifProfile);
 
-            if (!this.Collector.Entries.Exists(t => t.Tag == ExifTag.Software))
+            if (!this.Collector.Contains(ExifTag.Software))
             {
-                this.Collector.Add(new ExifString(ExifTagValue.Software)
+                this.Collector.AddOrReplace(new ExifString(ExifTagValue.Software)
                 {
                     Value = SoftwareValue
                 });
@@ -146,7 +141,7 @@ internal class TiffEncoderEntriesCollector
                         break;
                 }
 
-                if (!this.Collector.Entries.Exists(t => t.Tag == entry.Tag))
+                if (!this.Collector.Contains(entry.Tag))
                 {
                     this.Collector.AddOrReplace(entry.DeepClone());
                 }
@@ -164,7 +159,7 @@ internal class TiffEncoderEntriesCollector
                         continue;
                     }
 
-                    if (!this.Collector.Entries.Exists(t => t.Tag == entry.Tag))
+                    if (!this.Collector.Contains(entry.Tag))
                     {
                         ExifParts entryPart = ExifTags.GetPart(entry.Tag);
                         if (entryPart != ExifParts.None && exifProfile.Parts.HasFlag(entryPart))

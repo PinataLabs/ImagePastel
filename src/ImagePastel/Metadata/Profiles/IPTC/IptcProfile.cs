@@ -4,7 +4,6 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Text;
 
 namespace PinataLabs.ImagePastel.Metadata.Profiles.Iptc;
@@ -14,7 +13,7 @@ namespace PinataLabs.ImagePastel.Metadata.Profiles.Iptc;
 /// </summary>
 public sealed class IptcProfile : IDeepCloneable<IptcProfile>
 {
-    private Collection<IptcValue> values;
+    private List<IptcValue> values;
 
     private const byte IptcTagMarkerByte = 0x1c;
 
@@ -62,7 +61,7 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
 
         if (other.values != null)
         {
-            this.values = new Collection<IptcValue>();
+            this.values = new List<IptcValue>();
 
             foreach (IptcValue value in other.Values)
             {
@@ -130,17 +129,7 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     {
         this.Initialize();
 
-        bool removed = false;
-        for (int i = this.values.Count - 1; i >= 0; i--)
-        {
-            if (this.values[i].Tag == tag)
-            {
-                this.values.RemoveAt(i);
-                removed = true;
-            }
-        }
-
-        return removed;
+        return this.values.RemoveAll(v => v.Tag == tag) > 0;
     }
 
     /// <summary>
@@ -153,17 +142,7 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     {
         this.Initialize();
 
-        bool removed = false;
-        for (int i = this.values.Count - 1; i >= 0; i--)
-        {
-            if (this.values[i].Tag == tag && this.values[i].Value.Equals(value))
-            {
-                this.values.RemoveAt(i);
-                removed = true;
-            }
-        }
-
-        return removed;
+        return this.values.RemoveAll(v => v.Tag == tag && v.Value.Equals(value)) > 0;
     }
 
     /// <summary>
@@ -389,7 +368,7 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
             return;
         }
 
-        this.values = new Collection<IptcValue>();
+        this.values = new List<IptcValue>();
 
         if (this.Data == null || this.Data.Length == 0 || this.Data[0] != IptcTagMarkerByte)
         {
