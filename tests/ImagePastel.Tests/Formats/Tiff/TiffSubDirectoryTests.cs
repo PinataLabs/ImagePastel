@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading.Tasks;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Tiff;
+using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Tests.TestUtilities;
@@ -18,10 +19,10 @@ using Xunit;
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
 
 /// <summary>
-/// Reads the Exif and GPS directories of hand-built BigTIFF files (#642).
+/// Reads the Exif and GPS directories of hand-built TIFF and BigTIFF files (#642, #659).
 /// </summary>
 [Trait("Format", "Tiff")]
-public class BigTiffSubDirectoryTests
+public class TiffSubDirectoryTests
 {
     private const ExifTagValue ExifPointer = ExifTagValue.SubIFDOffset;
     private const ExifTagValue GpsPointer = ExifTagValue.GPSIFDOffset;
@@ -224,10 +225,13 @@ public class BigTiffSubDirectoryTests
 
     // Each tag has a value that gives other pixels or an exception, or that cannot be read.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Load_ImageTagInASubDirectory_DoesNotChangeThePixels(bool inMainDirectory)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Load_ImageTagInASubDirectory_DoesNotChangeThePixels(bool bigTiff, bool inMainDirectory)
     {
+        ExifDataType offsetType = bigTiff ? ExifDataType.Long8 : ExifDataType.Long;
         Entry[] entries =
         {
             Entry.Numbers(ExifTagValue.ImageWidth, ExifDataType.Long, 1),
@@ -236,14 +240,14 @@ public class BigTiffSubDirectoryTests
             Entry.Numbers(ExifTagValue.Compression, ExifDataType.Short, 5),
             Entry.Numbers(ExifTagValue.PhotometricInterpretation, ExifDataType.Short, 0),
             Entry.Numbers(ExifTagValue.FillOrder, ExifDataType.Short, 2),
-            Entry.Numbers(ExifTagValue.StripOffsets, ExifDataType.Long8, 0),
-            Entry.Numbers(ExifTagValue.StripByteCounts, ExifDataType.Long8, 1),
+            Entry.Numbers(ExifTagValue.StripOffsets, offsetType, 0),
+            Entry.Numbers(ExifTagValue.StripByteCounts, offsetType, 1),
             Entry.Numbers(ExifTagValue.SamplesPerPixel, ExifDataType.Short, 3),
             Entry.Numbers(ExifTagValue.RowsPerStrip, ExifDataType.Long, 1),
             Entry.Numbers(ExifTagValue.StripRowCounts, ExifDataType.Long, 1),
             Entry.Numbers(ExifTagValue.PlanarConfiguration, ExifDataType.Short, 2),
             Entry.Numbers(ExifTagValue.TileWidth, ExifDataType.Long, 16),
-            Entry.Numbers(ExifTagValue.TileOffsets, ExifDataType.Long8, 16),
+            Entry.Numbers(ExifTagValue.TileOffsets, offsetType, 16),
             Entry.Numbers(ExifTagValue.ExtraSamples, ExifDataType.Short, 0),
             Entry.Numbers(ExifTagValue.SampleFormat, ExifDataType.Short, 3),
             Entry.Numbers(ExifTagValue.SampleFormat, (ExifDataType)UndefinedType, 3),
@@ -252,48 +256,222 @@ public class BigTiffSubDirectoryTests
 
         foreach (Entry entry in entries)
         {
-            var writer = new FileWriter(true, false);
-            writer.WriteStrip();
-            ulong exif = writer.WriteDirectory(new[] { entry }, 0);
-            Entry pointer = Entry.Numbers(ExifPointer, ExifDataType.Ifd8, exif);
-            if (inMainDirectory)
+            foreach (SubDirectory subDirectory in Enum.GetValues<SubDirectory>())
             {
-                writer.WritePage(0, pointer);
-            }
-            else
-            {
-                Entry[] main = GetImageEntries(true).Where(e => e.Tag != entry.Tag || IsRequired(e.Tag)).Append(pointer).ToArray();
-                writer.WriteFirstDirectory(main, 0);
-            }
+                var writer = new FileWriter(bigTiff, false);
+                writer.WriteStrip();
+                Entry pointer = WriteSubDirectory(writer, subDirectory, entry);
+                if (inMainDirectory)
+                {
+                    writer.WritePage(0, pointer);
+                }
+                else
+                {
+                    Entry[] main = GetImageEntries(bigTiff).Where(e => e.Tag != entry.Tag || IsRequired(e.Tag)).Append(pointer).ToArray();
+                    writer.WriteFirstDirectory(main, 0);
+                }
 
-            AssertPixels(writer.ToArray());
+                AssertPixels(writer.ToArray());
+            }
         }
     }
 
-    [Fact]
-    public void Load_UnreadableImageTagThatIsAlsoInASubDirectory_Throws()
+    // The values of the main directory do not fit in their entries, so they are read after the entries.
+    [Theory]
+    [InlineData((ushort)ExifTagValue.StripOffsets, true)]
+    [InlineData((ushort)ExifTagValue.StripOffsets, false)]
+    [InlineData((ushort)ExifTagValue.StripByteCounts, true)]
+    [InlineData((ushort)ExifTagValue.StripByteCounts, false)]
+    public void Load_StripTagInASubDirectory_DoesNotChangeTheStrips(ushort tag, bool bigTiff)
     {
-        var writer = new FileWriter(true, false);
+        ExifDataType type = bigTiff ? ExifDataType.Long8 : ExifDataType.Long;
+        foreach (SubDirectory subDirectory in Enum.GetValues<SubDirectory>())
+        {
+            for (int count = 1; count <= 3; count++)
+            {
+                var writer = new FileWriter(bigTiff, false);
+                writer.WriteStrip();
+                Entry pointer = WriteSubDirectory(writer, subDirectory, Entry.Numbers((ExifTagValue)tag, type, Enumerable.Repeat(1UL, count).ToArray()));
+                writer.WritePage(
+                    0,
+                    Entry.Numbers(ExifTagValue.StripOffsets, type, StripOffset, StripOffset + 2),
+                    Entry.Numbers(ExifTagValue.RowsPerStrip, ExifDataType.Short, 1),
+                    Entry.Numbers(ExifTagValue.StripByteCounts, type, 2, 2),
+                    pointer);
+
+                AssertPixels(writer.ToArray());
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData((ushort)ExifTagValue.BitsPerSample, 4, true)]
+    [InlineData((ushort)ExifTagValue.BitsPerSample, 4, false)]
+    [InlineData((ushort)ExifTagValue.SampleFormat, 2, true)]
+    [InlineData((ushort)ExifTagValue.SampleFormat, 2, false)]
+    public void Load_SampleTagInASubDirectory_DoesNotChangeThePixels(ushort tag, ulong value, bool bigTiff)
+    {
+        foreach (SubDirectory subDirectory in Enum.GetValues<SubDirectory>())
+        {
+            for (int count = 1; count <= 3; count++)
+            {
+                var writer = new FileWriter(bigTiff, false);
+                writer.WriteStrip();
+                Entry pointer = WriteSubDirectory(writer, subDirectory, Entry.Numbers((ExifTagValue)tag, ExifDataType.Short, Enumerable.Repeat(value, count).ToArray()));
+                writer.WritePage(
+                    0,
+                    Entry.Numbers(ExifTagValue.ImageWidth, ExifDataType.Short, 1),
+                    Entry.Numbers(ExifTagValue.ImageLength, ExifDataType.Short, 1),
+                    Entry.Numbers(ExifTagValue.BitsPerSample, ExifDataType.Short, 8, 8, 8),
+                    Entry.Numbers(ExifTagValue.PhotometricInterpretation, ExifDataType.Short, 2),
+                    Entry.Numbers(ExifTagValue.SamplesPerPixel, ExifDataType.Short, 3),
+                    Entry.Numbers(ExifTagValue.SampleFormat, ExifDataType.Short, 1, 1, 1),
+                    pointer);
+
+                using Image<Rgb24> image = Image.Load<Rgb24>(writer.ToArray());
+
+                Assert.Equal(new Rgb24(Pixels[0], Pixels[1], Pixels[2]), image[0, 0]);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Load_ImageTagInASubDirectory_IsAnInvalidTag(bool bigTiff)
+    {
+        var writer = new FileWriter(bigTiff, false);
         writer.WriteStrip();
-        ulong exif = writer.WriteDirectory(new Entry[] { new(ExifTagValue.SampleFormat, ExifDataType.Short, 1 << 20, new byte[8]) }, 0);
-        writer.WritePage(0, Entry.Numbers(ExifTagValue.SampleFormat, (ExifDataType)UndefinedType, 1), Entry.Numbers(ExifPointer, ExifDataType.Ifd8, exif));
+        writer.WritePage(0, WriteSubDirectory(writer, SubDirectory.Exif, Entry.Numbers(ExifTagValue.Predictor, ExifDataType.Short, 2), ExifEntries[1]));
+
+        using Image image = Image.Load(writer.ToArray());
+
+        ExifProfile profile = image.Frames.RootFrame.Metadata.ExifProfile;
+        Assert.Null(profile.GetValue(ExifTag.Predictor));
+        Assert.Equal(ExifTag.Predictor, Assert.Single(profile.InvalidTags));
+        Assert.Equal((ushort)2, profile.GetValue(ExifTag.ExposureProgram).Value);
+    }
+
+    // The metadata of another format does not describe pixels of its own, so it keeps the tag.
+    [Fact]
+    public void ExifProfile_ImageTagInASubDirectory_IsRead()
+    {
+        var writer = new FileWriter(false, false);
+        writer.WriteStrip();
+        writer.WritePage(0, WriteSubDirectory(writer, SubDirectory.Exif, Entry.Numbers(ExifTagValue.Predictor, ExifDataType.Short, 2)));
+
+        var profile = new ExifProfile(writer.ToArray());
+
+        Assert.Equal((ushort)2, profile.GetValue(ExifTag.Predictor).Value);
+        Assert.Empty(profile.InvalidTags);
+    }
+
+    [Theory]
+    [InlineData((ushort)ExifTagValue.StripOffsets, true)]
+    [InlineData((ushort)ExifTagValue.StripOffsets, false)]
+    [InlineData((ushort)ExifTagValue.ImageWidth, true)]
+    [InlineData((ushort)ExifTagValue.ImageWidth, false)]
+    public void Load_RequiredTagOnlyInASubDirectory_Throws(ushort tag, bool bigTiff)
+    {
+        var writer = new FileWriter(bigTiff, false);
+        writer.WriteStrip();
+        Entry[] main = GetImageEntries(bigTiff);
+        Entry pointer = WriteSubDirectory(writer, SubDirectory.Exif, main.Single(e => e.Tag == (ExifTagValue)tag));
+        writer.WriteFirstDirectory(main.Where(e => e.Tag != (ExifTagValue)tag).Append(pointer).ToArray(), 0);
 
         Assert.Throws<InvalidImageContentException>(() => Image.Load(writer.ToArray()));
     }
 
     [Theory]
-    [InlineData("exif")]
-    [InlineData("an exif text")]
-    public void Load_TagInBothDirectories_GetsTheValueOfTheMainDirectory(string text)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Load_UnreadableImageTagThatIsAlsoInASubDirectory_Throws(bool bigTiff)
     {
-        var writer = new FileWriter(true, false);
+        var writer = new FileWriter(bigTiff, false);
         writer.WriteStrip();
-        ulong exif = writer.WriteDirectory(new[] { Entry.Ascii(ExifTagValue.ImageDescription, text) }, 0);
-        writer.WritePage(0, Entry.Ascii(ExifTagValue.ImageDescription, "the main text"), Entry.Numbers(ExifPointer, ExifDataType.Ifd8, exif));
+        Entry pointer = WriteSubDirectory(writer, SubDirectory.Exif, Entry.Numbers(ExifTagValue.SampleFormat, ExifDataType.Short, 1));
+        writer.WritePage(0, Entry.Numbers(ExifTagValue.SampleFormat, (ExifDataType)UndefinedType, 1), pointer);
+
+        Assert.Throws<InvalidImageContentException>(() => Image.Load(writer.ToArray()));
+    }
+
+    [Theory]
+    [InlineData("exi", true)]
+    [InlineData("exi", false)]
+    [InlineData("an exif text", true)]
+    [InlineData("an exif text", false)]
+    public void Load_TagInBothDirectories_GetsTheValueOfTheMainDirectory(string text, bool bigTiff)
+    {
+        var writer = new FileWriter(bigTiff, false);
+        writer.WriteStrip();
+        Entry pointer = WriteSubDirectory(writer, SubDirectory.Exif, Entry.Ascii(ExifTagValue.ImageDescription, text));
+        writer.WritePage(0, Entry.Ascii(ExifTagValue.ImageDescription, "the main text"), pointer);
 
         using Image image = Image.Load(writer.ToArray());
 
         Assert.Equal("the main text", image.Frames.RootFrame.Metadata.ExifProfile.GetValue(ExifTag.ImageDescription).Value);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Load_ProfilesInASubDirectory_AreUsedOnlyIfTheMainDirectoryHasNone(bool bigTiff, bool inMainDirectory)
+    {
+        var writer = new FileWriter(bigTiff, false);
+        writer.WriteStrip();
+        Entry pointer = WriteSubDirectory(writer, SubDirectory.Exif, GetProfiles(1));
+        writer.WritePage(0, inMainDirectory ? GetProfiles(2).Append(pointer).ToArray() : new[] { pointer });
+
+        using Image image = Image.Load(writer.ToArray());
+
+        byte expected = inMainDirectory ? (byte)2 : (byte)1;
+        ImageFrameMetadata metadata = image.Frames.RootFrame.Metadata;
+        Assert.Equal(expected, metadata.XmpProfile.ToByteArray()[^1]);
+        Assert.Equal(expected, metadata.IptcProfile.Data[^1]);
+        Assert.Equal(expected, metadata.IccProfile.ToByteArray()[^1]);
+
+        static Entry[] GetProfiles(ulong value) => new[] { ExifTagValue.XMP, ExifTagValue.IPTC, ExifTagValue.IccProfile }
+            .Select(tag => Entry.Numbers(tag, ExifDataType.Undefined, Enumerable.Repeat(value, 12).ToArray()))
+            .ToArray();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Load_OtherMainTagsInASubDirectory_AreRead(bool bigTiff)
+    {
+        var writer = new FileWriter(bigTiff, false);
+        writer.WriteStrip();
+        writer.WritePage(0, WriteSubDirectory(
+            writer,
+            SubDirectory.Gps,
+            Entry.Numbers(ExifTagValue.Orientation, ExifDataType.Short, 6),
+            Entry.Rational(ExifTagValue.XResolution, 300, 1),
+            Entry.Ascii(ExifTagValue.Artist, "an artist")));
+
+        using Image image = Image.Load(writer.ToArray());
+
+        ExifProfile profile = image.Frames.RootFrame.Metadata.ExifProfile;
+        Assert.Equal((ushort)6, profile.GetValue(ExifTag.Orientation).Value);
+        Assert.Equal("an artist", profile.GetValue(ExifTag.Artist).Value);
+        Assert.Equal(300, image.Metadata.HorizontalResolution);
+        Assert.Empty(profile.InvalidTags);
+    }
+
+    /// <summary>
+    /// Writes a directory with the entries, and returns the pointer to it for the main directory.
+    /// </summary>
+    private static Entry WriteSubDirectory(FileWriter writer, SubDirectory subDirectory, params Entry[] entries)
+    {
+        ulong offset = writer.WriteDirectory(entries, 0);
+        if (subDirectory == SubDirectory.GpsInExif)
+        {
+            offset = writer.WriteDirectory(new[] { Entry.Numbers(GpsPointer, ExifDataType.Long, offset) }, 0);
+        }
+
+        return Entry.Numbers(subDirectory == SubDirectory.Gps ? GpsPointer : ExifPointer, ExifDataType.Long, offset);
     }
 
     private static bool IsRequired(ExifTagValue tag)
@@ -371,6 +549,13 @@ public class BigTiffSubDirectoryTests
         Entry.Numbers(ExifTagValue.RowsPerStrip, ExifDataType.Short, 2),
         Entry.Numbers(ExifTagValue.StripByteCounts, bigTiff ? ExifDataType.Long8 : ExifDataType.Long, (ulong)Pixels.Length),
     };
+
+    private enum SubDirectory
+    {
+        Exif,
+        Gps,
+        GpsInExif
+    }
 
     private sealed record Entry(ExifTagValue Tag, ExifDataType Type, ulong Count, byte[] LittleEndianValue)
     {

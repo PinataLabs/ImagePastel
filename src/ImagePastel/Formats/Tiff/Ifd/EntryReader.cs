@@ -39,7 +39,8 @@ internal class EntryReader : BaseExifReader
             this.NextIfdOffset = this.ReadUInt32();
             this.CollectUnresolvedTags();
 
-            this.ReadSubIfd(this.Values);
+            this.ReadBigValuesBeforeSubIfds(this.Values);
+            this.ReadSubIfd(this.Values, TiffExifTags.IsImageDataTag);
         }
         else
         {
@@ -47,6 +48,7 @@ internal class EntryReader : BaseExifReader
             this.NextIfdOffset = this.ReadUInt64();
             this.CollectUnresolvedTags();
 
+            this.ReadBigValuesBeforeSubIfds(this.Values);
             this.ReadSubIfd64(this.Values, TiffExifTags.IsImageDataTag);
         }
     }
