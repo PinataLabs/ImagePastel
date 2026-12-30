@@ -111,7 +111,7 @@ internal static class TiffExifTags
     /// </summary>
     /// <param name="tag">The tag.</param>
     /// <returns><see langword="true"/> if the tag describes the image data.</returns>
-    private static bool IsImageDataTag(ExifTag tag)
+    public static bool IsImageDataTag(ExifTag tag)
     {
         switch ((ExifTagValue)(ushort)tag)
         {
