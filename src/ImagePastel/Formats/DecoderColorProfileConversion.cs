@@ -22,6 +22,9 @@ internal static class DecoderColorProfileConversion
     // Marks a frame whose pixels need no change; only its profile is replaced.
     private static readonly IccColorTransform NoPixelChange = new(null, null);
 
+    // Marks a frame that is left as it is, with its profile.
+    private static readonly IccColorTransform NoConversion = new(null, null);
+
     /// <summary>
     /// Converts a decoded image from its embedded profile, as the options ask, and returns it.
     /// Each frame is converted with its own profile when the frames have them (TIFF), and with the
@@ -84,6 +87,14 @@ internal static class DecoderColorProfileConversion
     }
 
     /// <summary>
+    /// Gets whether the options ask for a conversion of the images that have a usable profile.
+    /// </summary>
+    /// <param name="options">The decoder options.</param>
+    /// <returns><see langword="false"/> when embedded profiles do not affect the pixels.</returns>
+    public static bool IsRequested(IColorProfileDecoderOptions options)
+        => !options.IgnoreMetadata && options.ColorProfileConversion != ColorProfileConversion.None;
+
+    /// <summary>
     /// Builds the transform from a source profile to the target the options ask for.
     /// </summary>
     /// <param name="options">The decoder options.</param>
@@ -100,7 +111,7 @@ internal static class DecoderColorProfileConversion
     public static bool TryCreateTransform(IColorProfileDecoderOptions options, IccProfile source, out IccColorTransform transform)
     {
         transform = null;
-        if (options.IgnoreMetadata || options.ColorProfileConversion == ColorProfileConversion.None || source is null)
+        if (!IsRequested(options) || source is null)
         {
             return false;
         }
@@ -214,10 +225,16 @@ internal static class DecoderColorProfileConversion
         }
     }
 
-    // The transform for a frame's profile: null when the profile cannot be used, or NoPixelChange
-    // for an sRGB-equivalent profile on the way to sRGB, whose pixels already hold the target's colors.
+    // The transform for a frame's profile: null when the profile cannot be used, NoConversion when it is
+    // the target, or NoPixelChange for an sRGB-equivalent profile on the way to sRGB, whose pixels
+    // already hold the target's colors.
     private static IccColorTransform CreateFrameTransform(IccProfile source, IccProfile target)
     {
+        if (IsTarget(source.ToByteArray(), target?.ToByteArray()))
+        {
+            return NoConversion;
+        }
+
         // Decoded pixels are RGB or gray; a profile of another color space (CMYK) describes
         // samples that are gone, so a decoder must convert those before they become pixels.
         if (source.DataColorSpace is not (IccColorSpaceType.Rgb or IccColorSpaceType.Gray))
@@ -237,7 +254,7 @@ internal static class DecoderColorProfileConversion
     private static void Convert<TPixel>(Image<TPixel> image, IColorProfileDecoderOptions options, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        if (options.IgnoreMetadata || options.ColorProfileConversion == ColorProfileConversion.None)
+        if (!IsRequested(options))
         {
             return;
         }
@@ -250,37 +267,27 @@ internal static class DecoderColorProfileConversion
             perFrame |= frame.Metadata.IccProfile is not null;
         }
 
-        // Build every transform before any pixel changes, so a profile the engine cannot use leaves the whole image as it is.
         IccProfile target = GetTarget(options);
-        int count = image.Frames.Count;
-        IccColorTransform[] transforms = new IccColorTransform[count];
 
         // TIFF frames hold separate but usually equal profiles, so transforms are shared by profile bytes.
         IccTransformCache built = new();
-        byte[] targetBytes = target?.ToByteArray();
-        bool any = false;
-        for (int i = 0; i < count; i++)
+        IccColorTransform GetTransform(ImageFrame<TPixel> frame)
         {
-            IccProfile source = perFrame ? image.Frames[i].Metadata.IccProfile : image.Metadata.IccProfile;
-            if (source is null)
-            {
-                continue;
-            }
+            IccProfile source = perFrame ? frame.Metadata.IccProfile : image.Metadata.IccProfile;
+            return source is null ? NoConversion : built.GetOrCreate(source, () => CreateFrameTransform(source, target));
+        }
 
-            byte[] sourceBytes = source.ToByteArray();
-            if (IsTarget(sourceBytes, targetBytes))
-            {
-                continue;
-            }
-
-            IccColorTransform transform = built.GetOrCreate(sourceBytes, () => CreateFrameTransform(source, target));
+        // Build every transform before any pixel changes, so a profile the engine cannot use leaves the whole image as it is.
+        bool any = false;
+        foreach (ImageFrame<TPixel> frame in image.Frames)
+        {
+            IccColorTransform transform = GetTransform(frame);
             if (transform is null)
             {
                 return;
             }
 
-            transforms[i] = transform;
-            any = true;
+            any |= !ReferenceEquals(transform, NoConversion);
         }
 
         if (!any)
@@ -289,17 +296,17 @@ internal static class DecoderColorProfileConversion
         }
 
         Configuration configuration = image.GetConfiguration();
-        for (int i = 0; i < count; i++)
+        foreach (ImageFrame<TPixel> frame in image.Frames)
         {
-            if (transforms[i] is null)
+            IccColorTransform transform = GetTransform(frame);
+            if (ReferenceEquals(transform, NoConversion))
             {
                 continue;
             }
 
-            ImageFrame<TPixel> frame = image.Frames[i];
-            if (!ReferenceEquals(transforms[i], NoPixelChange))
+            if (!ReferenceEquals(transform, NoPixelChange))
             {
-                IccPixelConversion.Convert(configuration, frame.PixelBuffer, transforms[i], cancellationToken);
+                IccPixelConversion.Convert(configuration, frame.PixelBuffer, transform, cancellationToken);
             }
 
             if (perFrame)

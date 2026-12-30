@@ -73,11 +73,6 @@ internal class TiffDecoderCore : IImageDecoderInternals
     private readonly IColorProfileDecoderOptions colorProfileOptions;
 
     /// <summary>
-    /// The CMYK transforms built so far in this decode, by profile bytes.
-    /// </summary>
-    private readonly IccTransformCache cmykTransforms = new();
-
-    /// <summary>
     /// The stream to decode from.
     /// </summary>
     private BufferedReadStream inputStream;
@@ -209,6 +204,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
     /// <see langword="null"/> to convert CMYK samples with the CMYK-to-RGB formula.
     /// </summary>
     public IccColorTransform CmykTransform { get; set; }
+
+    /// <summary>
+    /// Gets the CMYK transforms that frames of this decode can share.
+    /// </summary>
+    public IccTransformCache CmykTransforms { get; } = new();
 
     /// <inheritdoc/>
     public Configuration Configuration { get; }
@@ -443,7 +443,8 @@ internal class TiffDecoderCore : IImageDecoderInternals
     /// <returns>The transform, or <see langword="null"/> to keep the CMYK-to-RGB formula.</returns>
     private IccColorTransform CreateCmykTransform(ExifProfile tags)
     {
-        if (this.ColorType is not (TiffColorType.Cmyk8888 or TiffColorType.Cmyk16161616 or TiffColorType.Cmyk8888Planar or TiffColorType.Cmyk16161616Planar))
+        if (!DecoderColorProfileConversion.IsRequested(this.colorProfileOptions)
+            || this.ColorType is not (TiffColorType.Cmyk8888 or TiffColorType.Cmyk16161616 or TiffColorType.Cmyk8888Planar or TiffColorType.Cmyk16161616Planar))
         {
             return null;
         }
@@ -455,9 +456,10 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         // Frames usually repeat the same profile, so they share its transform.
-        return this.cmykTransforms.GetOrCreate(
-            profileBytes,
-            () => DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, new IccProfile(profileBytes), out IccColorTransform transform) ? transform : null);
+        var profile = new IccProfile(profileBytes);
+        return this.CmykTransforms.GetOrCreate(
+            profile,
+            () => DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, profile, out IccColorTransform transform) ? transform : null);
     }
 
     private IMemoryOwner<ulong> ConvertNumbers(Array array, out Memory<ulong> converted)
