@@ -366,8 +366,17 @@ public partial class UniformUnmanagedMemoryPoolTests
         static void RunTest(string withGuardedBuffersInner)
         {
             LeakPoolInstance(bool.Parse(withGuardedBuffersInner));
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+
+            // A trim callback that is running refers to the pool, so the pool can survive a collection.
+            // The limit is a hang guard only.
+            SpinWait.SpinUntil(
+                () =>
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    return UnmanagedMemoryHandle.TotalOutstandingHandles == 0;
+                },
+                TimeSpan.FromSeconds(30));
             Assert.Equal(0, UnmanagedMemoryHandle.TotalOutstandingHandles);
         }
 
@@ -377,9 +386,10 @@ public partial class UniformUnmanagedMemoryPoolTests
             UniformUnmanagedMemoryPool pool = CreateNonTrimmingPool(16, 128);
             if (withGuardedBuffers)
             {
+                // Any GC can finalize a dropped guard, which returns its buffers, so rent all of them first.
                 UnmanagedMemoryHandle h = pool.Rent();
-                _ = pool.CreateGuardedBuffer<byte>(h, 10, false);
                 UnmanagedMemoryHandle[] g = pool.Rent(19);
+                _ = pool.CreateGuardedBuffer<byte>(h, 10, false);
                 _ = pool.CreateGroupLifetimeGuard(g);
             }
             else

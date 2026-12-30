@@ -211,10 +211,21 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         static void RunTest(string sharedStr)
         {
             UniformUnmanagedMemoryPoolMemoryAllocator allocator = CreateNonTrimmingAllocator();
-            IMemoryOwner<byte> buffer0 = allocator.Allocate<byte>(bool.Parse(sharedStr) ? 300 : 600);
+            if (bool.Parse(sharedStr))
+            {
+                using var listener = new SharedArrayPoolListener();
+                IMemoryOwner<byte> buffer = allocator.Allocate<byte>(300);
+                byte[] array = GetSharedArray(buffer.Memory);
+                Assert.True(listener.WasRented(array));
+                buffer.Dispose();
+                Assert.True(listener.WasReturned(array));
+                return;
+            }
+
+            IMemoryOwner<byte> buffer0 = allocator.Allocate<byte>(600);
             buffer0.GetSpan()[0] = 42;
             buffer0.Dispose();
-            using IMemoryOwner<byte> buffer1 = allocator.Allocate<byte>(bool.Parse(sharedStr) ? 300 : 600);
+            using IMemoryOwner<byte> buffer1 = allocator.Allocate<byte>(600);
             Assert.Equal(42, buffer1.GetSpan()[0]);
         }
     }
@@ -229,10 +240,21 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         static void RunTest(string sharedStr)
         {
             UniformUnmanagedMemoryPoolMemoryAllocator allocator = CreateNonTrimmingAllocator();
-            MemoryGroup<byte> g0 = allocator.AllocateGroup<byte>(bool.Parse(sharedStr) ? 300 : 600, 100);
+            if (bool.Parse(sharedStr))
+            {
+                using var listener = new SharedArrayPoolListener();
+                MemoryGroup<byte> g = allocator.AllocateGroup<byte>(300, 100);
+                byte[] array = GetSharedArray(g.Single());
+                Assert.True(listener.WasRented(array));
+                g.Dispose();
+                Assert.True(listener.WasReturned(array));
+                return;
+            }
+
+            MemoryGroup<byte> g0 = allocator.AllocateGroup<byte>(600, 100);
             g0.Single().Span[0] = 42;
             g0.Dispose();
-            using MemoryGroup<byte> g1 = allocator.AllocateGroup<byte>(bool.Parse(sharedStr) ? 300 : 600, 100);
+            using MemoryGroup<byte> g1 = allocator.AllocateGroup<byte>(600, 100);
             Assert.Equal(42, g1.Single().Span[0]);
         }
     }
@@ -285,6 +307,16 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
             UniformUnmanagedMemoryPoolMemoryAllocator allocator = CreateNonTrimmingAllocator();
             int lengthInner = int.Parse(lengthStr);
 
+            if (lengthInner == 300)
+            {
+                using var listener = new SharedArrayPoolListener();
+                byte[] array = AllocateSharedGroupAndForget(allocator, lengthInner);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                Assert.True(listener.WasReturned(array));
+                return;
+            }
+
             AllocateGroupAndForget(allocator, lengthInner);
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -318,14 +350,20 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         }
 
         g.First().Span[0] = 42;
+    }
 
-        if (length < 512)
-        {
-            // For ArrayPool.Shared, first array will be returned to the TLS storage of the finalizer thread,
-            // repeat rental to make sure per-core buckets are also utilized.
-            MemoryGroup<byte> g1 = allocator.AllocateGroup<byte>(length, 100);
-            g1.First().Span[0] = 42;
-        }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static byte[] AllocateSharedGroupAndForget(UniformUnmanagedMemoryPoolMemoryAllocator allocator, int length)
+        => GetSharedArray(allocator.AllocateGroup<byte>(length, 100).Single());
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static byte[] AllocateSharedSingleAndForget(UniformUnmanagedMemoryPoolMemoryAllocator allocator, int length)
+        => GetSharedArray(allocator.Allocate<byte>(length).Memory);
+
+    private static byte[] GetSharedArray(ReadOnlyMemory<byte> memory)
+    {
+        Assert.True(MemoryMarshal.TryGetMemoryManager(memory, out SharedArrayPoolBuffer<byte> buffer));
+        return buffer.Array;
     }
 
     [Theory]
@@ -339,6 +377,16 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         {
             UniformUnmanagedMemoryPoolMemoryAllocator allocator = CreateNonTrimmingAllocator();
             int lengthInner = int.Parse(lengthStr);
+
+            if (lengthInner == 300)
+            {
+                using var listener = new SharedArrayPoolListener();
+                byte[] array = AllocateSharedSingleAndForget(allocator, lengthInner);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                Assert.True(listener.WasReturned(array));
+                return;
+            }
 
             AllocateSingleAndForget(allocator, lengthInner);
             GC.Collect();
@@ -368,14 +416,6 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         }
 
         g.GetSpan()[0] = 42;
-
-        if (length < 512)
-        {
-            // For ArrayPool.Shared, first array will be returned to the TLS storage of the finalizer thread,
-            // repeat rental to make sure per-core buckets are also utilized.
-            IMemoryOwner<byte> g1 = allocator.Allocate<byte>(length);
-            g1.GetSpan()[0] = 42;
-        }
     }
 
     [Fact]
