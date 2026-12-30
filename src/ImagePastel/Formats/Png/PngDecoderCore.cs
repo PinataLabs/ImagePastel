@@ -32,7 +32,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
 {
     // The JPEG XL decoder's cap on an Exif or XMP box (JxlContainer.BlockSizeLimit). Deflate expands data
     // up to about a thousand times, so without a cap a 1 MB file of text chunks inflated to gigabytes.
-    private const int MaxInflatedMetadataBytes = 64 << 20;
+    internal const int MaxInflatedMetadataBytes = 64 << 20;
 
     /// <summary>
     /// The largest profile size <see cref="IccProfile.CheckIsValid"/> accepts.
