@@ -110,6 +110,17 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     public IReadOnlyList<ExifTag> InvalidTags { get; private set; }
 
     /// <summary>
+    /// Gets or sets the tags of the TIFF directory itself, without its sub-directories, that <see cref="Values"/> can lack
+    /// because their entry cannot be read. Only the TIFF reader sets them.
+    /// </summary>
+    internal IReadOnlyCollection<ExifTag> UnresolvedTags { get; set; } = Array.Empty<ExifTag>();
+
+    /// <summary>
+    /// Gets or sets the invalid tags whose value lies past the end of the file. Only the TIFF reader sets them.
+    /// </summary>
+    internal IReadOnlyList<ExifTag> TagsPastEndOfFile { get; set; } = Array.Empty<ExifTag>();
+
+    /// <summary>
     /// Gets the values of this EXIF profile.
     /// </summary>
     public IReadOnlyList<IExifValue> Values

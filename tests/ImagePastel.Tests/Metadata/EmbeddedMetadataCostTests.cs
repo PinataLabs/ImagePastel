@@ -220,6 +220,8 @@ public class EmbeddedMetadataCostTests
     [InlineData("zTXt", "XML:com.adobe.xmp\0\0")]
     [InlineData("zTXt", "Raw profile type xmp\0\0")]
     [InlineData("iTXt", "Raw profile type xmp\0\u0001\0\0\0")]
+    [InlineData("zTXt", "Raw profile type 8bim\0\0")]
+    [InlineData("zTXt", "Raw profile type icc\0\0")]
     [InlineData("iTXt", "XML:com.adobe.xmp\0\u0001\0\0\0")]
     public void Identify_TextChunkThatInflatesOverTheCap_IsDropped(string type, string header)
     {
@@ -301,6 +303,24 @@ public class EmbeddedMetadataCostTests
 
         Assert.Equal(PacketLength, info.Metadata.XmpProfile?.ToByteArray().Length);
         Assert.True(allocated < 64L << 20, $"Allocated {allocated} bytes.");
+    }
+
+    // An image has one profile of each kind. The data of the others in the file is read once and not kept.
+    [Theory]
+    [InlineData("iptc", 0x0404)]
+    [InlineData("8bim", 0x0424)]
+    [InlineData("8bim", 0x040F)]
+    [InlineData("8bim", 0x0400)]
+    public void Identify_ManyRawImageResources_AllocateLinearly(string type, int id)
+    {
+        byte[] resource = [.. "8BIM"u8, (byte)(id >> 8), (byte)id, 0, 0, 0, 0, 0, 2, 0x1C, 2];
+        string hex = string.Concat(Enumerable.Repeat(Convert.ToHexString(resource), 1_000));
+        byte[] chunk = Chunk("tEXt", Encoding.ASCII.GetBytes($"Raw profile type {type}\0\n{type}\n14000\n{hex}\n"));
+
+        (IImageInfo info, long allocated) = IdentifyMeasured(Png(Enumerable.Repeat(chunk, 500).ToArray()));
+
+        Assert.True(allocated < 256L << 20, $"Allocated {allocated} bytes.");
+        Assert.Empty(info.Metadata.GetPngMetadata().TextData);
     }
 
     private static (IImageInfo Info, long Allocated) IdentifyMeasured(byte[] file)
