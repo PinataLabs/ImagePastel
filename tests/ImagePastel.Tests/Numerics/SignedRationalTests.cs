@@ -74,6 +74,29 @@ public class SignedRationalTests
         Assert.Equal(1, rational.Denominator);
     }
 
+    [Theory]
+    [InlineData(-96, false, -96, 1)]
+    [InlineData(-1 / 3d, false, -1, 3)]
+    [InlineData(-1 / 8000d, true, -1, 8000)]
+    [InlineData(-118.11, true, -11811, 100)]
+    [InlineData(-21474836.47, false, -2147483647, 100)]
+    [InlineData(int.MaxValue, false, int.MaxValue, 1)]
+    [InlineData(int.MinValue, false, int.MinValue, 1)]
+    [InlineData(-0d, false, 0, 0)]
+    public void FromDouble_GivesTheSmallestDenominatorWithinTheTolerance(double value, bool bestPrecision, int numerator, int denominator)
+        => Assert.Equal(new SignedRational(numerator, denominator, false), SignedRational.FromDouble(value, bestPrecision));
+
+    [Theory]
+    [InlineData(2147483648, false, int.MaxValue, 1)]
+    [InlineData(-2147483649, false, int.MinValue, 1)]
+    [InlineData(double.MaxValue, true, int.MaxValue, 1)]
+    [InlineData(double.MinValue, false, int.MinValue, 1)]
+    [InlineData(-715827882.7, false, int.MinValue, 3)]
+    [InlineData(-314159.26535897932, true, -848858335, 2702)]
+    [InlineData(-4e-10, true, -1, int.MaxValue)]
+    public void FromDouble_ValueThatDoesNotFit_GivesTheNearestFraction(double value, bool bestPrecision, int numerator, int denominator)
+        => Assert.Equal(new SignedRational(numerator, denominator, false), SignedRational.FromDouble(value, bestPrecision));
+
     [Fact]
     public void Fraction()
     {
