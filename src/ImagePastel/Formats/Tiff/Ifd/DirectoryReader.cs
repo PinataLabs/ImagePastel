@@ -139,7 +139,11 @@ internal class DirectoryReader
         foreach (EntryReader reader in readers)
         {
             reader.ReadBigValues();
-            var profile = new ExifProfile(reader.Values, reader.InvalidTags);
+            var profile = new ExifProfile(reader.Values, reader.InvalidTags)
+            {
+                UnresolvedTags = reader.UnresolvedTags,
+                TagsPastEndOfFile = reader.TagsPastEndOfData,
+            };
             list.Add(profile);
         }
 

@@ -108,7 +108,8 @@ public class BigTiffDecoderTests : TiffDecoderBaseTester
         ExifProfile meta = image.Frames.RootFrame.Metadata.ExifProfile;
 
         Assert.Equal(0, meta.InvalidTags.Count);
-        Assert.Equal(6, meta.Values.Count);
+        Assert.Equal(7, meta.Values.Count);
+        Assert.Single(meta.GetValue(ExifTag.SubIFDs).Value);
         Assert.Equal(64, (int)meta.GetValue(ExifTag.ImageWidth).Value);
         Assert.Equal(64, (int)meta.GetValue(ExifTag.ImageLength).Value);
         Assert.Equal(64, (int)meta.GetValue(ExifTag.RowsPerStrip).Value);
