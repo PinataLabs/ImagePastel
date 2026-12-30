@@ -167,6 +167,8 @@
 
 - **XMP in older PNG text chunks is read into `XmpProfile`.** Some PNG files hold XMP in a `tEXt` or `zTXt` chunk, or as hexadecimal text under the keyword `Raw profile type xmp`. The decoder put it in `PngMetadata.TextData`, so it stayed in a saved PNG after you set `XmpProfile` to `null`, and it was lost when you saved the image in another format. It is now in `XmpProfile` and no longer in `TextData`. XMP in the standard `iTXt` chunk is used first. If the hexadecimal text is damaged, `XmpProfile` has the bytes before the damage, and a chunk without readable XMP is dropped ([#638](https://github.com/PinataLabs/ImagePastel/issues/638)).
 
+- **XMP in an Exif tag is read into `XmpProfile`.** A file can store its XMP in the Exif tag 0x02BC and not in the normal place of the format. `XmpProfile` was then `null`, and the XMP stayed in a saved JPEG, PNG, WebP or JPEG XL file after you set `XmpProfile` to `null`. It is now in `XmpProfile`. XMP in the normal place is used first. **No encoder writes the tag from `ExifProfile` now:** the XMP is saved in the normal place of the format, and in TIFF that is the tag itself. If you set `ExifTag.XMP` in an `ExifProfile` yourself, set `XmpProfile` instead ([#634](https://github.com/PinataLabs/ImagePastel/issues/634)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features

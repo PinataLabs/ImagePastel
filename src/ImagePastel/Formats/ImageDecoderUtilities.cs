@@ -6,6 +6,8 @@ using System.IO;
 using System.Threading;
 using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
+using PinataLabs.ImagePastel.Metadata;
+using PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 using PinataLabs.ImagePastel.PixelFormats;
 
 namespace PinataLabs.ImagePastel.Formats;
@@ -44,7 +46,9 @@ internal static class ImageDecoderUtilities
         CancellationToken cancellationToken)
     {
         using var bufferedReadStream = new BufferedReadStream(configuration, stream);
-        return decoder.Identify(bufferedReadStream, cancellationToken);
+        IImageInfo info = decoder.Identify(bufferedReadStream, cancellationToken);
+        SetXmpFromExif(info.Metadata);
+        return info;
     }
 
     public static Image<TPixel> Decode<TPixel>(
@@ -96,7 +100,9 @@ internal static class ImageDecoderUtilities
 
         try
         {
-            return decoder.Decode<TPixel>(bufferedReadStream, cancellationToken);
+            Image<TPixel> image = decoder.Decode<TPixel>(bufferedReadStream, cancellationToken);
+            SetXmpFromExif(image.Metadata);
+            return image;
         }
         finally
         {
@@ -104,6 +110,19 @@ internal static class ImageDecoderUtilities
             {
                 bufferedReadStream.Dispose();
             }
+        }
+    }
+
+    /// <summary>
+    /// Exposes XMP that a file stores in its Exif, in tag 0x02BC, as the XMP of the image. Encoders do not write the tag.
+    /// XMP that the decoder found in the normal place of the format is kept.
+    /// </summary>
+    /// <param name="metadata">The metadata of a decoded image, with everything the file holds.</param>
+    public static void SetXmpFromExif(ImageMetadata metadata)
+    {
+        if (metadata.XmpProfile is null && metadata.ExifProfile?.GetXmp() is { } xmp)
+        {
+            metadata.XmpProfile = new XmpProfile(xmp);
         }
     }
 
