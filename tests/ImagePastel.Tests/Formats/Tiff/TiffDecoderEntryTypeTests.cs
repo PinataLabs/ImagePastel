@@ -293,7 +293,9 @@ public class TiffDecoderEntryTypeTests
 
         foreach ((string name, ushort type, ulong[] values) in unreadable)
         {
-            byte[] tiff = Build(bigTiff, LayoutThatUses(tag).Append((tag, type, values)).ToArray());
+            // Only the first value of Compression counts, so that must be the unreadable one.
+            ulong[] entry = tag == ExifTagValue.Compression ? values.Reverse().ToArray() : values;
+            byte[] tiff = Build(bigTiff, LayoutThatUses(tag).Append((tag, type, entry)).ToArray());
 
             Exception exception = Record.Exception(() => Image.Load<Rgba32>(tiff).Dispose());
 
@@ -306,6 +308,46 @@ public class TiffDecoderEntryTypeTests
                 Assert.Throws<InvalidImageContentException>(() => Image.Identify(tiff));
             }
         }
+    }
+
+    [Theory]
+    [InlineData(ExifDataType.Byte)]
+    [InlineData(ExifDataType.SignedByte)]
+    [InlineData(ExifDataType.Undefined)]
+    [InlineData(ExifDataType.Short)]
+    [InlineData(ExifDataType.SignedShort)]
+    [InlineData(ExifDataType.Long)]
+    [InlineData(ExifDataType.SignedLong)]
+    [InlineData(ExifDataType.Ifd)]
+    [InlineData(ExifDataType.Long8)]
+    [InlineData(ExifDataType.SignedLong8)]
+    [InlineData(ExifDataType.Ifd8)]
+    public void Decode_DifferentCompressionValues_UsesTheFirst(ExifDataType type)
+    {
+        bool isBigTiffType = type is ExifDataType.Long8 or ExifDataType.SignedLong8 or ExifDataType.Ifd8;
+        foreach (bool bigTiff in isBigTiffType ? new[] { true } : new[] { false, true })
+        {
+            AssertPixels(Build(bigTiff, Compression(1, 7)));
+            AssertPixels(Build(bigTiff, Compression(1, 0, 7, 5, 5, 5, 5, 5, 5)));
+
+            byte[] lzw = Build(bigTiff, ToLzw(Pixels.Take(128)), ToLzw(Pixels.Skip(128)), Compression(5, 1));
+            AssertPixels(lzw);
+
+            using Image image = Image.Load(lzw);
+            Assert.Equal(TiffCompression.Lzw, image.Frames.RootFrame.Metadata.GetTiffMetadata().Compression);
+        }
+
+        (ExifTagValue Tag, ushort Type, ulong[] Values) Compression(params ulong[] values) => (ExifTagValue.Compression, (ushort)type, values);
+    }
+
+    [Theory]
+    [InlineData(new ulong[] { 0, 1 }, typeof(InvalidImageContentException))]
+    [InlineData(new ulong[] { 0x10001, 1 }, typeof(InvalidImageContentException))]
+    [InlineData(new ulong[] { 6, 1 }, typeof(NotSupportedException))]
+    public void Decode_FirstOfSeveralCompressionValuesIsNotUsable_Throws(ulong[] values, Type exception)
+    {
+        Assert.Throws(exception, () => Image.Load<L8>(Build(false, (ExifTagValue.Compression, (ushort)ExifDataType.Long, values))).Dispose());
+        Assert.Throws(exception, () => Image.Load<L8>(Build(true, (ExifTagValue.Compression, (ushort)ExifDataType.Long8, values))).Dispose());
     }
 
     [Theory]
