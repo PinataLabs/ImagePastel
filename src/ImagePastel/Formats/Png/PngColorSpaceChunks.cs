@@ -106,9 +106,14 @@ internal sealed class PngColorSpaceChunks
     /// Gets the pixel profile of the image.
     /// </summary>
     /// <param name="embeddedProfile">The profile of the <c>iCCP</c> chunk, or <see langword="null"/>.</param>
+    /// <param name="legacyProfile">
+    /// The ICC profile of a text chunk, or <see langword="null"/>. It applies after <c>sRGB</c>, because a program that
+    /// converts to sRGB may copy text chunks it does not know. It applies before <c>cHRM</c> and <c>gAMA</c>, which
+    /// only approximate a profile.
+    /// </param>
     /// <param name="gray">Whether the image is grayscale.</param>
     /// <returns>The pixel profile, or <see langword="null"/> for sRGB.</returns>
-    public IccProfile GetPixelProfile(IccProfile embeddedProfile, bool gray)
+    public IccProfile GetPixelProfile(IccProfile embeddedProfile, IccProfile legacyProfile, bool gray)
     {
         if (this.TryCreateCicpProfile(gray, out IccProfile profile))
         {
@@ -120,8 +125,18 @@ internal sealed class PngColorSpaceChunks
             return embeddedProfile;
         }
 
+        if (this.hasSrgb)
+        {
+            return null;
+        }
+
+        if (legacyProfile is not null)
+        {
+            return legacyProfile;
+        }
+
         // gAMA alone does not say which primaries the image has, so only cHRM with gAMA builds a profile.
-        if (this.hasSrgb || this.gamma == 0 || this.chromaticities is null)
+        if (this.gamma == 0 || this.chromaticities is null)
         {
             return null;
         }

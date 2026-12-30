@@ -350,6 +350,13 @@ internal class TiffDecoderCore : IImageDecoderInternals
         using IMemoryOwner<ulong> stripOffsetsMemory = this.ConvertNumbers(stripOffsetsArray, out Memory<ulong> stripOffsets);
         using IMemoryOwner<ulong> stripByteCountsMemory = this.ConvertNumbers(stripByteCountsArray, out Memory<ulong> stripByteCounts);
 
+        if (this.CompressionType == TiffDecoderCompressionType.Jpeg
+            && TiffDecoderOptionsParser.IsLost(tags, ExifTag.JPEGTables)
+            && !JpegTiffCompression.HasTables(this.inputStream, stripOffsets.Span[0]))
+        {
+            TiffDecoderOptionsParser.VerifyReadable(tags, ExifTag.JPEGTables);
+        }
+
         // The JPEG decoder converts the YCbCr samples of a DCT strip to RGB when there are no JPEGTables, but not those of a
         // lossless strip.
         if (this.CompressionType == TiffDecoderCompressionType.Jpeg
@@ -358,6 +365,11 @@ internal class TiffDecoderCore : IImageDecoderInternals
             && !JpegTiffCompression.IsLosslessStrip(this.Configuration, this.inputStream, stripOffsets.Span[0]))
         {
             this.ColorType = TiffColorType.Rgb;
+        }
+
+        if (this.ColorType is TiffColorType.YCbCr or TiffColorType.YCbCrPlanar)
+        {
+            TiffDecoderOptionsParser.VerifyYCbCrConversion(tags);
         }
 
         // Set the dimensions first, so that a failure to allocate the frame reports its real size.
@@ -370,10 +382,20 @@ internal class TiffDecoderCore : IImageDecoderInternals
             // JPEG data has its own subsampling.
             if (this.ColorType is TiffColorType.YCbCr or TiffColorType.YCbCrPlanar
                 && this.YcbcrSubSampling is null
-                && this.CompressionType != TiffDecoderCompressionType.Jpeg
-                && !this.IsStoredWithoutSubsampling(width, height, rowsPerStrip, stripOffsets.Span, stripByteCounts.Span))
+                && this.CompressionType != TiffDecoderCompressionType.Jpeg)
             {
-                this.YcbcrSubSampling = new[] { DefaultYcbcrSubsampling, DefaultYcbcrSubsampling };
+                bool isSubsampled = !this.IsStoredWithoutSubsampling(width, height, rowsPerStrip, stripOffsets.Span, stripByteCounts.Span);
+
+                // The size of the strips can stand for an entry that cannot be read, but not if they are smaller than a block.
+                if (isSubsampled || Math.Min(width, rowsPerStrip) < DefaultYcbcrSubsampling)
+                {
+                    TiffDecoderOptionsParser.VerifyReadable(tags, ExifTag.YCbCrSubsampling);
+                }
+
+                if (isSubsampled)
+                {
+                    this.YcbcrSubSampling = new[] { DefaultYcbcrSubsampling, DefaultYcbcrSubsampling };
+                }
             }
 
             if (this.PlanarConfiguration == TiffPlanarConfiguration.Planar)
