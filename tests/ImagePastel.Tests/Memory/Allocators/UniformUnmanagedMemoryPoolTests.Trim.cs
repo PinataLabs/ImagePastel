@@ -34,8 +34,10 @@ public partial class UniformUnmanagedMemoryPoolTests
 
                 UnmanagedMemoryHandle[] a = pool.Rent(64);
                 UnmanagedMemoryHandle[] b = pool.Rent(64);
-                pool.Return(a);
+
+                // Rented buffers are never trimmed, so this count does not depend on the time.
                 Assert.Equal(128, UnmanagedMemoryHandle.TotalOutstandingHandles);
+                pool.Return(a);
 
                 // We expect at least 2 Trim actions, first trim 32, then 16 arrays.
                 // 128 - 32 - 16 = 80
