@@ -23,30 +23,6 @@ internal static class TiffDecoderOptionsParser
     private const ushort InkSetCmyk = 1;
 
     /// <summary>
-    /// The entries that decide the pixels of every image. Some other entries do so only for one compression or
-    /// PhotometricInterpretation.
-    /// </summary>
-    private static readonly ExifTag[] PixelTags =
-    {
-        ExifTag.ImageWidth,
-        ExifTag.ImageLength,
-        ExifTag.BitsPerSample,
-        ExifTag.Compression,
-        ExifTag.PhotometricInterpretation,
-        ExifTag.FillOrder,
-        ExifTag.StripOffsets,
-        ExifTag.SamplesPerPixel,
-        ExifTag.RowsPerStrip,
-        ExifTag.StripByteCounts,
-        ExifTag.PlanarConfiguration,
-        ExifTag.Predictor,
-        ExifTag.TileOffsets,
-        ExifTag.TileByteCounts,
-        ExifTag.ExtraSamples,
-        ExifTag.StripRowCounts,
-    };
-
-    /// <summary>
     /// Checks that the entries describing the pixel layout can be read and agree with each other. Run before
     /// <see cref="TiffFrameMetadata.Parse(ExifProfile)"/>, which removes BitsPerSample from the profile. A single
     /// BitsPerSample value for several samples is copied to each sample.
@@ -57,13 +33,12 @@ internal static class TiffDecoderOptionsParser
         VerifyPixelTags(exifProfile);
 
         ushort[] bitsPerSample = exifProfile.GetValue(ExifTag.BitsPerSample)?.Value;
-        ushort? samplesPerPixel = exifProfile.GetValue(ExifTag.SamplesPerPixel)?.Value;
-        if (samplesPerPixel == 0)
+        if (exifProfile.GetValue(ExifTag.SamplesPerPixel)?.Value == 0)
         {
             TiffThrowHelper.ThrowInvalidImageContentException("The TIFF SamplesPerPixel value must be greater than zero.");
         }
 
-        int samples = samplesPerPixel ?? bitsPerSample?.Length ?? 1;
+        int samples = GetSamplesPerPixel(exifProfile, bitsPerSample);
         if (bitsPerSample is not null && bitsPerSample.Length != samples)
         {
             if (bitsPerSample.Length != 1)
@@ -75,22 +50,19 @@ internal static class TiffDecoderOptionsParser
         }
 
         // TIFF 6.0 defines extra samples 0, 1 and 2. Each one follows the color samples.
-        ushort[] extraSamples = exifProfile.GetValue(ExifTag.ExtraSamples)?.Value;
-        if (extraSamples is not null)
+        var photometric = (TiffPhotometricInterpretation?)exifProfile.GetValue(ExifTag.PhotometricInterpretation)?.Value;
+        foreach (ushort extraSample in GetUsedExtraSamples(exifProfile, samples, photometric))
         {
-            foreach (ushort extraSample in extraSamples)
+            if (extraSample > (ushort)TiffExtraSampleType.UnassociatedAlphaData)
             {
-                if (extraSample > (ushort)TiffExtraSampleType.UnassociatedAlphaData)
-                {
-                    TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF ExtraSamples value {extraSample} is not valid.");
-                }
+                TiffThrowHelper.ThrowInvalidImageContentException($"The TIFF ExtraSamples value {extraSample} is not valid.");
             }
         }
 
-        var photometric = (TiffPhotometricInterpretation?)exifProfile.GetValue(ExifTag.PhotometricInterpretation)?.Value;
         if (GetColorSamples(photometric, exifProfile) is int color)
         {
-            // ExtraSamples values beyond the samples after the color samples describe nothing and are ignored.
+            ushort[] extraSamples = exifProfile.GetValue(ExifTag.ExtraSamples)?.Value;
+
             // RGB with a fourth sample and no ExtraSamples entry is read as RGBA, as it always was.
             bool fits = extraSamples is not null
                 ? samples >= color && extraSamples.Length >= samples - color
@@ -104,52 +76,134 @@ internal static class TiffDecoderOptionsParser
 
     /// <summary>
     /// Checks that each entry which decides the pixels can be read. The decoder would take one that cannot for a
-    /// missing entry, and use the TIFF default without an error.
+    /// missing entry, and use the TIFF default without an error. An entry that this image does not need, or whose value
+    /// follows from other entries, is not checked.
     /// </summary>
     private static void VerifyPixelTags(ExifProfile exifProfile)
     {
-        VerifyReadable(exifProfile, PixelTags);
+        VerifyReadable(exifProfile, ExifTag.ImageWidth, ExifTag.ImageLength, ExifTag.Compression, ExifTag.PhotometricInterpretation, ExifTag.StripOffsets, ExifTag.StripByteCounts);
 
-        switch ((TiffCompression?)exifProfile.GetValue(ExifTag.Compression)?.Value)
+        var compression = (TiffCompression)(exifProfile.GetValue(ExifTag.Compression)?.Value ?? (ushort)TiffCompression.None);
+        var photometric = (TiffPhotometricInterpretation?)exifProfile.GetValue(ExifTag.PhotometricInterpretation)?.Value;
+        bool isFax = compression is TiffCompression.Ccitt1D or TiffCompression.CcittGroup3Fax or TiffCompression.CcittGroup4Fax;
+
+        if (!isFax)
+        {
+            VerifyReadable(exifProfile, ExifTag.BitsPerSample);
+        }
+
+        ushort[] bitsPerSample = exifProfile.GetValue(ExifTag.BitsPerSample)?.Value;
+        VerifySampleCount(exifProfile, bitsPerSample, photometric);
+        VerifyStripLayout(exifProfile, GetSamplesPerPixel(exifProfile, bitsPerSample));
+
+        switch (compression)
         {
             case TiffCompression.CcittGroup3Fax:
                 VerifyReadable(exifProfile, ExifTag.T4Options);
                 break;
-            case TiffCompression.CcittGroup4Fax:
-                VerifyReadable(exifProfile, ExifTag.T6Options);
-                break;
-            case TiffCompression.Jpeg:
-                VerifyReadable(exifProfile, ExifTag.JPEGTables);
+            case TiffCompression.Lzw:
+            case TiffCompression.Deflate:
+            case TiffCompression.OldDeflate:
+                VerifyReadable(exifProfile, ExifTag.Predictor);
                 break;
         }
 
-        switch ((TiffPhotometricInterpretation?)exifProfile.GetValue(ExifTag.PhotometricInterpretation)?.Value)
+        switch (photometric)
         {
             case TiffPhotometricInterpretation.PaletteColor:
                 VerifyReadable(exifProfile, ExifTag.ColorMap);
                 break;
             case TiffPhotometricInterpretation.Separated:
-                VerifyReadable(exifProfile, ExifTag.InkSet, ExifTag.NumberOfInks);
-                break;
-            case TiffPhotometricInterpretation.YCbCr:
-                VerifyReadable(exifProfile, ExifTag.YCbCrSubsampling);
-                VerifyReadableOrPastEndOfFile(exifProfile, ExifTag.YCbCrCoefficients);
-                VerifyReadableOrPastEndOfFile(exifProfile, ExifTag.ReferenceBlackWhite);
+                VerifyReadable(exifProfile, ExifTag.InkSet);
                 break;
         }
 
-        // 32-bit samples are float or unsigned by their SampleFormat, so the default cannot stand for a lost one.
-        if (exifProfile.GetValue(ExifTag.BitsPerSample)?.Value.Contains((ushort)32) == true)
+        // The order of the bits is fixed in JPEG data. LZW and Deflate data starts with a code that has another value when its
+        // bits are reversed, so the wrong order throws. In CCITT data it does not always.
+        if (compression is not (TiffCompression.Jpeg or TiffCompression.Lzw or TiffCompression.Deflate or TiffCompression.OldDeflate))
+        {
+            VerifyReadable(exifProfile, ExifTag.FillOrder);
+        }
+
+        if (compression != TiffCompression.Jpeg)
+        {
+            VerifySampleFormatIsReadable(exifProfile, bitsPerSample);
+        }
+    }
+
+    /// <summary>
+    /// Checks the entries that give the number of samples. Without ExtraSamples, that number follows from
+    /// BitsPerSample or from the PhotometricInterpretation.
+    /// </summary>
+    private static void VerifySampleCount(ExifProfile exifProfile, ushort[] bitsPerSample, TiffPhotometricInterpretation? photometric)
+    {
+        bool hasExtraSamples = IsLost(exifProfile, ExifTag.ExtraSamples) || exifProfile.GetValue(ExifTag.ExtraSamples) is not null;
+        if (hasExtraSamples && !(bitsPerSample?.Length > 1))
+        {
+            VerifyReadable(exifProfile, ExifTag.SamplesPerPixel);
+        }
+
+        if (GetSamplesPerPixel(exifProfile, bitsPerSample) != GetColorSamples(photometric, exifProfile))
+        {
+            VerifyReadable(exifProfile, ExifTag.ExtraSamples);
+        }
+    }
+
+    /// <summary>
+    /// Checks the entries that say which rows and planes the strips hold, unless the number of strips leaves one answer.
+    /// </summary>
+    private static void VerifyStripLayout(ExifProfile exifProfile, int samples)
+    {
+        int strips = (exifProfile.GetValueInternal(ExifTag.StripOffsets)?.GetValue() as Array)?.Length ?? 0;
+        bool isPlanar = exifProfile.GetValue(ExifTag.PlanarConfiguration)?.Value == (ushort)TiffPlanarConfiguration.Planar;
+        if (strips > (isPlanar ? samples : 1))
+        {
+            VerifyReadable(exifProfile, ExifTag.RowsPerStrip);
+        }
+
+        uint? rowsPerStrip = (uint?)exifProfile.GetValue(ExifTag.RowsPerStrip)?.Value;
+        if (rowsPerStrip is null)
+        {
+            VerifyReadable(exifProfile, ExifTag.StripRowCounts);
+        }
+
+        uint height = (uint)(exifProfile.GetValue(ExifTag.ImageLength)?.Value ?? 0);
+        if (samples > 1 && strips > Numerics.DivideCeil(height, Math.Max(rowsPerStrip ?? height, 1)))
+        {
+            VerifyReadable(exifProfile, ExifTag.PlanarConfiguration);
+        }
+    }
+
+    private static void VerifySampleFormatIsReadable(ExifProfile exifProfile, ushort[] bitsPerSample)
+    {
+        // 32-bit samples are float or unsigned by their SampleFormat, so the default cannot stand for a lost one. A sample of
+        // 1 bit has no format.
+        if (bitsPerSample?.Contains((ushort)32) == true)
         {
             VerifyReadable(exifProfile, ExifTag.SampleFormat);
         }
-        else
+        else if (bitsPerSample?.Any(bits => bits > 1) == true)
         {
             VerifyReadableOrPastEndOfFile(exifProfile, ExifTag.SampleFormat);
         }
     }
 
-    private static void VerifyReadable(ExifProfile exifProfile, params ExifTag[] tags)
+    /// <summary>
+    /// Checks the entries that the conversion of YCbCr samples to RGB needs.
+    /// </summary>
+    /// <param name="exifProfile">The exif profile of the frame.</param>
+    public static void VerifyYCbCrConversion(ExifProfile exifProfile)
+    {
+        VerifyReadableOrPastEndOfFile(exifProfile, ExifTag.YCbCrCoefficients);
+        VerifyReadableOrPastEndOfFile(exifProfile, ExifTag.ReferenceBlackWhite);
+    }
+
+    /// <summary>
+    /// Checks that the directory has no entry for one of the tags whose value could not be read.
+    /// </summary>
+    /// <param name="exifProfile">The exif profile of the frame.</param>
+    /// <param name="tags">The tags.</param>
+    public static void VerifyReadable(ExifProfile exifProfile, params ExifTag[] tags)
     {
         foreach (ExifTag tag in tags)
         {
@@ -189,11 +243,17 @@ internal static class TiffDecoderOptionsParser
     /// <summary>
     /// Gets a value indicating whether the directory has the entry, but its value could not be read.
     /// </summary>
+    /// <param name="exifProfile">The exif profile of the frame.</param>
+    /// <param name="tag">The tag.</param>
+    /// <returns>Whether the entry is lost.</returns>
     /// <remarks>
     /// The invalid tags of the profile are no use here, because they include those of the Exif and GPS sub-directories.
     /// </remarks>
-    private static bool IsLost(ExifProfile exifProfile, ExifTag tag)
+    public static bool IsLost(ExifProfile exifProfile, ExifTag tag)
         => exifProfile.UnresolvedTags.Contains(tag) && exifProfile.GetValueInternal(tag) is null;
+
+    private static int GetSamplesPerPixel(ExifProfile exifProfile, ushort[] bitsPerSample)
+        => exifProfile.GetValue(ExifTag.SamplesPerPixel)?.Value ?? bitsPerSample?.Length ?? 1;
 
     /// <summary>
     /// Gets the number of color samples that the PhotometricInterpretation defines, or null where it is unknown.
@@ -221,6 +281,39 @@ internal static class TiffDecoderOptionsParser
     }
 
     /// <summary>
+    /// Gets the ExtraSamples values of the samples after the color samples. Values beyond those samples describe nothing.
+    /// </summary>
+    private static ushort[] GetUsedExtraSamples(ExifProfile exifProfile, int samples, TiffPhotometricInterpretation? photometric)
+    {
+        ushort[] extraSamples = exifProfile.GetValue(ExifTag.ExtraSamples)?.Value ?? Array.Empty<ushort>();
+        return GetColorSamples(photometric, exifProfile) is int color ? extraSamples.Take(samples - color).ToArray() : extraSamples;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the StripRowCounts are the rows that RowsPerStrip gives to each strip.
+    /// </summary>
+    private static bool HasUniformStrips(ExifProfile exifProfile, uint[] stripRowCounts)
+    {
+        if (exifProfile.GetValue(ExifTag.RowsPerStrip) is not IExifValue<Number> rowsPerStrip)
+        {
+            return false;
+        }
+
+        long rowsLeft = (uint)(exifProfile.GetValue(ExifTag.ImageLength)?.Value ?? 0);
+        foreach (uint rows in stripRowCounts)
+        {
+            if (rows != Math.Min((uint)rowsPerStrip.Value, rowsLeft))
+            {
+                return false;
+            }
+
+            rowsLeft -= rows;
+        }
+
+        return rowsLeft == 0;
+    }
+
+    /// <summary>
     /// Determines the TIFF compression and color types, and reads any associated parameters.
     /// </summary>
     /// <param name="options">The options.</param>
@@ -228,16 +321,19 @@ internal static class TiffDecoderOptionsParser
     /// <param name="frameMetadata">The IFD entries container to read the image format information for current frame.</param>
     public static void VerifyAndParse(this TiffDecoderCore options, ExifProfile exifProfile, TiffFrameMetadata frameMetadata)
     {
-        if (exifProfile.GetValueInternal(ExifTag.TileOffsets) is not null || exifProfile.GetValueInternal(ExifTag.TileByteCounts) is not null)
+        // An image without a TileWidth has no tiles. If it has strips, those hold the pixels.
+        bool hasTileData = exifProfile.GetValueInternal(ExifTag.TileOffsets) is not null || exifProfile.GetValueInternal(ExifTag.TileByteCounts) is not null;
+        bool hasStrips = exifProfile.GetValueInternal(ExifTag.StripOffsets) is not null;
+        if (hasTileData && !(hasStrips && exifProfile.GetValue(ExifTag.TileWidth) is null))
         {
             TiffThrowHelper.ThrowNotSupported("Tiled images are not supported.");
         }
 
         options.ExtraSamplesType = null;
-        IExifValue extraSamplesExifValue = exifProfile.GetValueInternal(ExifTag.ExtraSamples);
-        if (extraSamplesExifValue is not null)
+        int samples = exifProfile.GetValue(ExifTag.SamplesPerPixel)?.Value ?? frameMetadata.BitsPerSample?.Channels ?? 1;
+        ushort[] extraSamples = GetUsedExtraSamples(exifProfile, samples, frameMetadata.PhotometricInterpretation);
+        if (extraSamples.Length > 0)
         {
-            short[] extraSamples = (short[])extraSamplesExifValue.GetValue();
             if (extraSamples.Length != 1)
             {
                 TiffThrowHelper.ThrowNotSupported("ExtraSamples is only supported with one extra sample for alpha data.");
@@ -262,7 +358,7 @@ internal static class TiffDecoderOptionsParser
             TiffThrowHelper.ThrowNotSupported("The lower-order bits of the byte FillOrder is only supported in combination with 1bit per pixel bicolor tiff's.");
         }
 
-        TiffSampleFormat[] sampleFormats = exifProfile.GetValue(ExifTag.SampleFormat)?.Value?.Select(a => (TiffSampleFormat)a).ToArray();
+        TiffSampleFormat[] sampleFormats = exifProfile.GetValue(ExifTag.SampleFormat)?.Value?.Take(samples).Select(a => (TiffSampleFormat)a).ToArray();
         TiffSampleFormat? sampleFormat = null;
         if (sampleFormats != null)
         {
@@ -282,7 +378,7 @@ internal static class TiffDecoderOptionsParser
             }
         }
 
-        ushort[] ycbcrSubSampling = exifProfile.GetValue(ExifTag.YCbCrSubsampling)?.Value;
+        ushort[] ycbcrSubSampling = UsesYCbCrSubsampling(exifProfile, frameMetadata) ? exifProfile.GetValue(ExifTag.YCbCrSubsampling)?.Value : null;
         if (ycbcrSubSampling != null && ycbcrSubSampling.Length != 2)
         {
             TiffThrowHelper.ThrowInvalidImageContentException("Invalid YCbCrSubsampling, expected 2 values.");
@@ -298,7 +394,7 @@ internal static class TiffDecoderOptionsParser
             TiffThrowHelper.ThrowInvalidImageContentException("ChromaSubsampleVert shall always be less than or equal to ChromaSubsampleHoriz.");
         }
 
-        if (exifProfile.GetValue(ExifTag.StripRowCounts)?.Value != null)
+        if (exifProfile.GetValue(ExifTag.StripRowCounts)?.Value is uint[] stripRowCounts && !HasUniformStrips(exifProfile, stripRowCounts))
         {
             TiffThrowHelper.ThrowNotSupported("Variable-sized strips are not supported.");
         }
@@ -326,7 +422,7 @@ internal static class TiffDecoderOptionsParser
 
         options.ReferenceBlackAndWhite = exifProfile.GetValue(ExifTag.ReferenceBlackWhite)?.Value;
         options.YcbcrCoefficients = exifProfile.GetValue(ExifTag.YCbCrCoefficients)?.Value;
-        options.YcbcrSubSampling = exifProfile.GetValue(ExifTag.YCbCrSubsampling)?.Value;
+        options.YcbcrSubSampling = ycbcrSubSampling;
         options.ColorMap = null;
         options.FillOrder = fillOrder;
         options.JpegTables = exifProfile.GetValue(ExifTag.JPEGTables)?.Value;
@@ -381,6 +477,14 @@ internal static class TiffDecoderOptionsParser
             TiffThrowHelper.ThrowNotSupported("Integer and floating point samples in one image are not supported.");
         }
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the YCbCrSubsampling entry describes the samples. The JPEG decoder upsamples the
+    /// chroma of an image that is not planar itself, so the data that it returns is never subsampled.
+    /// </summary>
+    private static bool UsesYCbCrSubsampling(ExifProfile exifProfile, TiffFrameMetadata frameMetadata)
+        => frameMetadata.PhotometricInterpretation == TiffPhotometricInterpretation.YCbCr
+        && (frameMetadata.Compression != TiffCompression.Jpeg || exifProfile.GetValue(ExifTag.PlanarConfiguration)?.Value == (ushort)TiffPlanarConfiguration.Planar);
 
     private static bool IsYCbCrSubsampling(ushort value) => value is 1 or 2 or 4;
 
@@ -831,18 +935,10 @@ internal static class TiffDecoderOptionsParser
 
                 options.CompressionType = TiffDecoderCompressionType.Jpeg;
 
-                if (options.ColorType == TiffColorType.YCbCrPlanar)
+                // The JPEG decoder sees one plane at a time, so it does not upsample the chroma.
+                if (options.ColorType == TiffColorType.YCbCrPlanar && options.YcbcrSubSampling is { } subsampling && (subsampling[0] != 1 || subsampling[1] != 1))
                 {
-                    // The JPEG decoder sees one plane at a time, so it does not upsample the chroma.
-                    if (options.YcbcrSubSampling is { } subsampling && (subsampling[0] != 1 || subsampling[1] != 1))
-                    {
-                        TiffThrowHelper.ThrowNotSupported("JPEG compressed planar TIFF images with subsampled chroma are not supported.");
-                    }
-                }
-                else
-                {
-                    // The jpeg decoder upsamples the chroma components itself, so the YCbCr data it returns is never subsampled.
-                    options.YcbcrSubSampling = null;
+                    TiffThrowHelper.ThrowNotSupported("JPEG compressed planar TIFF images with subsampled chroma are not supported.");
                 }
 
                 break;

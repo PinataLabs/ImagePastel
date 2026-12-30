@@ -6,6 +6,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
+using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
@@ -68,17 +70,13 @@ public class TiffDecoderEntryTypeTests
                 ExifTagValue.StripOffsets,
                 ExifTagValue.StripByteCounts,
                 ExifTagValue.StripRowCounts,
-                ExifTagValue.TileOffsets,
-                ExifTagValue.TileByteCounts,
                 ExifTagValue.ExtraSamples,
                 ExifTagValue.ColorMap,
                 ExifTagValue.InkSet,
-                ExifTagValue.NumberOfInks,
                 ExifTagValue.YCbCrSubsampling,
                 ExifTagValue.YCbCrCoefficients,
                 ExifTagValue.ReferenceBlackWhite,
                 ExifTagValue.T4Options,
-                ExifTagValue.T6Options,
                 ExifTagValue.JPEGTables,
             }))
             {
@@ -103,19 +101,120 @@ public class TiffDecoderEntryTypeTests
     public void Decode_BigTiffLayoutTagsAllAsLong8_GivesTheRightPixels()
         => AssertPixels(Build(true, GrayLayout.Select(e => (e.Key, (ushort)ExifDataType.Long8, new[] { e.Value })).ToArray()));
 
-    // Such a file loaded by luck while the entry was ignored, because each value here is the default. RowsPerStrip is not in
-    // the list because LONG is one of its types.
     [Theory]
-    [InlineData(nameof(ExifTagValue.Compression))]
-    [InlineData(nameof(ExifTagValue.FillOrder))]
-    [InlineData(nameof(ExifTagValue.SamplesPerPixel))]
-    [InlineData(nameof(ExifTagValue.PlanarConfiguration))]
-    [InlineData(nameof(ExifTagValue.Predictor))]
-    public void Decode_ShortTagAsLong_GivesTheRightPixels(string tagName)
+    [InlineData(ExifDataType.Byte, 0)]
+    [InlineData(ExifDataType.SignedByte, 0)]
+    [InlineData(ExifDataType.Undefined, 0)]
+    [InlineData(ExifDataType.SignedShort, 0)]
+    [InlineData(ExifDataType.Long, 0)]
+    [InlineData(ExifDataType.SignedLong, 0)]
+    [InlineData(ExifDataType.Ifd, 0)]
+    [InlineData(ExifDataType.SingleFloat, 0)]
+    [InlineData(ExifDataType.DoubleFloat, 0)]
+    [InlineData(ExifDataType.Rational, 1UL << 32)]
+    [InlineData(ExifDataType.SignedRational, 1UL << 32)]
+    public void Decode_LayoutTagsAsAnyNumericType_GivesTheRightPixels(ExifDataType type, ulong denominator)
+    {
+        foreach (ExifTagValue tag in GrayLayout.Keys)
+        {
+            ulong value = type switch
+            {
+                ExifDataType.SingleFloat => BitConverter.SingleToUInt32Bits(GrayLayout[tag]),
+                ExifDataType.DoubleFloat => BitConverter.DoubleToUInt64Bits(GrayLayout[tag]),
+                _ => GrayLayout[tag] | denominator,
+            };
+
+            AssertPixels(Build(false, (tag, (ushort)type, new[] { value })));
+        }
+    }
+
+    // Some writers repeat a value for each sample, or have zeros after it.
+    [Theory]
+    [InlineData(ExifDataType.Short)]
+    [InlineData(ExifDataType.Byte)]
+    [InlineData(ExifDataType.Long)]
+    public void Decode_RepeatedOrPaddedValueForATagWithOne_GivesTheRightPixels(ExifDataType type)
+    {
+        foreach (ExifTagValue tag in GrayLayout.Keys.Except(new[] { ExifTagValue.BitsPerSample, ExifTagValue.SampleFormat }))
+        {
+            AssertPixels(Build(false, (tag, (ushort)type, new[] { GrayLayout[tag], GrayLayout[tag], GrayLayout[tag] })));
+            AssertPixels(Build(false, (tag, (ushort)type, new[] { GrayLayout[tag], 0UL })));
+        }
+    }
+
+    [Theory]
+    [InlineData(nameof(ExifTagValue.SampleFormat), new ulong[] { 1, 0 })]
+    [InlineData(nameof(ExifTagValue.ExtraSamples), new ulong[] { 0 })]
+    [InlineData(nameof(ExifTagValue.StripRowCounts), new ulong[] { 8, 8 })]
+    [InlineData(nameof(ExifTagValue.TileOffsets), new ulong[] { 16 })]
+    [InlineData(nameof(ExifTagValue.YCbCrSubsampling), new ulong[] { 1 })]
+    public void Decode_ValuesThatDescribeNoOtherLayout_GivesTheRightPixels(string tagName, ulong[] values)
     {
         ExifTagValue tag = Enum.Parse<ExifTagValue>(tagName);
 
-        AssertPixels(Build(false, (tag, (ushort)ExifDataType.Long, new[] { GrayLayout[tag] })));
+        AssertPixels(Build(false, (tag, (ushort)ExifDataType.Short, values)));
+        AssertPixels(Build(true, (tag, (ushort)ExifDataType.Long8, values)));
+    }
+
+    [Theory]
+    [InlineData(new ulong[] { 4, 12 })]
+    [InlineData(new ulong[] { 8 })]
+    [InlineData(new ulong[] { 8, 8, 8 })]
+    public void Decode_StripRowCountsOtherThanRowsPerStrip_ThrowsNotSupportedException(ulong[] rows)
+    {
+        byte[] tiff = Build(true, (ExifTagValue.StripRowCounts, (ushort)ExifDataType.Long8, rows));
+
+        Assert.Throws<NotSupportedException>(() => Image.Load<L8>(tiff).Dispose());
+    }
+
+    [Theory]
+    [InlineData(TiffCompression.CcittGroup3Fax, 0xAA, 6, nameof(ExifTagValue.T4Options))]
+    [InlineData(TiffCompression.CcittGroup4Fax, 0xFF, 1, nameof(ExifTagValue.T6Options))]
+    public void Decode_FaxOptionsAsShort_AreRead(TiffCompression compression, byte rows, int length, string optionsName)
+    {
+        byte[] white = Enumerable.Repeat(rows, length).ToArray();
+        byte[] tiff = BuildFax(0);
+
+        using (Image<L8> image = Image.Load<L8>(tiff))
+        {
+            Assert.All(Enumerable.Range(0, 256), i => Assert.Equal(255, image[i % 16, i / 16].PackedValue));
+        }
+
+        // Bit 3 is not defined for either tag.
+        Assert.Throws<InvalidImageContentException>(() => Image.Load<L8>(BuildFax(8)).Dispose());
+
+        byte[] BuildFax(ulong options) => Build(
+            false,
+            white,
+            white,
+            (ExifTagValue.Compression, (ushort)ExifDataType.Short, new[] { (ulong)compression }),
+            (ExifTagValue.PhotometricInterpretation, (ushort)ExifDataType.Short, new[] { (ulong)TiffPhotometricInterpretation.WhiteIsZero }),
+            (ExifTagValue.BitsPerSample, (ushort)ExifDataType.Ascii, new ulong[] { '1', 0 }),
+            (Enum.Parse<ExifTagValue>(optionsName), (ushort)ExifDataType.Short, new[] { options }));
+    }
+
+    [Fact]
+    public void Decode_YCbCrConversionEntriesOfOtherNumericTypes_GivesThePixelsOfRationals()
+    {
+        ulong[] range = { 15, 235, 128, 240, 128, 240 };
+        const ulong one = 1UL << 32;
+
+        using Image<Rgb24> expected = Load(ExifDataType.Rational, range.Select(v => v | one).ToArray(), ExifDataType.Rational, new[] { 1 | (2 * one), 1 | (4 * one), 1 | (4 * one) });
+        using Image<Rgb24> actual = Load(ExifDataType.Long, range, ExifDataType.SingleFloat, new ulong[] { 0x3F000000, 0x3E800000, 0x3E800000 });
+        using Image<Rgb24> defaults = Load(ExifDataType.Long, new ulong[] { 0, 255, 128, 255, 128, 255 }, ExifDataType.Rational, new[] { 299 | (1000 * one), 587 | (1000 * one), 114 | (1000 * one) });
+
+        Assert.Equal(expected[3, 1], actual[3, 1]);
+        Assert.NotEqual(defaults[3, 1], actual[3, 1]);
+
+        static Image<Rgb24> Load(ExifDataType rangeType, ulong[] range, ExifDataType coefficientType, ulong[] coefficients) => Image.Load<Rgb24>(Build(
+            false,
+            LayoutThatUses(ExifTagValue.YCbCrCoefficients).Concat(new[]
+            {
+                (ExifTagValue.ImageLength, (ushort)ExifDataType.Short, new ulong[] { 2 }),
+                (ExifTagValue.YCbCrSubsampling, (ushort)ExifDataType.Byte, new ulong[] { 1, 1 }),
+                (ExifTagValue.ReferenceBlackWhite, (ushort)rangeType, range),
+                (ExifTagValue.YCbCrCoefficients, (ushort)coefficientType, coefficients),
+            }).ToArray()));
     }
 
     [Fact]
@@ -163,15 +262,16 @@ public class TiffDecoderEntryTypeTests
         {
             ("undefined type", UndefinedType, new ulong[] { 1 }),
             ("ASCII", (ushort)ExifDataType.Ascii, new ulong[] { '8', 0 }),
+            ("different values", (ushort)ExifDataType.SignedLong, new[] { 8UL, 4UL, SignedMinusOne }),
         };
 
         if (tag is not (ExifTagValue.YCbCrCoefficients or ExifTagValue.ReferenceBlackWhite))
         {
-            unreadable.Add(("RATIONAL", (ushort)ExifDataType.Rational, new ulong[] { 8 | (1UL << 32) }));
+            unreadable.Add(("RATIONAL 8.5", (ushort)ExifDataType.Rational, new ulong[] { 17 | (2UL << 32) }));
+            unreadable.Add(("FLOAT 8.5", (ushort)ExifDataType.SingleFloat, new ulong[] { 0x41080000 }));
+            unreadable.Add(("DOUBLE 8.5", (ushort)ExifDataType.DoubleFloat, new ulong[] { 0x4021000000000000 }));
         }
 
-        unreadable.Add(("FLOAT", (ushort)ExifDataType.SingleFloat, new ulong[] { 0x41000000 }));
-        unreadable.Add(("DOUBLE", (ushort)ExifDataType.DoubleFloat, new ulong[] { 0x4020000000000000 }));
         if (tag != ExifTagValue.JPEGTables)
         {
             unreadable.Add(("negative SLONG", (ushort)ExifDataType.SignedLong, new[] { SignedMinusOne }));
@@ -199,16 +299,21 @@ public class TiffDecoderEntryTypeTests
 
             Assert.True(exception is InvalidImageContentException, $"{name}: {exception?.GetType().Name ?? "no exception"}");
             Assert.True(exception.Message == $"The TIFF {tag} entry cannot be read.", $"{name}: {exception.Message}");
-            Assert.Throws<InvalidImageContentException>(() => Image.Identify(tiff));
+
+            // Identify does not read the strips, which can make these entries unnecessary.
+            if (tag is not (ExifTagValue.YCbCrSubsampling or ExifTagValue.YCbCrCoefficients or ExifTagValue.ReferenceBlackWhite or ExifTagValue.JPEGTables))
+            {
+                Assert.Throws<InvalidImageContentException>(() => Image.Identify(tiff));
+            }
         }
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Decode_SeveralValuesForATagWithOne_ThrowsInvalidImageContentException(bool bigTiff)
+    public void Decode_DifferentValuesForATagWithOne_ThrowsInvalidImageContentException(bool bigTiff)
     {
-        byte[] tiff = Build(bigTiff, (ExifTagValue.RowsPerStrip, (ushort)ExifDataType.Short, new ulong[] { 8, 8 }));
+        byte[] tiff = Build(bigTiff, (ExifTagValue.RowsPerStrip, (ushort)ExifDataType.Short, new ulong[] { 8, 4 }));
 
         Assert.Throws<InvalidImageContentException>(() => Image.Load<L8>(tiff).Dispose());
     }
@@ -226,9 +331,17 @@ public class TiffDecoderEntryTypeTests
     [InlineData(nameof(ExifTagValue.ColorMap))]
     [InlineData(nameof(ExifTagValue.InkSet))]
     [InlineData(nameof(ExifTagValue.YCbCrCoefficients))]
+    [InlineData(nameof(ExifTagValue.YCbCrSubsampling))]
     [InlineData(nameof(ExifTagValue.T4Options))]
     [InlineData(nameof(ExifTagValue.JPEGTables))]
     [InlineData(nameof(ExifTagValue.XResolution))]
+    [InlineData(nameof(ExifTagValue.Predictor))]
+    [InlineData(nameof(ExifTagValue.SamplesPerPixel))]
+    [InlineData(nameof(ExifTagValue.PlanarConfiguration))]
+    [InlineData(nameof(ExifTagValue.ExtraSamples))]
+    [InlineData(nameof(ExifTagValue.StripRowCounts))]
+    [InlineData(nameof(ExifTagValue.TileOffsets))]
+    [InlineData(nameof(ExifTagValue.TileByteCounts))]
     public void Decode_UnreadableTagThatThePixelsDoNotNeed_IsAnInvalidTag(string tagName)
     {
         ExifTagValue tag = Enum.Parse<ExifTagValue>(tagName);
@@ -237,6 +350,80 @@ public class TiffDecoderEntryTypeTests
         AssertPixels(tiff);
         using Image image = Image.Load(tiff);
         Assert.Contains(image.Frames.RootFrame.Metadata.ExifProfile.InvalidTags, t => (ExifTagValue)(ushort)t == tag);
+    }
+
+    [Fact]
+    public void Decode_UnreadableRowsPerStripOfAnImageWithOneStrip_GivesTheRightPixels()
+    {
+        byte[] tiff = Build(
+            false,
+            (ExifTagValue.ImageLength, (ushort)ExifDataType.Short, new ulong[] { 8 }),
+            (ExifTagValue.StripOffsets, (ushort)ExifDataType.Long, new ulong[] { 8 }),
+            (ExifTagValue.StripByteCounts, (ushort)ExifDataType.Long, new ulong[] { 128 }),
+            (ExifTagValue.RowsPerStrip, (ushort)ExifDataType.Ascii, new ulong[] { '8', 0 }));
+
+        using Image<L8> image = Image.Load<L8>(tiff);
+
+        Assert.Equal(Pixels.Take(128), Enumerable.Range(0, 128).Select(i => image[i % 16, i / 16].PackedValue));
+    }
+
+    // Reversed bits are not a valid start of LZW data.
+    [Fact]
+    public void Decode_UnreadableFillOrderOfLzwData_GivesTheRightPixels()
+        => AssertPixels(Build(
+            false,
+            ToLzw(Pixels.Take(128)),
+            ToLzw(Pixels.Skip(128)),
+            (ExifTagValue.Compression, (ushort)ExifDataType.Short, new[] { (ulong)TiffCompression.Lzw }),
+            (ExifTagValue.FillOrder, (ushort)ExifDataType.Ascii, new ulong[] { '1', 0 })));
+
+    [Fact]
+    public void Decode_UnreadableJpegTablesOfStripsWithTheirOwnTables_GivesTheRightPixels()
+    {
+        using Image<L8> source = Image.LoadPixelData<L8>(Pixels, 16, 8);
+        using MemoryStream stream = new();
+        source.SaveAsJpeg(stream, new JpegEncoder { ColorType = JpegColorType.Luminance });
+        byte[] strip = stream.ToArray();
+        (ExifTagValue, ushort, ulong[]) compression = (ExifTagValue.Compression, (ushort)ExifDataType.Short, new[] { (ulong)TiffCompression.Jpeg });
+
+        using Image<L8> expected = Image.Load<L8>(Build(false, strip, strip, compression));
+        using Image<L8> actual = Image.Load<L8>(Build(false, strip, strip, compression, (ExifTagValue.JPEGTables, (ushort)ExifDataType.Ascii, new ulong[] { '8', 0 })));
+
+        Assert.All(Enumerable.Range(0, 256), i => Assert.Equal(expected[i % 16, i / 16], actual[i % 16, i / 16]));
+    }
+
+    // Fractions are found by steps. These values need the most of them, or have none that fits.
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.Epsilon)]
+    [InlineData(1e-9)]
+    [InlineData(4294967294.5)]
+    [InlineData(-0.5)]
+    [InlineData(1.6180339887498949)]
+    public async Task Load_HostileFloatingPointValuesForARationalTag_EndsQuickly(double value)
+    {
+        ulong[] values = Enumerable.Repeat(BitConverter.DoubleToUInt64Bits(value), 2000).ToArray();
+        byte[] tiff = Build(false, (ExifTagValue.ReferenceBlackWhite, (ushort)ExifDataType.DoubleFloat, values));
+
+        await Task.Run(() => Image.Load(tiff).Dispose(), TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+    }
+
+    // Each BYTE needs 8 bytes as a RATIONAL.
+    [Fact]
+    public void Load_ConvertedValuesOverTheLimit_ThrowsInvalidImageContentException()
+    {
+        byte[] tiff = Build(false, (ExifTagValue.ReferenceBlackWhite, (ushort)ExifDataType.Byte, new ulong[9]));
+        int entry = tiff.AsSpan().IndexOf(new byte[] { 0x14, 0x02, (byte)ExifDataType.Byte, 0, 9, 0, 0, 0 });
+        const int count = 9_000_000;
+        BitConverter.GetBytes(count).CopyTo(tiff, entry + 4);
+        BitConverter.GetBytes(tiff.Length).CopyTo(tiff, entry + 8);
+        Array.Resize(ref tiff, tiff.Length + count);
+
+        InvalidImageContentException exception = Assert.Throws<InvalidImageContentException>(() => Image.Identify(tiff));
+
+        Assert.Equal("The metadata values are larger than the limit allows.", exception.Message);
     }
 
     // An Exif pointer can point at other data. What it holds says nothing about the pixels.
@@ -383,8 +570,17 @@ public class TiffDecoderEntryTypeTests
         {
             case ExifTagValue.ColorMap:
                 return new[] { Short(ExifTagValue.PhotometricInterpretation, (ulong)TiffPhotometricInterpretation.PaletteColor) };
+            case ExifTagValue.SamplesPerPixel:
+                return new[] { Short(ExifTagValue.ExtraSamples, 2) };
+            case ExifTagValue.ExtraSamples:
+                return new[] { Short(ExifTagValue.PhotometricInterpretation, (ulong)TiffPhotometricInterpretation.Rgb), Short(ExifTagValue.SamplesPerPixel, 4) };
+            case ExifTagValue.PlanarConfiguration:
+                return new[] { Short(ExifTagValue.PhotometricInterpretation, (ulong)TiffPhotometricInterpretation.Rgb), Short(ExifTagValue.SamplesPerPixel, 3), Short(ExifTagValue.RowsPerStrip, 16) };
+            case ExifTagValue.StripRowCounts:
+                return new[] { (ExifTagValue.RowsPerStrip, (ushort)ExifDataType.Short, (ulong[])null) };
+            case ExifTagValue.Predictor:
+                return new[] { Short(ExifTagValue.Compression, (ulong)TiffCompression.Lzw) };
             case ExifTagValue.InkSet:
-            case ExifTagValue.NumberOfInks:
                 return new[] { Short(ExifTagValue.PhotometricInterpretation, (ulong)TiffPhotometricInterpretation.Separated), Short(ExifTagValue.SamplesPerPixel, 4) };
             case ExifTagValue.YCbCrSubsampling:
             case ExifTagValue.YCbCrCoefficients:
@@ -392,8 +588,6 @@ public class TiffDecoderEntryTypeTests
                 return new[] { Short(ExifTagValue.PhotometricInterpretation, (ulong)TiffPhotometricInterpretation.YCbCr), Short(ExifTagValue.SamplesPerPixel, 3) };
             case ExifTagValue.T4Options:
                 return new[] { Short(ExifTagValue.Compression, (ulong)TiffCompression.CcittGroup3Fax) };
-            case ExifTagValue.T6Options:
-                return new[] { Short(ExifTagValue.Compression, (ulong)TiffCompression.CcittGroup4Fax) };
             case ExifTagValue.JPEGTables:
                 return new[] { Short(ExifTagValue.Compression, (ulong)TiffCompression.Jpeg) };
             default:
@@ -404,9 +598,24 @@ public class TiffDecoderEntryTypeTests
     }
 
     /// <summary>
-    /// Writes a 16x16 gray image as two strips with a gap between them, so a wrong strip layout gives wrong pixels.
+    /// Writes the bytes as LZW literals. Up to 253 of them need no code of more than 9 bits.
     /// </summary>
+    private static byte[] ToLzw(IEnumerable<byte> bytes)
+    {
+        const int clear = 256;
+        const int end = 257;
+        string bits = string.Concat(bytes.Select(b => (int)b).Prepend(clear).Append(end).Select(code => Convert.ToString(code, 2).PadLeft(9, '0')));
+        return bits.PadRight((bits.Length + 7) / 8 * 8, '0').Chunk(8).Select(b => Convert.ToByte(new string(b), 2)).ToArray();
+    }
+
     private static byte[] Build(bool bigTiff, params (ExifTagValue Tag, ushort Type, ulong[] Values)[] entries)
+        => Build(bigTiff, Pixels.Take(128).ToArray(), Pixels.Skip(128).ToArray(), entries);
+
+    /// <summary>
+    /// Writes a 16x16 gray image as two strips with a gap between them, so a wrong strip layout gives wrong pixels. An entry
+    /// whose values are null is left out.
+    /// </summary>
+    private static byte[] Build(bool bigTiff, byte[] firstStrip, byte[] secondStrip, params (ExifTagValue Tag, ushort Type, ulong[] Values)[] entries)
     {
         const int gap = 32;
         ulong header = bigTiff ? 16UL : 8UL;
@@ -417,16 +626,20 @@ public class TiffDecoderEntryTypeTests
             directory[(ushort)entry.Key] = ((ushort)ExifDataType.Short, new[] { entry.Value });
         }
 
-        directory[(ushort)ExifTagValue.StripOffsets] = ((ushort)offsetType, new[] { header, header + 128 + gap });
-        directory[(ushort)ExifTagValue.StripByteCounts] = ((ushort)offsetType, new[] { 128UL, 128UL });
+        directory[(ushort)ExifTagValue.StripOffsets] = ((ushort)offsetType, new[] { header, header + (ulong)firstStrip.Length + gap });
+        directory[(ushort)ExifTagValue.StripByteCounts] = ((ushort)offsetType, new[] { (ulong)firstStrip.Length, (ulong)secondStrip.Length });
         foreach ((ExifTagValue tag, ushort type, ulong[] values) in entries)
         {
             directory[(ushort)tag] = (type, values);
+            if (values is null)
+            {
+                directory.Remove((ushort)tag);
+            }
         }
 
         using MemoryStream stream = new();
         using BinaryWriter writer = new(stream);
-        ulong directoryOffset = header + 256 + gap;
+        ulong directoryOffset = header + (ulong)(firstStrip.Length + gap + secondStrip.Length);
         writer.Write((ushort)0x4949);
         writer.Write((ushort)(bigTiff ? 43 : 42));
         if (bigTiff)
@@ -435,9 +648,9 @@ public class TiffDecoderEntryTypeTests
         }
 
         WriteWord(directoryOffset);
-        writer.Write(Pixels, 0, 128);
+        writer.Write(firstStrip);
         writer.Write(Enumerable.Repeat((byte)0xAA, gap).ToArray());
-        writer.Write(Pixels, 128, 128);
+        writer.Write(secondStrip);
 
         int wordSize = bigTiff ? 8 : 4;
         ulong valueOffset = directoryOffset + (ulong)(bigTiff ? 8 + (20 * directory.Count) + 8 : 2 + (12 * directory.Count) + 4);

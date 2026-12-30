@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -119,6 +120,32 @@ internal sealed class JpegTiffCompression : TiffBaseDecompressor
         }
 
         return decoder.Frame is { Lossless: true };
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a strip has quantization and Huffman tables of its own, so that it does not need
+    /// those of the JPEGTables entry.
+    /// </summary>
+    /// <param name="stream">The stream of the TIFF file.</param>
+    /// <param name="stripOffset">The byte offset of the strip.</param>
+    /// <returns>Whether both kinds of table are in front of the first scan.</returns>
+    public static bool HasTables(BufferedReadStream stream, ulong stripOffset)
+    {
+        // The start of image marker has no length.
+        stream.Position = (long)Math.Min(stripOffset, (ulong)stream.Length);
+        stream.Skip(2);
+
+        bool hasQuantizationTable = false;
+        bool hasHuffmanTable = false;
+        Span<byte> segment = stackalloc byte[4];
+        while (stream.Read(segment) == segment.Length && segment[0] == JpegConstants.Markers.XFF && segment[1] != JpegConstants.Markers.SOS)
+        {
+            hasQuantizationTable |= segment[1] == JpegConstants.Markers.DQT;
+            hasHuffmanTable |= segment[1] == JpegConstants.Markers.DHT;
+            stream.Skip(Math.Max(0, BinaryPrimitives.ReadUInt16BigEndian(segment.Slice(2)) - 2));
+        }
+
+        return hasQuantizationTable && hasHuffmanTable;
     }
 
     /// <inheritdoc/>

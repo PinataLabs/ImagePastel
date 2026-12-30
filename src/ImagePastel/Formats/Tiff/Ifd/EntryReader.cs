@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
@@ -53,12 +55,19 @@ internal class EntryReader : BaseExifReader
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Accepts integers of a wider type than the tag has, if they fit. The entries of a TIFF can decide the pixels, so
-    /// a value that the entry would replace with its default is refused.
+    /// The entries of a TIFF can decide the pixels, so this accepts a value of any numeric type that the tag can hold
+    /// exactly, and refuses one that the entry would replace with its default.
     /// </remarks>
-    protected override bool TrySetValue(IExifValue exif, object value)
+    protected override bool TrySetValue(IExifValue exif, object value, bool isEmpty)
     {
         if (value is null)
+        {
+            return false;
+        }
+
+        // An entry without a value holds zeros. Only for the tags of type LONG, such as T4Options, is that the default.
+        Array numbers = value as Array ?? new[] { value };
+        if (isEmpty && exif is not ExifLong && numbers.Cast<object>().All(n => ToInteger(n) == 0))
         {
             return false;
         }
@@ -69,9 +78,14 @@ internal class EntryReader : BaseExifReader
             return false;
         }
 
-        if (!exif.TrySetValue(value) && !(TryNarrow(exif, value, out object narrowed) && exif.TrySetValue(narrowed)))
+        if (!exif.TrySetValue(value))
         {
-            return false;
+            // The value field does not tell how many values an array without a count has.
+            object converted = isEmpty && exif.IsArray ? null : this.Convert(exif, numbers);
+            if (converted is null || !exif.TrySetValue(converted))
+            {
+                return false;
+            }
         }
 
         // Some classes accept a value out of their range, but do not store it.
@@ -98,58 +112,136 @@ internal class EntryReader : BaseExifReader
     }
 
     /// <summary>
-    /// Converts 64-bit integers to the LONG or SLONG values that most tags accept, and integers to a SHORT for a tag
-    /// that accepts only that, if they fit.
+    /// Converts numbers to the type of the tag, or returns null if the tag cannot hold them exactly.
     /// </summary>
-    private static bool TryNarrow(IExifValue exif, object value, out object narrowed)
+    private object Convert(IExifValue exif, Array numbers)
     {
-        long? number = value switch
+        return exif switch
         {
+            IExifValue<byte> => ToSingle(numbers, ToByte),
+            IExifValue<ushort> => ToSingle(numbers, ToUInt16),
+            IExifValue<uint> or IExifValue<Number> => ToSingle(numbers, ToUInt32),
+            IExifValue<Rational> => ToSingle(numbers, ToRational),
+
+            // Such a tag holds a block of data, which is not one byte per number if the entry has another type. LONG8 is read like LONG.
+            IExifValue<byte[]> when numbers is long[] => this.ToArray(numbers, ToByte),
+            IExifValue<ushort[]> => this.ToArray(numbers, ToUInt16),
+            IExifValue<short[]> => this.ToArray(numbers, ToInt16),
+            IExifValue<uint[]> or IExifValue<Number[]> or IExifValue<ulong[]> => this.ToArray(numbers, ToUInt32),
+            IExifValue<Rational[]> => this.ToArray(numbers, ToRational),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Converts the value of a tag that has only one. It can be repeated, as for each sample, or have zeros after it.
+    /// </summary>
+    private static object ToSingle<T>(Array numbers, Func<object, T?> convert)
+        where T : struct
+    {
+        object first = numbers.GetValue(0);
+        bool isRepeated = true;
+        bool isPadded = true;
+        for (int i = 1; i < numbers.Length && (isRepeated || isPadded); i++)
+        {
+            object number = numbers.GetValue(i);
+            isRepeated &= number.Equals(first);
+            isPadded &= ToInteger(number) == 0;
+        }
+
+        return isRepeated || isPadded ? convert(first) : null;
+    }
+
+    private T[] ToArray<T>(Array numbers, Func<object, T?> convert)
+        where T : struct
+    {
+        // The values can need more memory here than in the file.
+        this.ValueBudget?.Charge((ulong)numbers.Length * (ulong)Unsafe.SizeOf<T>());
+
+        var converted = new T[numbers.Length];
+        for (int i = 0; i < converted.Length; i++)
+        {
+            if (convert(numbers.GetValue(i)) is not T number)
+            {
+                return null;
+            }
+
+            converted[i] = number;
+        }
+
+        return converted;
+    }
+
+    private static byte? ToByte(object number) => ToInteger(number) is >= 0 and <= byte.MaxValue and long n ? (byte)n : null;
+
+    private static ushort? ToUInt16(object number) => ToInteger(number) is >= 0 and <= ushort.MaxValue and long n ? (ushort)n : null;
+
+    private static short? ToInt16(object number) => ToInteger(number) is >= short.MinValue and <= short.MaxValue and long n ? (short)n : null;
+
+    private static uint? ToUInt32(object number) => ToInteger(number) is >= 0 and <= uint.MaxValue and long n ? (uint)n : null;
+
+    private static Rational? ToRational(object number)
+    {
+        if (ToUInt32(number) is uint integer)
+        {
+            return new Rational(integer, 1, false);
+        }
+
+        double value = number switch
+        {
+            float f => f,
+            double d => d,
+            _ => double.NaN,
+        };
+
+        // Continued fraction. The denominators grow with each step, so it ends after a few dozen steps. Rational(double) can
+        // take billions of steps.
+        (ulong numerator, ulong previousNumerator) = (1, 0);
+        (ulong denominator, ulong previousDenominator) = (0, 1);
+        double rest = value;
+        while (rest is >= 0 and <= uint.MaxValue)
+        {
+            ulong whole = (ulong)rest;
+            (numerator, previousNumerator) = ((whole * numerator) + previousNumerator, numerator);
+            (denominator, previousDenominator) = ((whole * denominator) + previousDenominator, denominator);
+            if (numerator > uint.MaxValue || denominator > uint.MaxValue)
+            {
+                return null;
+            }
+
+            var rational = new Rational((uint)numerator, (uint)denominator, false);
+            if (number is float single ? rational.ToSingle() == single : rational.ToDouble() == value)
+            {
+                return rational;
+            }
+
+            rest = 1 / (rest - whole);
+        }
+
+        return null;
+    }
+
+    private static long? ToInteger(object number)
+    {
+        return number switch
+        {
+            byte n => n,
+            sbyte n => n,
+            ushort n => n,
+            short n => n,
             uint n => n,
-            ulong n when n <= uint.MaxValue => (long)n,
+            int n => n,
             long n => n,
+            ulong n when n <= long.MaxValue => (long)n,
+            float n => FromDouble(n),
+            double n => FromDouble(n),
+            Rational n when n.Denominator != 0 => FromDouble(n.ToDouble()),
+            SignedRational n when n.Denominator != 0 => FromDouble(n.ToDouble()),
             _ => null,
         };
 
-        narrowed = null;
-        Type type = value.GetType();
-        if (exif is ExifShort)
-        {
-            if (number is >= 0 and <= ushort.MaxValue)
-            {
-                narrowed = (ushort)number;
-            }
-        }
-        else if (number is >= 0 and <= uint.MaxValue)
-        {
-            narrowed = (uint)number;
-        }
-        else if (number is >= int.MinValue and < 0)
-        {
-            narrowed = (int)number;
-        }
-        else if (type == typeof(ulong[]))
-        {
-            ulong[] numbers = (ulong[])value;
-            if (Array.TrueForAll(numbers, n => n <= uint.MaxValue))
-            {
-                narrowed = Array.ConvertAll(numbers, n => (uint)n);
-            }
-        }
-        else if (type == typeof(long[]))
-        {
-            long[] numbers = (long[])value;
-            if (Array.TrueForAll(numbers, n => n is >= 0 and <= uint.MaxValue))
-            {
-                narrowed = Array.ConvertAll(numbers, n => (uint)n);
-            }
-            else if (Array.TrueForAll(numbers, n => n is >= int.MinValue and <= int.MaxValue))
-            {
-                narrowed = Array.ConvertAll(numbers, n => (int)n);
-            }
-        }
-
-        return narrowed is not null;
+        // No tag that takes an integer can hold one that a double cannot.
+        static long? FromDouble(double n) => n is >= int.MinValue and <= uint.MaxValue && Math.Floor(n) == n ? (long)n : null;
     }
 }
 

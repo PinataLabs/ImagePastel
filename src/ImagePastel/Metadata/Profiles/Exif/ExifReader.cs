@@ -266,8 +266,9 @@ internal abstract class BaseExifReader
     /// </summary>
     /// <param name="exif">The entry.</param>
     /// <param name="value">The value. Null if the entry holds no bytes.</param>
+    /// <param name="isEmpty">Whether the entry has a count of 0. The value is then what its value field holds.</param>
     /// <returns>False if the entry does not accept the value. Its tag is then an invalid tag.</returns>
-    protected virtual bool TrySetValue(IExifValue exif, object value) => exif.TrySetValue(value);
+    protected virtual bool TrySetValue(IExifValue exif, object value, bool isEmpty) => exif.TrySetValue(value);
 
     protected void ReadBigValue(IList<IExifValue> values, (ulong Offset, ExifDataType DataType, ulong NumberOfComponents, ExifValue Exif) tag, Span<byte> buffer)
     {
@@ -446,7 +447,8 @@ internal abstract class BaseExifReader
 
         // Issue #132: ExifDataType == Undefined is treated like a byte array.
         // If numberOfComponents == 0 this value can only be handled as an inline value and must fallback to 4 (bytes)
-        if (numberOfComponents == 0)
+        bool isEmpty = numberOfComponents == 0;
+        if (isEmpty)
         {
             numberOfComponents = 4 / ExifDataTypes.GetSize(dataType);
         }
@@ -476,7 +478,7 @@ internal abstract class BaseExifReader
         else
         {
             object value = this.ConvertValue(dataType, offsetBuffer.Slice(0, (int)size), numberOfComponents > 1 || exifValue.IsArray);
-            this.Add(values, exifValue, value);
+            this.Add(values, exifValue, value, isEmpty);
         }
     }
 
@@ -502,7 +504,8 @@ internal abstract class BaseExifReader
             return;
         }
 
-        if (numberOfComponents == 0)
+        bool isEmpty = numberOfComponents == 0;
+        if (isEmpty)
         {
             numberOfComponents = 8 / ExifDataTypes.GetSize(dataType);
         }
@@ -560,11 +563,11 @@ internal abstract class BaseExifReader
         else
         {
             object value = this.ConvertValue(dataType, offsetBuffer.Slice(0, (int)size), numberOfComponents > 1 || exifValue.IsArray);
-            this.Add(values, exifValue, value);
+            this.Add(values, exifValue, value, isEmpty);
         }
     }
 
-    private void Add(IList<IExifValue> values, IExifValue exif, object value)
+    private void Add(IList<IExifValue> values, IExifValue exif, object value, bool isEmpty = false)
     {
         // Encoded strings are parsed here because UNICODE text is stored in the byte order of the profile.
         if (exif is ExifEncodedString && value is byte[] buffer && ExifEncodedStringHelpers.TryParse(buffer, this.IsBigEndian, out EncodedString encodedString))
@@ -572,7 +575,7 @@ internal abstract class BaseExifReader
             value = encodedString;
         }
 
-        if (!this.TrySetValue(exif, value))
+        if (!this.TrySetValue(exif, value, isEmpty))
         {
             this.AddInvalidTag(exif.Tag);
             return;
@@ -580,11 +583,11 @@ internal abstract class BaseExifReader
 
         if (exif.Tag == ExifTag.SubIFDOffset)
         {
-            this.AddSubIfd(value);
+            this.AddSubIfd(exif.GetValue());
         }
         else if (exif.Tag == ExifTag.GPSIFDOffset)
         {
-            this.AddSubIfd(value);
+            this.AddSubIfd(exif.GetValue());
         }
         else
         {

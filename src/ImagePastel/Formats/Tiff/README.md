@@ -43,12 +43,28 @@ Corrupt, so `InvalidImageContentException`:
 
 - A bad header, no image file directory, or a directory chain that loops or points outside the file.
 - A missing `StripOffsets` or `StripByteCounts`, or a missing `ColorMap` for a palette image.
-- An entry that decides the pixels but cannot be read, because of its type, its number of values, a value out of range, or a value past the end of the file. The exception names the entry. These are:
-  - for every image: `ImageWidth`, `ImageLength`, `BitsPerSample`, `Compression`, `PhotometricInterpretation`, `FillOrder`, `StripOffsets`, `SamplesPerPixel`, `RowsPerStrip`, `StripByteCounts`, `PlanarConfiguration`, `Predictor`, `TileOffsets`, `TileByteCounts`, `ExtraSamples`, `SampleFormat` and `StripRowCounts`;
-  - for a palette image: `ColorMap`;
-  - for a separated image: `InkSet` and `NumberOfInks`;
-  - for a YCbCr image: `YCbCrSubsampling`, `YCbCrCoefficients` and `ReferenceBlackWhite`;
-  - for Group 3, Group 4 and JPEG compression: `T4Options`, `T6Options` and `JPEGTables`, in that order.
+- An entry that decides the pixels of the image but cannot be read, because of its type, its number of values, a value out of range, or a value past the end of the file. The exception names the entry. An entry that the image does not need, or whose value follows from the rest of the file, does not throw. These entries can throw:
+
+  | Entry | When it decides the pixels |
+  |---|---|
+  | `ImageWidth`, `ImageLength`, `Compression`, `PhotometricInterpretation`, `StripOffsets`, `StripByteCounts` | always |
+  | `BitsPerSample` | except with CCITT compression, which has 1 bit |
+  | `RowsPerStrip` | with more than one strip, or more than one for each plane |
+  | `StripRowCounts` | without `RowsPerStrip` |
+  | `PlanarConfiguration` | with several samples and more strips than an image that is not planar has |
+  | `SamplesPerPixel` | with `ExtraSamples`, if `BitsPerSample` does not have several values |
+  | `ExtraSamples` | with a number of samples other than the number of color samples |
+  | `SampleFormat` | with more than 1 bit per sample, except with JPEG compression |
+  | `FillOrder` | except with JPEG, LZW and Deflate compression: the bits of JPEG data have a fixed order, and reversed LZW and Deflate data does not decode |
+  | `Predictor` | with LZW and Deflate compression |
+  | `T4Options` | with Group 3 compression |
+  | `JPEGTables` | with JPEG compression, if the first strip does not have its own tables |
+  | `ColorMap` | in a palette image |
+  | `InkSet` | in a separated image |
+  | `YCbCrSubsampling` | in a YCbCr image without JPEG compression, if the size of the strips does not show that the chroma has the full size |
+  | `YCbCrCoefficients`, `ReferenceBlackWhite` | in a YCbCr image, unless the JPEG decoder converts the colors |
+
+  `Image.Identify` does not read the strips, so it does not check `JPEGTables`, `YCbCrSubsampling`, `YCbCrCoefficients` and `ReferenceBlackWhite`.
 - `SamplesPerPixel` of 0, a `BitsPerSample` count other than 1 or `SamplesPerPixel`, or a `BitsPerSample` of 0. A single `BitsPerSample` value applies to every sample.
 - A number of samples that does not fit the `PhotometricInterpretation` and `ExtraSamples`, such as a grey image with four samples and no `ExtraSamples`, or fewer `ExtraSamples` values than samples after the color samples. Values beyond those samples are ignored.
 - A value that TIFF 6.0 does not define: `Compression` 0, `PlanarConfiguration`, `FillOrder`, `Predictor` or `SampleFormat` outside the defined values, an `ExtraSamples` value above 2, a `YCbCrSubsampling` value other than 1, 2 or 4, or `T4Options` and `T6Options` bits that are not defined.
@@ -58,11 +74,11 @@ Corrupt, so `InvalidImageContentException`:
 
 The decoder uses the default of `YCbCrCoefficients`, `ReferenceBlackWhite` and `SampleFormat`, the last not for 32-bit samples, if their value lies past the end of the file. A file that is cut short in its last values then still loads.
 
-Integers of any size are read for a tag that expects SHORT or LONG, if they fit: a BigTIFF can store `ImageWidth` or `PageNumber` as LONG8, for example. A value that does not fit is never cut off. Any other entry that cannot be read is ignored, and `ExifProfile.InvalidTags` lists its tag.
+A number of any field type is read for a tag that expects SHORT, LONG or RATIONAL, if the tag can hold it exactly. For example, `ImageWidth` can be LONG8, BYTE or a RATIONAL of 16/1. A value that does not fit is never cut off or rounded. A tag that has one value can repeat it, or have zeros after it. Any other entry that cannot be read is ignored, and `ExifProfile.InvalidTags` lists its tag.
 
 Unsupported, so `NotSupportedException`:
 
-- Tiled images, and frames of different sizes.
+- Tiled images, and frames of different sizes. An image with strips and without `TileWidth` is not tiled.
 - A compression code other than none, CCITT 1D, Group 3, Group 4, LZW, JPEG, Deflate and PackBits, including old-style JPEG (6).
 - Group 3 2D coding, and Group 4 uncompressed mode when `T6Options` allows it.
 - A `PhotometricInterpretation` other than white-is-zero, black-is-zero, RGB, palette, CMYK and YCbCr, and a separated image with an `InkSet` other than CMYK or other than 4 inks.
@@ -70,7 +86,7 @@ Unsupported, so `NotSupportedException`:
 - Float samples of 16 bits or more that are not 32-bit, such as 16-bit float, and float samples together with integer samples. Below 16 bits there are no float samples, so they are read as integers.
 - More than 32 bits per sample, bits per sample that the color decoders do not handle, unequal bits per channel, YCbCr other than 8 bits per channel, and CMYK other than 8 or 16 bits.
 - More than one extra sample, an extra sample of unspecified data, and a grey or palette image with an extra sample.
-- The floating-point predictor on floating point samples, variable-sized strips (`StripRowCounts`), `FillOrder` 2 with more than 1 bit per pixel, and JPEG compression of a separated image.
+- The floating-point predictor on floating point samples, strips with `StripRowCounts` other than the rows that `RowsPerStrip` gives, `FillOrder` 2 with more than 1 bit per pixel, and JPEG compression of a separated image.
 - A JPEG strip that uses a JPEG feature that the JPEG decoder does not implement, such as arithmetic coding.
 - Planar YCbCr with JPEG compression and subsampled chroma. Chroma planes of the full size decode.
 - Planar and palette images with JPEG compression, and lossless JPEG strips, when the image or the JPEG frame is not 8-bit.
