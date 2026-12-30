@@ -79,9 +79,9 @@ internal class TiffDecoderCore : IImageDecoderInternals
     private IccTransformTarget cmykTarget;
 
     /// <summary>
-    /// The length of the file, less what the CMYK profiles of the pages before took from it.
+    /// Creates the ICC profiles of all pages.
     /// </summary>
-    private long remainingCmykProfileBytes;
+    private TiffIccProfileFactory iccProfiles;
 
     /// <summary>
     /// The stream to decode from.
@@ -236,7 +236,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         {
             this.inputStream = stream;
             this.stripReadLimit = new StripReadLimit(stream.Length);
-            this.remainingCmykProfileBytes = stream.Length;
+            this.iccProfiles = new TiffIccProfileFactory(stream.Length);
             DirectoryReader reader = this.CreateDirectoryReader(stream);
 
             IEnumerable<ExifProfile> directories = reader.Read();
@@ -255,7 +255,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
                 }
             }
 
-            ImageMetadata metadata = TiffDecoderMetadataCreator.Create(frames, this.ignoreMetadata, reader.ByteOrder, reader.IsBigTiff, stream.Length);
+            ImageMetadata metadata = TiffDecoderMetadataCreator.Create(frames, this.ignoreMetadata, reader.ByteOrder, reader.IsBigTiff, this.iccProfiles);
 
             // TODO: Tiff frames can have different sizes.
             ImageFrame<TPixel> root = frames[0];
@@ -305,7 +305,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         if (!this.ignoreMetadata)
         {
             var rootFrameMetadata = new ImageFrameMetadata { ExifProfile = rootFrameExifProfile };
-            TiffDecoderMetadataCreator.SetFrameProfiles(rootFrameMetadata, rootMetadata.PhotometricInterpretation);
+            TiffDecoderMetadataCreator.SetFrameProfiles(rootFrameMetadata, rootMetadata.PhotometricInterpretation, new TiffIccProfileFactory(stream.Length));
             TiffDecoderMetadataCreator.SetImageProfiles(metadata, rootFrameMetadata);
         }
 
@@ -439,7 +439,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         {
             // The pixels now hold the target's colors, so the embedded profile no longer describes
             // them. The frame keeps the target instead, and the post-decode conversion finds nothing to do.
-            tiffFrameMetaData.EmbeddedIccProfile = new IccProfile(tags.GetValue(ExifTag.IccProfile).Value);
+            tiffFrameMetaData.EmbeddedIccProfile = this.iccProfiles.Create(tags.GetValue(ExifTag.IccProfile));
             tags.RemoveValue(ExifTag.IccProfile);
             imageFrameMetaData.IccProfile = this.cmykTarget.CreateCopy();
         }
@@ -461,18 +461,16 @@ internal class TiffDecoderCore : IImageDecoderInternals
             return null;
         }
 
-        byte[] profileBytes = tags.GetValue(ExifTag.IccProfile)?.Value;
-        if (profileBytes is null)
+        IExifValue<byte[]> profileValue = tags.GetValue(ExifTag.IccProfile);
+        if (profileValue is null)
         {
             return null;
         }
 
         // Frames usually repeat the same profile, so they share its transform.
         this.cmykTarget ??= DecoderColorProfileConversion.GetTarget(this.colorProfileOptions);
-        var source = new IccProfile(profileBytes);
-        source.TakeUnsharedLength(ref this.remainingCmykProfileBytes);
         return this.CmykTransforms.GetOrCreate(
-            source,
+            this.iccProfiles.Create(profileValue),
             profile => DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, profile, out IccColorTransform transform, this.cmykTarget) ? transform : null);
     }
 

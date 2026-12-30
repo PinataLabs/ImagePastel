@@ -128,6 +128,98 @@ public class TiffDecoderIccReadBudgetTests
         Assert.All<ImageFrame<Rgb24>>(image.Frames, frame => Assert.Equal(single[0, 0], frame[0, 0]));
     }
 
+    // The repeated profile is stored once. Its pages together are longer than the file.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Decode_RepeatedProfileAndManyDifferentOnes_ConvertsEveryPage(bool cmyk, bool repeatedLast)
+    {
+        const int Repeats = 60;
+        byte[][] profiles = LargeProfiles(30, cmyk);
+        int[] pages = [.. new int[Repeats], .. Enumerable.Range(1, profiles.Length - 1)];
+        byte[] file = CreateFile(profiles, repeatedLast ? pages.Reverse().ToArray() : pages, cmyk);
+        using Image<Rgb24> single = Image.Load<Rgb24>(CreateFile([profiles[0]], cmyk), CreateDecoder(ColorProfileConversion.ToSrgb));
+
+        using Image<Rgb24> image = Image.Load<Rgb24>(file, CreateDecoder(ColorProfileConversion.ToSrgb));
+
+        Assert.Equal(pages.Length, image.Frames.Count);
+        Assert.All<ImageFrame<Rgb24>>(image.Frames, frame => Assert.Equal(single[0, 0], frame[0, 0]));
+        if (!cmyk)
+        {
+            using Image<Rgb24> loaded = Image.Load<Rgb24>(file);
+            loaded.Mutate(x => x.ConvertColorProfileToSrgb());
+            Assert.All<ImageFrame<Rgb24>>(loaded.Frames, frame => Assert.Equal(single[0, 0], frame[0, 0]));
+        }
+    }
+
+    // More profiles than the cache holds, in turn, so most pages read their profile again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Decode_PagesThatEachStoreARepeatedProfile_ConvertsEveryPage(bool cmyk)
+    {
+        byte[][] profiles = LargeProfiles(20, cmyk);
+        using Image<Rgb24> single = Image.Load<Rgb24>(CreateFile([profiles[0]], cmyk), CreateDecoder(ColorProfileConversion.ToSrgb));
+
+        using Image<Rgb24> image = Image.Load<Rgb24>(CreateFile([.. profiles, .. profiles, .. profiles], cmyk), CreateDecoder(ColorProfileConversion.ToSrgb));
+
+        Assert.Equal(3 * profiles.Length, image.Frames.Count);
+        Assert.All<ImageFrame<Rgb24>>(image.Frames, frame => Assert.Equal(single[0, 0], frame[0, 0]));
+    }
+
+    [Fact]
+    public void ConvertColorProfile_LastPagesOfFilesThatStoreTheirProfileOnce_ConvertsEveryFrame()
+    {
+        byte[][] profiles = LargeProfiles(24, cmyk: false);
+        using Image<Rgb24> single = Image.Load<Rgb24>(CreateFile([profiles[0]], cmyk: false), CreateDecoder(ColorProfileConversion.ToSrgb));
+        using Image<Rgb24> image = Image.Load<Rgb24>(CreateFile([profiles[0]], new int[5], cmyk: false));
+        foreach (byte[] profile in profiles)
+        {
+            using Image<Rgb24> pages = Image.Load<Rgb24>(CreateFile([profile], new int[5], cmyk: false));
+            image.Frames.AddFrame(pages.Frames[^1]);
+        }
+
+        image.Mutate(x => x.ConvertColorProfileToSrgb());
+
+        Assert.All<ImageFrame<Rgb24>>(image.Frames, frame => Assert.Equal(single[0, 0], frame[0, 0]));
+    }
+
+    // Every page reads its profile again, but the file stores each profile once. Without a limit this takes gigabytes.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Decode_ManyPagesThatTakeTurnsWithCostlyProfiles_HasBoundedCost(bool cmyk)
+    {
+        byte[][] profiles = LargeProfiles(IccTransformCache.Capacity + 1, cmyk);
+        byte[] file = CreateFile(profiles, Enumerable.Range(0, ManyPages).Select(i => i % profiles.Length).ToArray(), cmyk);
+        TiffDecoder options = CreateDecoder(ColorProfileConversion.ToSrgb);
+        Image.Load<Rgb24>(file).Dispose();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        using Image<Rgb24> image = Image.Load<Rgb24>(file, options);
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 700 * MegaByte);
+        Assert.Equal(ManyPages, image.Frames.Count);
+    }
+
+    // Each page has its own header and tag table. The data of all of them is at the end of the file.
+    [Fact]
+    public void Decode_CostlyProfilesThatOverlap_HasBoundedCost()
+    {
+        const int Pages = ManyPages / 2;
+        byte[] file = CreateFileWithOverlappingProfiles(LoadSource(cmyk: false), Pages);
+        TiffDecoder options = CreateDecoder(ColorProfileConversion.ToSrgb);
+        Image.Load<Rgb24>(file).Dispose();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        using Image<Rgb24> image = Image.Load<Rgb24>(file, options);
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 250 * MegaByte);
+        Assert.Equal(Pages, image.Frames.Count);
+    }
+
     // In its own process, because other tests allocate at the same time.
     [Fact]
     public void Decode_PagesThatKeepTheirProfiles_DoNotKeepTheEntries()
@@ -182,6 +274,13 @@ public class TiffDecoderIccReadBudgetTests
     private static byte[] CostlyProfile(byte[] profile, int padding = 0)
         => IccTestDataSharedReads.AddTags(profile, [.. IccTestDataSharedReads.DistinctCultures(1800), .. new byte[padding]], 0);
 
+    // Reading one costs almost 512 KiB, within the 8 times its size that it adds to the budget.
+    private static byte[][] LargeProfiles(int count, bool cmyk)
+    {
+        byte[] profile = CostlyProfile(LoadSource(cmyk), 80_000);
+        return Enumerable.Range(0, count).Select(i => WithId(profile, i)).ToArray();
+    }
+
     private static byte[] WithId(byte[] profile, int id)
     {
         const int ProfileCreator = 80;
@@ -217,12 +316,40 @@ public class TiffDecoderIccReadBudgetTests
 
     // Stores the profile once. The profile of each page is one byte longer than that of the page before.
     private static byte[] CreateFileWithSharedBytes(byte[] profile, int pages, bool cmyk)
+        => CreateFile([.. profile, .. new byte[pages]], Enumerable.Range(0, pages).Select(page => (0, profile.Length + page)).ToArray(), cmyk);
+
+    private static byte[] CreateFileWithOverlappingProfiles(byte[] source, int pages)
     {
-        byte[] file = CreateFile(Enumerable.Repeat(new byte[8], pages).ToArray(), cmyk);
-        int profileOffset = file.Length;
-        file = [.. file, .. profile, .. new byte[pages]];
-        uint directory = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(4));
+        const int FirstTagOffset = 136;
+        byte[] shared = IccTestDataSharedReads.DistinctCultures(1800);
+        byte[] profile = IccTestDataSharedReads.AddTags(source, shared, 0);
+        int length = profile.Length - shared.Length;
+        byte[] heads = new byte[pages * length];
         for (int page = 0; page < pages; page++)
+        {
+            Span<byte> head = heads.AsSpan(page * length, length);
+            profile.AsSpan(0, length).CopyTo(head);
+            BinaryPrimitives.WriteInt32BigEndian(head[FirstTagOffset..], (pages - page) * length);
+        }
+
+        return CreateFile([.. heads, .. shared], Enumerable.Range(0, pages).Select(page => (page * length, ((pages - page) * length) + shared.Length)).ToArray(), cmyk: false);
+    }
+
+    // Stores each profile once.
+    private static byte[] CreateFile(byte[][] profiles, int[] profileOfPage, bool cmyk)
+        => CreateFile(
+            profiles.SelectMany(profile => profile).ToArray(),
+            profileOfPage.Select(index => (profiles.Take(index).Sum(profile => profile.Length), profiles[index].Length)).ToArray(),
+            cmyk);
+
+    // Appends the data to the file, and gives each page a range of it as its profile.
+    private static byte[] CreateFile(byte[] data, (int Offset, int Length)[] profileOfPage, bool cmyk)
+    {
+        byte[] file = CreateFile(Enumerable.Repeat(new byte[8], profileOfPage.Length).ToArray(), cmyk);
+        int dataOffset = file.Length;
+        file = [.. file, .. data];
+        uint directory = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(4));
+        foreach ((int offset, int length) in profileOfPage)
         {
             int entry = (int)directory + 2;
             int end = entry + (BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan((int)directory)) * 12);
@@ -231,8 +358,8 @@ public class TiffDecoderIccReadBudgetTests
                 entry += 12;
             }
 
-            BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(entry + 4), profile.Length + page);
-            BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(entry + 8), profileOffset);
+            BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(entry + 4), length);
+            BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(entry + 8), dataOffset + offset);
             directory = BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(end));
         }
 

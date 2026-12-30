@@ -20,7 +20,7 @@ namespace PinataLabs.ImagePastel.Formats.Tiff;
 /// </summary>
 internal static class TiffDecoderMetadataCreator
 {
-    public static ImageMetadata Create<TPixel>(List<ImageFrame<TPixel>> frames, bool ignoreMetadata, ByteOrder byteOrder, bool isBigTiff, long fileLength)
+    public static ImageMetadata Create<TPixel>(List<ImageFrame<TPixel>> frames, bool ignoreMetadata, ByteOrder byteOrder, bool isBigTiff, TiffIccProfileFactory iccProfiles)
         where TPixel : unmanaged, IPixel<TPixel>
     {
         if (frames.Count < 1)
@@ -34,8 +34,7 @@ internal static class TiffDecoderMetadataCreator
         {
             for (int i = 0; i < frames.Count; i++)
             {
-                SetFrameProfiles(frames[i].Metadata, frames[i].Metadata.GetTiffMetadata().PhotometricInterpretation);
-                frames[i].Metadata.GetTiffMetadata().EmbeddedIccProfile?.TakeUnsharedLength(ref fileLength);
+                SetFrameProfiles(frames[i].Metadata, frames[i].Metadata.GetTiffMetadata().PhotometricInterpretation, iccProfiles);
             }
 
             SetImageProfiles(imageMetaData, frames[0].Metadata);
@@ -54,7 +53,8 @@ internal static class TiffDecoderMetadataCreator
     /// </summary>
     /// <param name="frameMetaData">The frame metadata. Its EXIF profile must be set.</param>
     /// <param name="photometricInterpretation">The frame's photometric interpretation.</param>
-    public static void SetFrameProfiles(ImageFrameMetadata frameMetaData, TiffPhotometricInterpretation? photometricInterpretation)
+    /// <param name="iccProfiles">Creates the ICC profiles of the file.</param>
+    public static void SetFrameProfiles(ImageFrameMetadata frameMetaData, TiffPhotometricInterpretation? photometricInterpretation, TiffIccProfileFactory iccProfiles)
     {
         if (TryGetIptc(frameMetaData.ExifProfile.Values, out byte[] iptcBytes))
         {
@@ -70,7 +70,7 @@ internal static class TiffDecoderMetadataCreator
         IExifValue<byte[]> iccProfileBytes = frameMetaData.ExifProfile.GetValue(ExifTag.IccProfile);
         if (iccProfileBytes != null)
         {
-            var profile = new IccProfile(iccProfileBytes.Value);
+            IccProfile profile = iccProfiles.Create(iccProfileBytes);
             frameMetaData.GetTiffMetadata().EmbeddedIccProfile = profile;
             if (CanBePixelProfile(iccProfileBytes.Value, profile, photometricInterpretation))
             {
