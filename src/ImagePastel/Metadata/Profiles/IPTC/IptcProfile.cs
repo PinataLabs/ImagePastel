@@ -329,7 +329,8 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
                 continue;
             }
 
-            if (this.isDeclaredAsUtf8 && value.HasUtf8Text)
+            // Dataset 202 holds a binary preview, and some of its bytes can be valid UTF-8 by chance.
+            if (this.isDeclaredAsUtf8 && value.Tag != IptcTag.CustomField3 && value.HasUtf8Text)
             {
                 return true;
             }

@@ -732,6 +732,21 @@ public class IptcProfileTests
         Assert.Equal(new byte[] { 0x1C, 2, 120, 0, 4, (byte)'c', (byte)'a', (byte)'f', isAscii ? (byte)'e' : (byte)0xE9 }, profile.Data);
     }
 
+    // Some bytes of the preview are valid UTF-8 by chance. They do not tell the encoding of the text.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IptcProfile_ThatDeclaresUtf8_WithABinaryPreview_FollowsTheText(bool isUtf8)
+    {
+        byte[] caption = isUtf8 ? CaptionInUtf8 : [0x1C, 2, 120, 0, 4, (byte)'c', (byte)'a', (byte)'f', 0xE9];
+        byte[] values = [.. caption, 0x1C, 2, 202, 0, 5, 0xFF, 0xD8, 0xC3, 0xA9, 0xFF];
+        var profile = new IptcProfile([.. Utf8Declaration, .. values]);
+
+        profile.UpdateData();
+
+        Assert.Equal(isUtf8 ? [.. Utf8Declaration, .. values] : values, profile.Data);
+    }
+
     // No character set, ISO 8859-1 and ISO 2022-JP.
     [Theory]
     [InlineData(new byte[0])]
