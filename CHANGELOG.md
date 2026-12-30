@@ -145,6 +145,8 @@
 
 - **`XmpProfile.GetDocument()` reads UTF-16 XMP.** XMP in UTF-16 with a byte order mark threw `XmlException`, because the method removed one byte from the end for every zero byte in the packet. It now removes only NUL and U+000F characters at the very end. The limits on nesting and DTDs apply to UTF-16 too ([#612](https://github.com/PinataLabs/ImagePastel/issues/612)).
 
+- **Every TIFF saved with LZW loads again.** For some images, the encoder wrote the end marker of the last strip with the wrong width. `Image.Load` then threw `InvalidImageContentException`, although the pixels in the file were right. The encoder now writes the correct width, and files that earlier versions saved in this way load too ([#620](https://github.com/PinataLabs/ImagePastel/issues/620)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features

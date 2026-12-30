@@ -181,8 +181,11 @@ internal sealed class TiffLzwEncoder : IDisposable
             }
         }
 
-        // Write EOI when we are done.
         this.WriteCode(stream, this.parent);
+
+        // The decoder counts the last data code too, so that code can change the width of the end marker.
+        this.nextValidCode++;
+        this.IncreaseCodeSizeOrResetIfNeeded(stream);
         this.WriteCode(stream, EoiCode);
 
         // Flush partial codes by writing 0 pad.

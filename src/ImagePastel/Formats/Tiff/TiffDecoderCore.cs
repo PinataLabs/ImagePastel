@@ -760,9 +760,9 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         // The last strip can have fewer rows than the buffer, and a byte count larger than its data. In these codecs, nothing
-        // in the data marks its end, so the decompressor would look for the other rows in the bytes after it. Subsampled
-        // rows share data.
-        if (this.CompressionType is TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.HuffmanRle or TiffDecoderCompressionType.T4
+        // in the data marks its end, so the decompressor would look for the other rows in the bytes after it. LZW has an end
+        // marker, but earlier versions of the encoder could write it with the wrong width (#620). Subsampled rows share data.
+        if (this.CompressionType is TiffDecoderCompressionType.PackBits or TiffDecoderCompressionType.HuffmanRle or TiffDecoderCompressionType.T4 or TiffDecoderCompressionType.Lzw
             && this.PhotometricInterpretation != TiffPhotometricInterpretation.YCbCr)
         {
             buffer = buffer.Slice(0, (int)(bandHeight * bytesPerRow));
