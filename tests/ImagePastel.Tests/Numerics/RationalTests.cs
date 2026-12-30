@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Six Labors.
 // Licensed under the Apache License, Version 2.0.
 
+using System;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests;
@@ -69,6 +70,57 @@ public class RationalTests
         Assert.Equal(7U, rational.Numerator);
         Assert.Equal(1U, rational.Denominator);
     }
+
+    [Theory]
+    [InlineData(96, 96, 1)]
+    [InlineData(2834.6456692913384, 360000, 127)]
+    [InlineData(37.795275590551178, 4800, 127)]
+    [InlineData(118.11, 11811, 100)]
+    [InlineData(28.35, 567, 20)]
+    [InlineData(1 / 3d, 1, 3)]
+    [InlineData(1 / 125d, 1, 125)]
+    [InlineData(1 / 8000d, 1, 7937)]
+    [InlineData(Math.PI, 355, 113)]
+    [InlineData(42949672.91, 4294967291, 100)]
+    [InlineData(4294967295, 4294967295, 1)]
+    [InlineData(-0.5, 1, 2)]
+    [InlineData(0, 0, 0)]
+    [InlineData(1e-7, 0, 0)]
+    public void FromDouble_GivesTheSmallestDenominatorWithinTheTolerance(double value, uint numerator, uint denominator)
+        => Assert.Equal(new Rational(numerator, denominator, false), Rational.FromDouble(value));
+
+    [Theory]
+    [InlineData(1 / 8000d, 1, 8000)]
+    [InlineData(118.11, 11811, 100)]
+    [InlineData(4294967295, 4294967295, 1)]
+    [InlineData(1 / 4294967295d, 1, 4294967295)]
+    [InlineData(0, 0, 0)]
+    public void FromDouble_BestPrecision_GivesTheExactFraction(double value, uint numerator, uint denominator)
+        => Assert.Equal(new Rational(numerator, denominator, false), Rational.FromDouble(value, true));
+
+    [Fact]
+    public void FromDouble_Hundredths_AreExact()
+    {
+        for (uint i = 1; i <= 100_000; i++)
+        {
+            var expected = new Rational(i, 100);
+            Assert.Equal(expected, Rational.FromDouble(i / 100d));
+            Assert.Equal(expected, Rational.FromDouble(i / 100d, true));
+        }
+    }
+
+    [Theory]
+    [InlineData(4294967296, false, 4294967295, 1)]
+    [InlineData(double.MaxValue, false, 4294967295, 1)]
+    [InlineData(-double.MaxValue, true, 4294967295, 1)]
+    [InlineData(1431655765.2, false, 1431655765, 1)]
+    [InlineData(1431655765.4, false, 2863311531, 2)]
+    [InlineData(100_000 * Math.PI, true, 848858335, 2702)]
+    [InlineData(3e-10, true, 1, 3333333333)]
+    [InlineData(2e-10, true, 1, 4294967295)]
+    [InlineData(1e-10, true, 0, 1)]
+    public void FromDouble_ValueThatDoesNotFit_GivesTheNearestFraction(double value, bool bestPrecision, uint numerator, uint denominator)
+        => Assert.Equal(new Rational(numerator, denominator, false), Rational.FromDouble(value, bestPrecision));
 
     [Fact]
     public void Fraction()

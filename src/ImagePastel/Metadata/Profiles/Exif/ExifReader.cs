@@ -48,7 +48,7 @@ internal class ExifReader : BaseExifReader
         {
             this.ReadDirectory(values, ifdOffset);
             thumbnailOffset = this.ReadUInt32();
-            this.ReadSubIfd(values);
+            this.ReadSubIfd(values, null);
         }
         catch (InvalidImageContentException)
         {
@@ -93,7 +93,7 @@ internal class ExifReader : BaseExifReader
         }
 
         var values = new List<IExifValue>();
-        this.ReadValues(values, offset);
+        this.ReadValues(values, offset, null);
 
         foreach (ExifValue value in values)
         {
@@ -223,7 +223,7 @@ internal abstract class BaseExifReader
     protected void ReadDirectory(List<IExifValue> values, uint offset)
     {
         (this.directoryOffsets ??= new HashSet<ulong>()).Add(offset);
-        this.ReadValues(values, offset);
+        this.ReadValues(values, offset, null);
     }
 
     /// <summary>
@@ -244,7 +244,8 @@ internal abstract class BaseExifReader
     /// </summary>
     /// <param name="values">The values.</param>
     /// <param name="offset">The IFD offset.</param>
-    protected void ReadValues(List<IExifValue> values, uint offset)
+    /// <param name="isRefused">Selects the tags that are not read. They become invalid tags. Null reads every tag.</param>
+    protected void ReadValues(List<IExifValue> values, uint offset, Predicate<ExifTag> isRefused)
     {
         if (offset > this.data.Length)
         {
@@ -257,24 +258,44 @@ internal abstract class BaseExifReader
         Span<byte> offsetBuffer = stackalloc byte[4];
         for (int i = 0; i < count; i++)
         {
-            this.ReadValue(values, offsetBuffer);
+            this.ReadValue(values, offsetBuffer, isRefused);
         }
     }
 
-    protected void ReadSubIfd(List<IExifValue> values)
+    /// <summary>
+    /// Reads the queued values if there are sub-directories to read. The first value of a tag counts, so the values of
+    /// the directory itself then win over those of its sub-directories.
+    /// </summary>
+    /// <param name="values">The values.</param>
+    protected void ReadBigValuesBeforeSubIfds(List<IExifValue> values)
+    {
+        if (this.subIfds is not null)
+        {
+            this.ReadBigValues(values);
+        }
+    }
+
+    /// <summary>
+    /// Reads the sub-directories of a classic TIFF directory.
+    /// </summary>
+    /// <param name="values">The values.</param>
+    /// <param name="isRefused">
+    /// Selects the tags that are not read from a sub-directory. They become invalid tags. Null reads every tag.
+    /// </param>
+    protected void ReadSubIfd(List<IExifValue> values, Predicate<ExifTag> isRefused)
     {
         if (this.subIfds is not null)
         {
             // A sub-IFD can point to further sub-IFDs, which are added to the list while it is read.
             for (int i = 0; i < this.subIfds.Count; i++)
             {
-                this.ReadValues(values, (uint)this.subIfds[i]);
+                this.ReadValues(values, (uint)this.subIfds[i], isRefused);
             }
         }
     }
 
     /// <summary>
-    /// Reads the queued values of a BigTIFF directory, and then its sub-directories.
+    /// Reads the sub-directories of a BigTIFF directory.
     /// </summary>
     /// <param name="values">The values.</param>
     /// <param name="isRefused">Selects the tags that are not read from a sub-directory. They become invalid tags.</param>
@@ -284,9 +305,6 @@ internal abstract class BaseExifReader
         {
             return;
         }
-
-        // The first value of a tag counts, so the values of the directory itself come first.
-        this.ReadBigValues(values);
 
         // A sub-IFD can point to further sub-IFDs, which are added to the list while it is read.
         for (int i = 0; i < this.subIfds.Count; i++)
@@ -480,7 +498,7 @@ internal abstract class BaseExifReader
         }
     }
 
-    private void ReadValue(List<IExifValue> values, Span<byte> offsetBuffer)
+    private void ReadValue(List<IExifValue> values, Span<byte> offsetBuffer, Predicate<ExifTag> isRefused)
     {
         // 2   | 2    | 4     | 4
         // tag | type | count | value offset
@@ -505,9 +523,10 @@ internal abstract class BaseExifReader
         this.TryReadSpan(offsetBuffer);
 
         // Ensure that the data type is valid
-        if (dataType == ExifDataType.Unknown)
+        var unknownTag = new UnkownExifTag(tag);
+        if (dataType == ExifDataType.Unknown || isRefused?.Invoke(unknownTag) == true)
         {
-            this.AddInvalidTag(new UnkownExifTag(tag));
+            this.AddInvalidTag(unknownTag);
             return;
         }
 

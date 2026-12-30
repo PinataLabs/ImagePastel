@@ -71,7 +71,7 @@ public readonly struct Rational : IEquatable<Rational>
     /// <param name="bestPrecision">Whether to use the best possible precision when parsing the value.</param>
     public Rational(double value, bool bestPrecision)
     {
-        var rational = LongRational.FromDouble(Math.Abs(value), bestPrecision);
+        var rational = LongRational.FromDouble(Math.Abs(value), bestPrecision, uint.MaxValue, uint.MaxValue);
 
         this.Numerator = (uint)rational.Numerator;
         this.Denominator = (uint)rational.Denominator;
