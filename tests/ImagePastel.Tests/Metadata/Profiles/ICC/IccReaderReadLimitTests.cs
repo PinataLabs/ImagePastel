@@ -109,6 +109,26 @@ public class IccReaderReadLimitTests
         AssertAtMost(20 * oneAllocated, allAllocated);
     }
 
+    [Theory]
+    [InlineData("mAB ", false)]
+    [InlineData("mAB ", true)]
+    [InlineData("mBA ", false)]
+    [InlineData("mBA ", true)]
+    public void Entries_ManyTagsWithEmptyOrParametricCurves_CountsTheCurves(string type, bool parametric)
+    {
+        const int tags = 80;
+        const int channels = 255;
+        byte[] block = IccTestDataSharedReads.TagsWithSharedCurves(type, tags, channels, parametric);
+        byte[] few = IccTestDataSharedReads.AddTags(DisplayP3, block, 0, 32);
+        byte[] all = IccTestDataSharedReads.AddTags(DisplayP3, block, Enumerable.Range(0, tags).Select(i => i * 32).ToArray());
+
+        Assert.Equal(new IccProfile(DisplayP3).Entries.Length + 2, new IccProfile(few).Entries.Length);
+
+        // The curves of all tags count 80 * 3 * 255 * 16 bytes, more than the limit of 512 KiB.
+        (IccTagDataEntry[] entries, _) = ReadEntries(all);
+        Assert.InRange(entries.Count(e => e is IccLutAToBTagDataEntry or IccLutBToATagDataEntry), 1, tags - 1);
+    }
+
     [Fact]
     public void Entries_TextSharedByManyLanguages_IsRead()
     {

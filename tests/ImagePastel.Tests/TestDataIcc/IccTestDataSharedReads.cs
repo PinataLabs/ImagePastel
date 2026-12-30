@@ -176,6 +176,28 @@ internal static class IccTestDataSharedReads
         block[offset + 16] = 1;
     }
 
+    // Tags of 32 bytes. The B, M and A curves of all tags are the same: curves without points, or gamma curves.
+    public static byte[] TagsWithSharedCurves(string type, int tags, byte channels, bool parametric)
+    {
+        BigEndianBuilder b = new();
+        for (int i = 0; i < tags; i++)
+        {
+            uint distance = (uint)((tags - i) * 32);
+            b.Ascii(type).U32(0).Bytes(channels, channels, 0, 0).U32(distance).U32(0).U32(distance).U32(0).U32(distance);
+        }
+
+        for (int i = 0; i < channels; i++)
+        {
+            b.Ascii(parametric ? "para" : "curv").U32(0).U32(0);
+            if (parametric)
+            {
+                b.U32(1 << 16);
+            }
+        }
+
+        return b.Zeros(16).ToArray();
+    }
+
     // The text of each record starts right after the records.
     private static byte[] Mluc(int records, int textLength)
     {
