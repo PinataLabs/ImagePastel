@@ -207,26 +207,30 @@ public partial class PngDecoderTests
     }
 
     [Fact]
-    public void Decode_RawIccProfile_LosesToEachStandardColorChunk()
+    public void Decode_RawIccProfile_AppliesAfterCicpAndSrgbAndBeforeChromaticities()
     {
-        byte[] gray = RawProfileChunk("icc", GrayIcc);
-        byte[] chromaticities = PngTestFileBuilder.Chromaticities(31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000);
-        byte[] gamma = PngTestFileBuilder.Gamma(45455);
+        byte[] raw = RawProfileChunk("icc", GrayIcc);
+        byte[][] gammaAndChromaticities =
+        [
+            PngTestFileBuilder.Gamma(45455),
+            PngTestFileBuilder.Chromaticities(31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000),
+        ];
 
-        foreach (byte[][] standard in new[]
+        foreach ((byte[][] standard, byte[] expected) in new[]
         {
-            new[] { PngTestFileBuilder.StandardRgb() },
-            new[] { PngTestFileBuilder.Cicp(1, 13) },
-            new[] { gamma, chromaticities },
+            (new[] { PngTestFileBuilder.StandardRgb() }, null),
+            (new[] { PngTestFileBuilder.Cicp(1, 13) }, null),
+            (gammaAndChromaticities, GrayIcc),
         })
         {
-            byte[] expected = Image.Identify(BuildGrayscalePng(standard)).Metadata.IccProfile?.ToByteArray();
+            foreach (byte[] png in new[] { BuildGrayscalePng([.. standard, raw]), BuildGrayscalePng([raw, .. standard]) })
+            {
+                ImageMetadata metadata = Image.Identify(png).Metadata;
 
-            Assert.Equal(expected, Image.Identify(BuildGrayscalePng([.. standard, gray])).Metadata.IccProfile?.ToByteArray());
-            Assert.Equal(expected, Image.Identify(BuildGrayscalePng([gray, .. standard])).Metadata.IccProfile?.ToByteArray());
+                Assert.Equal(expected, metadata.IccProfile?.ToByteArray());
+                Assert.Empty(metadata.GetPngMetadata().TextData);
+            }
         }
-
-        Assert.Equal(GrayIcc, Image.Identify(BuildGrayscalePng(gamma, gray)).Metadata.IccProfile?.ToByteArray());
     }
 
     [Fact]
