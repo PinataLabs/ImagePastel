@@ -17,6 +17,9 @@ internal sealed partial class IccDataReader
     /// </summary>
     private const uint TagHeaderSize = 8;
 
+    // Each record of a text looks up a culture, which allocates about 2 KB when .NET does not know the name.
+    private const ulong LocalizedStringCost = 256;
+
     /// <summary>
     /// Reads a tag data entry
     /// </summary>
@@ -476,6 +479,7 @@ internal sealed partial class IccDataReader
 
         this.ReadUInt32();  // Record size (always 12)
         this.CheckElementCount(recordCount, 12, "mluc");
+        this.Charge(ElementCost + (recordCount * LocalizedStringCost));
         var text = new IccLocalizedString[recordCount];
 
         var culture = new CultureInfo[recordCount];
@@ -965,12 +969,13 @@ internal sealed partial class IccDataReader
 
     /// <summary>
     /// Checks that an element count read from a tag's own bytes fits in the profile data after the
-    /// current position, before an array of that many elements is allocated.
+    /// current position, and counts them against the read limit. Call it before an array of that many
+    /// elements is allocated.
     /// </summary>
     /// <param name="count">The number of elements</param>
     /// <param name="minElementLength">The fewest bytes one element takes in the data</param>
     /// <param name="typeName">The ICC name of the tag type, for the error message</param>
-    /// <exception cref="InvalidIccProfileException">The elements need more bytes than remain in the profile data.</exception>
+    /// <exception cref="InvalidIccProfileException">The elements need more bytes than remain in the profile data, or exceed the read limit.</exception>
     private void CheckElementCount(ulong count, ulong minElementLength, string typeName)
     {
         ulong available = (ulong)Math.Max(0, this.data.Length - this.currentIndex);
@@ -979,10 +984,13 @@ internal sealed partial class IccDataReader
             throw new InvalidIccProfileException(
                 $"The {typeName} tag counts {count} entries of at least {minElementLength} bytes, but only {available} bytes remain in the profile data.");
         }
+
+        this.Charge(count * minElementLength);
     }
 
     /// <summary>
-    /// Checks the size of a tag whose length depends on its size, and returns the number of bytes after the tag header.
+    /// Checks the size of a tag whose length depends on its size, counts it against the read limit, and returns
+    /// the number of bytes after the tag header.
     /// Call it after the tag header has been read and before any length or element count is derived from the size.
     /// </summary>
     /// <param name="size">The size of the entry in bytes, including the tag header</param>
@@ -990,7 +998,8 @@ internal sealed partial class IccDataReader
     /// <param name="typeName">The ICC name of the tag type, for the error message</param>
     /// <returns>The number of bytes after the tag header</returns>
     /// <exception cref="InvalidIccProfileException">
-    /// The size is shorter than the tag header plus <paramref name="minContentLength"/>, or the tag runs past the end of the data.
+    /// The size is shorter than the tag header plus <paramref name="minContentLength"/>, or the tag runs past the end of the data
+    /// or exceeds the read limit.
     /// </exception>
     private uint CheckTagContentLength(uint size, uint minContentLength, string typeName)
     {
@@ -1009,6 +1018,7 @@ internal sealed partial class IccDataReader
                 $"The {typeName} tag needs {contentLength} bytes after its header, but only {available} remain in the profile data.");
         }
 
+        this.Charge(contentLength);
         return contentLength;
     }
 }

@@ -16,6 +16,7 @@ internal sealed partial class IccDataReader
     /// <returns>The read LUT</returns>
     public IccLut ReadLut8()
     {
+        this.CheckElementCount(256, 1, "mft1");
         return new IccLut(this.ReadBytes(256));
     }
 
@@ -26,6 +27,7 @@ internal sealed partial class IccDataReader
     /// <returns>The read LUT</returns>
     public IccLut ReadLut16(int count)
     {
+        this.CheckElementCount((ulong)count, 2, "mft2");
         var values = new ushort[count];
         for (int i = 0; i < count; i++)
         {
@@ -157,7 +159,7 @@ internal sealed partial class IccDataReader
 
     /// <summary>
     /// Gets the number of grid points of a CLUT, the product of the grid-point counts of its
-    /// dimensions, and checks that its values fit in the remaining data.
+    /// dimensions, checks that its values fit in the remaining data and counts them against the read limit.
     /// </summary>
     /// <param name="inChannelCount">Input channel count</param>
     /// <param name="outChannelCount">Output channel count</param>
@@ -172,6 +174,8 @@ internal sealed partial class IccDataReader
             throw new InvalidIccProfileException($"The CLUT of {length} grid points does not fit in the profile data");
         }
 
+        // Each grid point is an array of floats.
+        this.Charge((ulong)length * (4 + ((ulong)outChannelCount / 2)));
         return (int)length;
     }
 }
