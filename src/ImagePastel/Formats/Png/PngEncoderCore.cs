@@ -775,6 +775,9 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
     /// </summary>
     /// <param name="stream">The <see cref="Stream"/> containing image data.</param>
     /// <param name="meta">The image metadata.</param>
+    /// <exception cref="InvalidMemoryOperationException">
+    /// The text is over the limit of the allocator for one buffer, as for an XMP profile that is too large.
+    /// </exception>
     private void WriteIptcChunk(Stream stream, ImageMetadata meta)
     {
         if (((this.options.ChunkFilter ?? PngChunkFilter.None) & PngChunkFilter.ExcludeTextChunks) == PngChunkFilter.ExcludeTextChunks)
@@ -785,6 +788,15 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
         if (meta.IptcProfile is null || !meta.IptcProfile.Values.Any())
         {
             return;
+        }
+
+        // The text has two digits for each byte, so its length can be over the range of an int. A value has a header of
+        // at least 5 bytes.
+        long minLength = 2 * meta.IptcProfile.Values.Sum(v => v.Length + 5L);
+        if (minLength > this.memoryAllocator.SingleBufferAllocationLimitBytes)
+        {
+            throw new InvalidMemoryOperationException(
+                $"The text chunk of the IPTC profile needs at least {minLength} bytes, which is over the limit {this.memoryAllocator.SingleBufferAllocationLimitBytes}.");
         }
 
         // UpdateData replaces the data of the profile, so it is called on a copy.

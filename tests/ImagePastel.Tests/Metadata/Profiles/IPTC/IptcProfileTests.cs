@@ -6,7 +6,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Metadata.Profiles.Iptc;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -16,6 +18,13 @@ namespace PinataLabs.ImagePastel.Tests.Metadata.Profiles.IPTC;
 
 public class IptcProfileTests
 {
+    // 1:90 Coded Character Set with ESC % G, which declares UTF-8.
+    private static readonly byte[] Utf8Declaration = [0x1C, 1, 90, 0, 3, 0x1B, 0x25, 0x47];
+
+    private static readonly byte[] CaptionInUtf8 = [0x1C, 2, 120, 0, 9, .. "café 馬"u8];
+
+    private static readonly byte[] CutKeyword = [0x1C, 2, 25, 0, 4, .. "caf"u8, 0xC3];
+
     private static JpegDecoder JpegDecoder => new JpegDecoder() { IgnoreMetadata = false };
 
     private static TiffDecoder TiffDecoder => new TiffDecoder() { IgnoreMetadata = false };
@@ -634,6 +643,108 @@ public class IptcProfileTests
         profile.UpdateData();
 
         Assert.Equal(data, profile.Data);
+    }
+
+    // The keyword is cut in the middle of a character. The caption must still be read as UTF-8.
+    [Fact]
+    public void IptcProfile_ThatDeclaresUtf8_KeepsTheDeclarationWithInvalidValues()
+    {
+        byte[] data = [.. Utf8Declaration, .. CaptionInUtf8, .. CutKeyword];
+        var profile = new IptcProfile(data);
+
+        profile.UpdateData();
+        Assert.Equal(data, profile.Data);
+
+        profile.SetValue(IptcTag.City, "Málaga");
+        IptcProfile clone = profile.DeepClone();
+        clone.UpdateData();
+        Assert.Equal(new byte[] { 0x1C, 2, 90, 0, 7, (byte)'M', 0xC3, 0xA1, (byte)'l', (byte)'a', (byte)'g', (byte)'a' }, clone.Data[data.Length..]);
+        Assert.Equal(data, clone.Data[..data.Length]);
+    }
+
+    // The JPEG and TIFF encoders replace the data of the profile, so each file is saved from the result of the one before.
+    [Fact]
+    public void IptcProfile_ThatDeclaresUtf8_KeepsTheDeclarationInEveryFormat()
+    {
+        byte[] data = [.. Utf8Declaration, .. CaptionInUtf8, .. CutKeyword];
+        using var image = new Image<Rgba32>(1, 1);
+        image.Metadata.IptcProfile = new IptcProfile(data);
+
+        foreach (IImageEncoder encoder in new IImageEncoder[] { new JpegEncoder(), new TiffEncoder(), new PngEncoder() })
+        {
+            using var stream = new MemoryStream();
+            image.Save(stream, encoder);
+            stream.Position = 0;
+            Assert.Equal(data, Image.Identify(stream).Metadata.IptcProfile.Data);
+        }
+    }
+
+    // A value cut in the middle of a character, and valid UTF-8 for U+FFFD.
+    [Theory]
+    [InlineData(new byte[] { (byte)'c', 0xC3, 0xA9, 0xC3 })]
+    [InlineData(new byte[] { (byte)'c', 0xEF, 0xBF, 0xBD })]
+    public void IptcProfile_ThatDeclaresUtf8_KeepsTheDeclarationForOneValue(byte[] caption)
+    {
+        byte[] data = [.. Utf8Declaration, 0x1C, 2, 120, 0, 4, .. caption];
+        var profile = new IptcProfile(data);
+
+        profile.UpdateData();
+
+        Assert.Equal(data, profile.Data);
+    }
+
+    // One added value in another encoding must not make the values of the source unreadable.
+    [Fact]
+    public void IptcProfile_ThatDeclaresUtf8_KeepsTheDeclarationWithAnAddedLatin1Value()
+    {
+        byte[] data = [.. Utf8Declaration, .. CaptionInUtf8];
+        var profile = new IptcProfile(data);
+        profile.SetValue(IptcTag.City, Encoding.Latin1, "Málaga");
+
+        profile.UpdateData();
+
+        Assert.Equal(data, profile.Data[..data.Length]);
+    }
+
+    // Latin-1 text under a wrong declaration is written without it, so that other programs can read it.
+    [Fact]
+    public void IptcProfile_ThatDeclaresUtf8ForLatin1Text_DropsTheDeclaration()
+    {
+        byte[] values = [0x1C, 2, 120, 0, 5, (byte)'c', (byte)'a', (byte)'f', 0xE9, (byte)'s', 0x1C, 2, 90, 0, 2, (byte)'P', 0xE9];
+        var profile = new IptcProfile([.. Utf8Declaration, .. values]);
+
+        profile.UpdateData();
+
+        Assert.Equal(values, profile.Data);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IptcProfile_ThatDeclaresUtf8_DropsTheDeclarationWhenNoTextIsUtf8(bool isAscii)
+    {
+        var profile = new IptcProfile([.. Utf8Declaration, .. CaptionInUtf8, .. CutKeyword]);
+        profile.RemoveValue(IptcTag.Keywords);
+        profile.SetValue(IptcTag.Caption, Encoding.Latin1, isAscii ? "cafe" : "café");
+
+        profile.UpdateData();
+
+        Assert.Equal(new byte[] { 0x1C, 2, 120, 0, 4, (byte)'c', (byte)'a', (byte)'f', isAscii ? (byte)'e' : (byte)0xE9 }, profile.Data);
+    }
+
+    // No character set, ISO 8859-1 and ISO 2022-JP.
+    [Theory]
+    [InlineData(new byte[0])]
+    [InlineData(new byte[] { 0x1C, 1, 90, 0, 3, 0x1B, 0x2E, 0x41 })]
+    [InlineData(new byte[] { 0x1C, 1, 90, 0, 3, 0x1B, 0x24, 0x42 })]
+    public void IptcProfile_ThatDoesNotDeclareUtf8_GetsNoDeclarationWithInvalidValues(byte[] declaration)
+    {
+        byte[] values = [.. CaptionInUtf8, .. CutKeyword];
+        var profile = new IptcProfile([.. declaration, .. values]);
+
+        profile.UpdateData();
+
+        Assert.Equal(values, profile.Data);
     }
 
     [Fact]

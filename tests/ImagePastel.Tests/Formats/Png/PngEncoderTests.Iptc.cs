@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using PinataLabs.ImagePastel.Formats.Png;
+using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata.Profiles.Iptc;
 using PinataLabs.ImagePastel.PixelFormats;
 using Xunit;
@@ -162,6 +163,21 @@ public partial class PngEncoderTests
 
         Assert.Equal(new[] { length, 4 }, saved.Select(v => v.Length));
         Assert.Equal("last", saved[1].Value);
+    }
+
+    [Fact]
+    public void IptcProfile_OverTheAllocationLimit_ThrowsAsForXmp()
+    {
+        using var image = new Image<Rgba32>(1, 1);
+        image.Metadata.IptcProfile = new IptcProfile();
+        image.Metadata.IptcProfile.SetValue(IptcTag.Caption, new string('A', 1 << 20), strict: false);
+        var configuration = new Configuration(new PngConfigurationModule())
+        {
+            MemoryAllocator = MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = 1 })
+        };
+        using Image limited = image.Clone(configuration);
+
+        Assert.Throws<InvalidMemoryOperationException>(() => SaveAsPng(limited));
     }
 
     private static byte[] SaveWithIptc(IptcProfile profile, PngEncoder encoder = null)

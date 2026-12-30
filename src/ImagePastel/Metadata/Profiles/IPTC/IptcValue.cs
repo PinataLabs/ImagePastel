@@ -147,6 +147,32 @@ public sealed class IptcValue : IDeepCloneable<IptcValue>
     }
 
     /// <summary>
+    /// Gets a value indicating whether the value is encoded as UTF-8 and holds at least one complete non-ASCII
+    /// character. Other bytes can be invalid, for example if the text is cut in the middle of a character.
+    /// </summary>
+    internal bool HasUtf8Text
+    {
+        get
+        {
+            if (!this.HasUtf8Encoding)
+            {
+                return false;
+            }
+
+            foreach (char c in Encoding.UTF8.GetString(this.data))
+            {
+                // Invalid bytes are decoded as U+FFFD.
+                if (c > 0x7F && c != '\uFFFD')
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Gets a value indicating whether the value is encoded as UTF-8 and its bytes are valid UTF-8.
     /// Values read from a profile are decoded as UTF-8 whatever their character set, so the bytes are checked too.
     /// </summary>
@@ -154,7 +180,7 @@ public sealed class IptcValue : IDeepCloneable<IptcValue>
     {
         get
         {
-            if (this.encoding.CodePage != Encoding.UTF8.CodePage)
+            if (!this.HasUtf8Encoding)
             {
                 return false;
             }
@@ -170,6 +196,8 @@ public sealed class IptcValue : IDeepCloneable<IptcValue>
             }
         }
     }
+
+    private bool HasUtf8Encoding => this.encoding.CodePage == Encoding.UTF8.CodePage;
 
     /// <inheritdoc/>
     public IptcValue DeepClone() => new IptcValue(this);

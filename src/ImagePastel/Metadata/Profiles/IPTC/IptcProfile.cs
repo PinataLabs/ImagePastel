@@ -15,6 +15,9 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
 {
     private List<IptcValue> values;
 
+    // Whether the data that the profile was made from declares UTF-8. UpdateData does not change it.
+    private bool isDeclaredAsUtf8;
+
     private const byte IptcTagMarkerByte = 0x1c;
 
     private const int MaxStandardDataTagSize = 0x7FFF;
@@ -58,6 +61,8 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     private IptcProfile(IptcProfile other)
     {
         Guard.NotNull(other, nameof(other));
+
+        this.isDeclaredAsUtf8 = other.isDeclaredAsUtf8;
 
         if (other.values != null)
         {
@@ -235,6 +240,8 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     /// DataSet declaring UTF-8, so other applications decode the text correctly. It is not written when all values
     /// are ASCII, which reads the same in every character set, or when a value holds non-ASCII text in another
     /// encoding, which a UTF-8 declaration would misdescribe.
+    /// If the profile was read from data that declares UTF-8, the declaration is kept while any value holds non-ASCII
+    /// text encoded as UTF-8. One damaged, binary or added value then does not make the other values unreadable.
     /// A value over 32,767 bytes is written as an extended DataSet.
     /// </remarks>
     public void UpdateData()
@@ -308,11 +315,13 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     }
 
     /// <summary>
-    /// Returns whether at least one value holds non-ASCII text and every such value is UTF-8.
+    /// Returns whether at least one value holds non-ASCII text and every such value is UTF-8. If the source declares
+    /// UTF-8, one value with such text is enough.
     /// </summary>
     private bool ShouldDeclareUtf8()
     {
         bool hasUtf8 = false;
+        bool hasOther = false;
         foreach (IptcValue value in this.Values)
         {
             if (value.IsAscii)
@@ -320,15 +329,27 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
                 continue;
             }
 
-            if (!value.IsUtf8)
+            if (this.isDeclaredAsUtf8 && value.HasUtf8Text)
             {
-                return false;
+                return true;
+            }
+
+            // IsUtf8 throws and catches an exception for invalid bytes, so it is not called again after the first one.
+            if (hasOther || !value.IsUtf8)
+            {
+                if (!this.isDeclaredAsUtf8)
+                {
+                    return false;
+                }
+
+                hasOther = true;
+                continue;
             }
 
             hasUtf8 = true;
         }
 
-        return hasUtf8;
+        return hasUtf8 && !hasOther;
     }
 
     /// <summary>
@@ -382,8 +403,8 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
             byte recordNumber = this.Data[offset++];
             var tag = (IptcTag)this.Data[offset++];
 
-            // IptcTag holds the DataSets of the application record. DataSets of other records, such as the
-            // 1:90 Coded Character Set that UpdateData writes, are skipped.
+            // IptcTag holds the DataSets of the application record. DataSets of other records are skipped, but
+            // UpdateData needs the 1:90 Coded Character Set.
             bool isValidEntry = isValidTagMarker && recordNumber == ApplicationRecord;
 
             int byteCount = BinaryPrimitives.ReadUInt16BigEndian(this.Data.AsSpan(offset, 2));
@@ -399,6 +420,11 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
                 var iptcData = new byte[byteCount];
                 Buffer.BlockCopy(this.Data, offset, iptcData, 0, byteCount);
                 this.values.Add(new IptcValue(tag, iptcData, false));
+            }
+            else if (isValidTagMarker && recordNumber == EnvelopeRecord && (byte)tag == CodedCharacterSetDataSet
+                && offset <= this.Data.Length - byteCount)
+            {
+                this.isDeclaredAsUtf8 = this.Data.AsSpan(offset, byteCount).SequenceEqual(Utf8CharacterSet);
             }
 
             offset += byteCount;
