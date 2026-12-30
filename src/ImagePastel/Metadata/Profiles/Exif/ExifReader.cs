@@ -456,7 +456,7 @@ internal abstract class BaseExifReader
             numberOfComponents = 4 / ExifDataTypes.GetSize(dataType);
         }
 
-        if (this.ReadOnlyXmp && tag == ExifTagValue.XMP && !this.IsFirstXmpPacket(dataType, numberOfComponents))
+        if (this.ReadOnlyXmp && !(tag == ExifTagValue.XMP ? this.IsFirstXmpPacket(dataType, numberOfComponents) : IsInsideEntry(dataType, numberOfComponents)))
         {
             return;
         }
@@ -489,6 +489,10 @@ internal abstract class BaseExifReader
             this.Add(values, exifValue, value);
         }
     }
+
+    // Only a pointer inside its entry is followed. In this mode, any other would be queued in the place of the XMP.
+    private static bool IsInsideEntry(ExifDataType dataType, uint numberOfComponents)
+        => (ulong)numberOfComponents * ExifDataTypes.GetSize(dataType) <= 4;
 
     // A value inside the entry is too short for XMP. An entry without a value is read as such.
     // Only the first packet is queued, because any number of entries can share the bytes of a large one.

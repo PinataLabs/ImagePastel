@@ -199,6 +199,22 @@ public class ExifXmpTests
         Assert.Equal(Xmp, image.Metadata.XmpProfile?.ToByteArray());
     }
 
+    // The value of a pointer is one offset. A longer one is not a pointer, but its entry is still in the directory.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Load_XmpInExifNextToADamagedPointer_IsRead(bool pointerFirst)
+    {
+        (ushort, ushort, byte[]) pointer = (ExifPointer, Long, new byte[8]);
+        (ushort, ushort, byte[]) xmp = (XmpTag, Byte, Xmp);
+        byte[] exif = pointerFirst ? ExifBlock(pointer, xmp) : ExifBlock(xmp, pointer);
+
+        using Image image = Image.Load(CreateFile("png", exif, null));
+
+        Assert.Equal(Xmp, image.Metadata.XmpProfile?.ToByteArray());
+        Assert.Equal(Xmp, image.Metadata.ExifProfile.GetValue(ExifTag.XMP)?.Value);
+    }
+
     // Each entry points at the same packet, so a copy for each would take many times the size of the file.
     [Fact]
     public void Identify_ManyEntriesThatShareLargeXmp_AllocatesInProportionToTheFile()
