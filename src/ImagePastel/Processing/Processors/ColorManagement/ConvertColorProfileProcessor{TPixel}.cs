@@ -2,7 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using PinataLabs.ImagePastel.ColorManagement;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
@@ -19,11 +18,13 @@ internal sealed class ConvertColorProfileProcessor<TPixel> : ImageProcessor<TPix
 {
     private readonly IccProfile targetProfile;
 
+    private readonly IccColorTransformOptions options;
+
     // True when the frames carry their own pixel profiles (as TIFF decodes them); the image's profile is then not used.
     private readonly bool perFrame;
 
-    // The transform of each frame. A frame is missing when there is nothing to convert (sRGB to sRGB).
-    private readonly Dictionary<ImageFrame<TPixel>, IccColorTransform> transforms = [];
+    // Frames with equal profiles (separate instances in a TIFF) share one transform.
+    private readonly IccTransformCache transforms = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConvertColorProfileProcessor{TPixel}"/> class.
@@ -37,32 +38,23 @@ internal sealed class ConvertColorProfileProcessor<TPixel> : ImageProcessor<TPix
         : base(configuration, source, sourceRectangle)
     {
         this.targetProfile = definition.TargetProfile;
+        this.options = definition.Options;
         foreach (ImageFrame<TPixel> frame in source.Frames)
         {
             this.perFrame |= frame.Metadata.IccProfile is not null;
         }
 
-        // Frames with equal profiles (separate instances in a TIFF) share one transform.
-        IccTransformCache built = new();
         foreach (ImageFrame<TPixel> frame in source.Frames)
         {
-            // When the frames have their own profiles, a frame without one holds sRGB.
-            IccProfile sourceProfile = this.perFrame ? frame.Metadata.IccProfile : source.Metadata.IccProfile;
-            if (sourceProfile is null && this.targetProfile is null)
-            {
-                continue;
-            }
-
-            this.transforms[frame] = built.GetOrCreate(
-                sourceProfile?.ToByteArray(),
-                () => CreateTransform(sourceProfile, this.targetProfile, definition.Options));
+            this.GetTransform(frame);
         }
     }
 
     /// <inheritdoc/>
     protected override void OnFrameApply(ImageFrame<TPixel> source)
     {
-        if (this.transforms.TryGetValue(source, out IccColorTransform transform))
+        IccColorTransform transform = this.GetTransform(source);
+        if (transform is not null)
         {
             IccPixelConversion.Convert(this.Configuration, source.PixelBuffer, transform, CancellationToken.None);
         }
@@ -82,6 +74,16 @@ internal sealed class ConvertColorProfileProcessor<TPixel> : ImageProcessor<TPix
         }
 
         base.AfterImageApply();
+    }
+
+    // Gets null when there is nothing to convert (sRGB to sRGB).
+    private IccColorTransform GetTransform(ImageFrame<TPixel> frame)
+    {
+        // When the frames have their own profiles, a frame without one holds sRGB.
+        IccProfile sourceProfile = this.perFrame ? frame.Metadata.IccProfile : this.Source.Metadata.IccProfile;
+        return sourceProfile is null && this.targetProfile is null
+            ? null
+            : this.transforms.GetOrCreate(sourceProfile, () => CreateTransform(sourceProfile, this.targetProfile, this.options));
     }
 
     private static IccColorTransform CreateTransform(IccProfile sourceProfile, IccProfile targetProfile, IccColorTransformOptions options)
