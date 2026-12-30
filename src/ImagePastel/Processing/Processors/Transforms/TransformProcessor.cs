@@ -24,9 +24,6 @@ internal abstract class TransformProcessor<TPixel> : CloningImageProcessor<TPixe
     }
 
     /// <inheritdoc/>
-    protected override void AfterImageApply(Image<TPixel> destination)
-    {
-        TransformProcessorHelpers.UpdateDimensionalMetadata(destination);
-        base.AfterImageApply(destination);
-    }
+    private protected override void UpdateMetadata(Image<TPixel> image)
+        => TransformProcessorHelpers.UpdateDimensionalMetadata(image);
 }

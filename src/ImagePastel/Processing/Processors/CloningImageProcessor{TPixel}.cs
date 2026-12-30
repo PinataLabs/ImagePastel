@@ -64,6 +64,7 @@ public abstract class CloningImageProcessor<TPixel> : ICloningImageProcessor<TPi
         }
 
         this.AfterImageApply(clone);
+        this.UpdateMetadata(clone);
 
         return clone;
     }
@@ -82,7 +83,7 @@ public abstract class CloningImageProcessor<TPixel> : ICloningImageProcessor<TPi
             // We now need to move the pixel data/size data from the clone to the source.
             this.CheckFrameCount(this.Source, clone);
             this.Source.SwapOrCopyPixelsBuffersFrom(clone);
-            this.AfterExecute();
+            this.UpdateMetadata(this.Source);
         }
         finally
         {
@@ -147,10 +148,12 @@ public abstract class CloningImageProcessor<TPixel> : ICloningImageProcessor<TPi
     }
 
     /// <summary>
-    /// This method is called after <see cref="Source"/> has taken the pixels of the clone.
-    /// The metadata of the clone is not copied, so a processor that changes metadata has to change that of the source here.
+    /// Changes the metadata of an image to match its new pixels. A processor that changes metadata has to do it here.
+    /// <see cref="IImageProcessor{TPixel}.Execute"/> keeps only the pixels of the clone, so it calls this method for
+    /// <see cref="Source"/> too, once all the pixels are in place.
     /// </summary>
-    private protected virtual void AfterExecute()
+    /// <param name="image">The image that has the new pixels: the clone or <see cref="Source"/>.</param>
+    private protected virtual void UpdateMetadata(Image<TPixel> image)
     {
     }
 

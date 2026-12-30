@@ -42,7 +42,7 @@ internal class RotateProcessor<TPixel> : AffineTransformProcessor<TPixel>
     }
 
     /// <inheritdoc/>
-    protected override void AfterImageApply(Image<TPixel> destination)
+    private protected override void UpdateMetadata(Image<TPixel> image)
     {
         if (RotateProcessor.IsRightAngle(this.degrees, 0))
         {
@@ -50,27 +50,13 @@ internal class RotateProcessor<TPixel> : AffineTransformProcessor<TPixel>
             return;
         }
 
-        destination.Metadata.ExifProfile?.RemoveValue(ExifTag.Orientation);
-        RemoveFrameOrientation(destination);
-
-        base.AfterImageApply(destination);
-    }
-
-    /// <inheritdoc/>
-    private protected override void AfterExecute()
-    {
-        if (!RotateProcessor.IsRightAngle(this.degrees, 0))
-        {
-            RemoveFrameOrientation(this.Source);
-        }
-    }
-
-    private static void RemoveFrameOrientation(Image<TPixel> image)
-    {
+        image.Metadata.ExifProfile?.RemoveValue(ExifTag.Orientation);
         foreach (ImageFrame<TPixel> frame in image.Frames)
         {
             frame.Metadata.ExifProfile?.RemoveValue(ExifTag.Orientation);
         }
+
+        base.UpdateMetadata(image);
     }
 
     /// <summary>
