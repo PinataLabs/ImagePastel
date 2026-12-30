@@ -318,9 +318,12 @@ internal sealed class ExifWriter
     private static int WriteArray(IExifValue value, Span<byte> destination, int offset)
     {
         int newOffset = offset;
+
+        // Read once, because the getter of some arrays goes through all their values.
+        ExifDataType dataType = value.DataType;
         foreach (object obj in (Array)value.GetValue())
         {
-            newOffset = WriteValue(value.DataType, obj, destination, newOffset);
+            newOffset = WriteValue(dataType, obj, destination, newOffset);
         }
 
         return newOffset;
@@ -421,6 +424,11 @@ internal sealed class ExifWriter
                 if (value is Number longNumber)
                 {
                     return WriteUInt32((uint)longNumber, destination, offset);
+                }
+
+                if (value is ulong long8)
+                {
+                    return WriteUInt32((uint)long8, destination, offset);
                 }
 
                 return WriteUInt32((uint)value, destination, offset);

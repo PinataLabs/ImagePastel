@@ -22,7 +22,7 @@ internal sealed class ExifLong8 : ExifValue<ulong>
     {
     }
 
-    public override ExifDataType DataType => ExifDataType.Long8;
+    public override ExifDataType DataType => this.Value > uint.MaxValue ? ExifDataType.Long8 : ExifDataType.Long;
 
     protected override string StringValue => this.Value.ToString(CultureInfo.InvariantCulture);
 
