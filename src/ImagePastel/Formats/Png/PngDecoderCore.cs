@@ -1468,8 +1468,8 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// </summary>
     /// <param name="text">The text of the chunk.</param>
     /// <returns>
-    /// The bytes before the first character that is not a hexadecimal digit. The stated length is ignored, as other
-    /// readers do, so that a wrong one does not hide the profile.
+    /// The bytes before the first character that is not a hexadecimal digit. The stated length is ignored, as in
+    /// ExifTool, so that a wrong one does not hide the profile.
     /// </returns>
     private static ReadOnlySpan<byte> ReadRawProfile(ReadOnlySpan<byte> text)
     {
