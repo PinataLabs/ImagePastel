@@ -92,30 +92,16 @@ internal readonly struct GifXmpApplicationExtension : IGifExtension
 
     private static byte[] ConvertToUtf8(byte[] data)
     {
-        // Without a byte order mark, the zero bytes of the first character, which is ASCII in XML, give the encoding.
-        Encoding encoding = data switch
-        {
-            [0xFF, 0xFE, 0, 0, ..] or [not 0, 0, 0, 0, ..] => Encoding.UTF32,
-            [0, 0, 0xFE, 0xFF, ..] or [0, 0, 0, not 0, ..] => new UTF32Encoding(bigEndian: true, byteOrderMark: true),
-            [0xFF, 0xFE, ..] or [not 0, 0, ..] => Encoding.Unicode,
-            [0xFE, 0xFF, ..] or [0, not 0, ..] => Encoding.BigEndianUnicode,
-            _ => Encoding.UTF8
-        };
-
-        // Some files have a padding byte after the packet, which is not a whole character.
-        int count = data.Length - (data.Length % encoding.GetByteCount("<"));
-        string text = encoding.GetString(data, 0, count).TrimEnd('\0', '\u000F').Replace('\0', ' ');
-
-        int start = text.StartsWith('\uFEFF') ? 1 : 0;
+        string text = XmpProfile.DecodeText(data).Replace('\0', ' ');
         int end = text.IndexOf('>');
 
         // Remove the XML declaration, because it can name the old encoding. UTF-8 does not need one.
-        if (end > 0 && text[end - 1] == '?' && text.AsSpan(start).StartsWith("<?xml") && char.IsWhiteSpace(text[start + 5]))
+        if (end > 0 && text[end - 1] == '?' && text.AsSpan().StartsWith("<?xml") && char.IsWhiteSpace(text[5]))
         {
-            start = end + 1;
+            text = text.Substring(end + 1);
         }
 
-        return Encoding.UTF8.GetBytes(text.Substring(start));
+        return Encoding.UTF8.GetBytes(text);
     }
 
     private static byte[] ReadXmpData(Stream stream, MemoryAllocator allocator)

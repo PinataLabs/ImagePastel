@@ -32,7 +32,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// <summary>
     /// Initializes a new instance of the <see cref="XmpProfile"/> class.
     /// </summary>
-    /// <param name="data">The XMP packet, in UTF-8, or in UTF-16 with a byte order mark.</param>
+    /// <param name="data">The XMP packet, in UTF-8, UTF-16 or UTF-32.</param>
     public XmpProfile(byte[] data) => this.Data = data;
 
     /// <summary>
@@ -54,6 +54,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
 
     /// <summary>
     /// Gets the raw XML document containing the XMP profile.
+    /// The profile can be in UTF-8, UTF-16 or UTF-32, with or without a byte order mark.
     /// NUL and U+000F characters at the end of the profile are ignored.
     /// </summary>
     /// <remarks>
@@ -79,16 +80,13 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
             throw new XmlException($"The XMP profile is larger than {MaxDocumentSize} bytes.");
         }
 
-        int count = GetLengthWithoutPadding(byteArray);
+        string text = DecodeText(byteArray);
 
         // XDocument.Load parses a DTD, takes quadratic time in the nesting depth, and can hash the whole namespace URI
         // again for each element and attribute, so check for these first.
-        using (StreamReader checkReader = OpenText(byteArray, count))
-        {
-            ThrowIfOverLimits(checkReader);
-        }
+        ThrowIfOverLimits(text);
 
-        using StreamReader reader = OpenText(byteArray, count);
+        using var reader = new StringReader(text);
         return XDocument.Load(reader);
     }
 
@@ -106,41 +104,34 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// <inheritdoc/>
     public XmpProfile DeepClone() => new(this);
 
-    private static int GetLengthWithoutPadding(byte[] data)
+    /// <summary>
+    /// Decodes an XMP packet in UTF-8, UTF-16 or UTF-32.
+    /// </summary>
+    /// <param name="data">The XMP packet.</param>
+    /// <returns>The text, without the byte order mark, and without NUL and U+000F characters at the end.</returns>
+    internal static string DecodeText(byte[] data)
     {
-        int count = data.Length;
-        bool littleEndian = data is [0xFF, 0xFE, ..];
-        bool bigEndian = data is [0xFE, 0xFF, ..];
-        if (!littleEndian && !bigEndian)
+        // Without a byte order mark, the zero bytes of the first character, which is ASCII in XML, give the encoding.
+        Encoding encoding = data switch
         {
-            while (count > 0 && data[count - 1] is 0 or 0x0F)
-            {
-                count--;
-            }
+            [0xFF, 0xFE, 0, 0, ..] or [not 0, 0, 0, 0, ..] => Encoding.UTF32,
+            [0, 0, 0xFE, 0xFF, ..] or [0, 0, 0, not 0, ..] => new UTF32Encoding(bigEndian: true, byteOrderMark: true),
+            [0xFF, 0xFE, ..] or [not 0, 0, ..] => Encoding.Unicode,
+            [0xFE, 0xFF, ..] or [0, not 0, ..] => Encoding.BigEndianUnicode,
+            _ => Encoding.UTF8
+        };
 
-            return count;
-        }
-
-        // Remove whole characters, because the '>' at the end of the XML is 3E 00 in little-endian.
-        // The byte order mark ends the loop.
-        int low = littleEndian ? 2 : 1;
-        int high = littleEndian ? 1 : 2;
-        while (data[count - high] == 0 && data[count - low] is 0 or 0x0F)
-        {
-            count -= 2;
-        }
-
-        return count;
+        // Some files have a padding byte after the packet, which is not a whole character.
+        int count = data.Length - (data.Length % encoding.GetByteCount("<"));
+        string text = encoding.GetString(data, 0, count).TrimEnd('\0', '\u000F');
+        return text.StartsWith('\uFEFF') ? text.Substring(1) : text;
     }
 
-    private static StreamReader OpenText(byte[] data, int count)
-        => new(new MemoryStream(data, 0, count), Encoding.UTF8);
-
-    private static void ThrowIfOverLimits(TextReader text)
+    private static void ThrowIfOverLimits(string text)
     {
         // Default attributes and entities let a small DTD take many seconds to process.
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit };
-        using var reader = XmlReader.Create(text, settings);
+        using var reader = XmlReader.Create(new StringReader(text), settings);
         while (reader.Read())
         {
             if (reader.NodeType != XmlNodeType.Element)
