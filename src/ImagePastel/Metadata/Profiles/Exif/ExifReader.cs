@@ -718,6 +718,12 @@ internal abstract class BaseExifReader
     private void AddInvalidTag(ExifTag tag)
         => (this.invalidTags ??= new List<ExifTag>()).Add(tag);
 
+    /// <summary>
+    /// Removes one entry of the tag from the invalid tags, because its value can be used after all.
+    /// </summary>
+    /// <param name="tag">The tag.</param>
+    protected void RemoveInvalidTag(ExifTag tag) => this.invalidTags.Remove(tag);
+
     private void AddTagPastEndOfData(ExifTag tag)
     {
         this.AddInvalidTag(tag);
