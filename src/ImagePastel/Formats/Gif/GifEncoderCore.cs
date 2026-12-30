@@ -352,7 +352,7 @@ internal sealed class GifEncoderCore : IImageEncoderInternals
         // Application Extension: XMP Profile.
         if (xmpProfile != null)
         {
-            var xmpExtension = new GifXmpApplicationExtension(xmpProfile.Data);
+            var xmpExtension = GifXmpApplicationExtension.FromProfile(xmpProfile);
             this.WriteExtension(xmpExtension, stream);
         }
     }

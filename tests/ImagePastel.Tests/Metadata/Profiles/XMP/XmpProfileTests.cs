@@ -22,6 +22,19 @@ namespace PinataLabs.ImagePastel.Tests.Metadata.Profiles.Xmp;
 
 public class XmpProfileTests
 {
+    public static readonly TheoryData<string, bool> UnicodeEncodings = new()
+    {
+        { "utf-8", false },
+        { "utf-16", true },
+        { "utf-16", false },
+        { "utf-16BE", true },
+        { "utf-16BE", false },
+        { "utf-32", true },
+        { "utf-32", false },
+        { "utf-32BE", true },
+        { "utf-32BE", false },
+    };
+
     private static GifDecoder GifDecoder => new() { IgnoreMetadata = false };
 
     private static JpegDecoder JpegDecoder => new() { IgnoreMetadata = false };
@@ -443,6 +456,118 @@ public class XmpProfileTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(UnicodeEncodings))]
+    public void WritingGif_ConvertsXmpToUtf8(string name, bool byteOrderMark)
+    {
+        const string xml = "<?xpacket begin='\uFEFF'?><x:xmpmeta xmlns:x='adobe:ns:meta/'><a b='\u0100'>\u00E9 \u4E2D \U0001F600</a></x:xmpmeta><?xpacket end='w'?>";
+        Encoding encoding = Encoding.GetEncoding(name);
+        byte[] data = encoding.GetBytes((byteOrderMark ? "\uFEFF" : string.Empty) + xml);
+
+        XmpProfile actual = SaveAsGifAndLoad(data);
+
+        Assert.Equal(xml, Encoding.UTF8.GetString(actual.Data));
+        Assert.True(XNode.DeepEquals(XDocument.Parse(xml), actual.GetDocument()));
+    }
+
+    [Theory]
+    [InlineData("<?xml version='1.0' encoding='UTF-16'?>")]
+    [InlineData("<?xml\tversion='1.0'\nencoding='UTF-16'?>")]
+    [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\" standalone=\"yes\"?>\r\n")]
+    public void WritingGif_XmlDeclarationWithOtherEncoding_IsReadableAsBytes(string declaration)
+    {
+        const string xml = "<x:xmpmeta xmlns:x='adobe:ns:meta/'>\u00E9</x:xmpmeta>";
+        XmpProfile profile = CreateProfile(declaration + xml, Encoding.Unicode);
+
+        XmpProfile actual = SaveAsGifAndLoad(profile.Data);
+
+        // Unlike GetDocument, a parser that reads bytes uses the encoding in the declaration.
+        using var stream = new MemoryStream(actual.Data);
+        Assert.True(XNode.DeepEquals(XDocument.Parse(xml).Root, XDocument.Load(stream).Root));
+    }
+
+    [Theory]
+    [InlineData("<?xml version='1.0' encoding='UTF-16'><a/><?b?>")]
+    [InlineData("<?xml version='1.0' encoding='UTF-16'")]
+    [InlineData("<?xml-stylesheet href='a'?><a/>")]
+    [InlineData("<a></b>")]
+    public void WritingGif_WithoutValidXmlDeclaration_KeepsText(string xml)
+        => Assert.Equal(xml, Encoding.UTF8.GetString(SaveAsGifAndLoad(CreateProfile(xml, Encoding.Unicode).Data).Data));
+
+    [Theory]
+    [InlineData("<a/>")]
+    [InlineData("\uFEFF<?xml version='1.0' encoding='UTF-16'?><a>\u00E9</a> \n\u000F")]
+    [InlineData("not XML")]
+    public void WritingGif_Utf8XmpWithoutZeroBytes_IsUnchanged(string xml)
+    {
+        byte[] data = Encoding.UTF8.GetBytes(xml);
+
+        Assert.Equal(data, SaveAsGifAndLoad(data).Data);
+    }
+
+    [Theory]
+    [InlineData("<a/>\0", "<a/>")]
+    [InlineData("<a/>\n\0\u000F\0\u000F", "<a/>\n")]
+    [InlineData("<a/>\0\n", "<a/> \n")]
+    [InlineData("<a>b\0c</a>", "<a>b c</a>")]
+    public void WritingGif_ZeroCharacters_AreRemovedAtEndAndSpacesElsewhere(string xml, string expected)
+    {
+        foreach (Encoding encoding in new[] { new UTF8Encoding(false), Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32 })
+        {
+            XmpProfile actual = SaveAsGifAndLoad(CreateProfile(xml, encoding).Data);
+
+            Assert.Equal(expected, Encoding.UTF8.GetString(actual.Data));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WritingGif_Utf16WithExtraByteAtEnd_KeepsText(bool bigEndian)
+    {
+        byte[] data = CreateProfile("<a/>", new UnicodeEncoding(bigEndian, byteOrderMark: true)).Data;
+
+        XmpProfile actual = SaveAsGifAndLoad(data.Append((byte)0).ToArray());
+
+        Assert.Equal("<a/>", Encoding.UTF8.GetString(actual.Data));
+    }
+
+    [Fact]
+    public void WritingGif_InvalidUtf16_KeepsOtherText()
+    {
+        byte[] data = { 0xFF, 0xFE, (byte)'a', 0, 0x00, 0xD8, (byte)'b', 0 };
+
+        Assert.Equal("a\uFFFDb", Encoding.UTF8.GetString(SaveAsGifAndLoad(data).Data));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(new byte[0])]
+    [InlineData(new byte[] { 0 })]
+    [InlineData(new byte[] { 0, 0, 0, 0, 0 })]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0, 0 })]
+    [InlineData(new byte[] { 0xFE, 0xFF, 0, 0, 0 })]
+    public void WritingGif_XmpWithoutText_WritesNoXmp(byte[] data) => Assert.Null(SaveAsGifAndLoad(data));
+
+    [Fact]
+    public void WritingGif_AnyShortXmp_GivesValidGif()
+    {
+        byte[] values = { 0, 0x0F, (byte)'<', 0xD8, 0xFE, 0xFF };
+        for (int length = 1; length <= 5; length++)
+        {
+            for (int n = 0; n < Math.Pow(values.Length, length); n++)
+            {
+                byte[] data = new byte[length];
+                for (int i = 0, rest = n; i < length; i++, rest /= values.Length)
+                {
+                    data[i] = values[rest % values.Length];
+                }
+
+                SaveAsGifAndLoad(data);
+            }
+        }
+    }
+
     [Fact]
     public void DeeplyNestedXmp_IsCopiedAndSavedUnchanged()
     {
@@ -464,6 +589,59 @@ public class XmpProfileTests
         Assert.NotNull(document);
         Assert.Equal("xmpmeta", document.Root.Name.LocalName);
         Assert.Equal("adobe:ns:meta/", document.Root.Name.NamespaceName);
+    }
+
+    private static XmpProfile SaveAsGifAndLoad(byte[] data)
+    {
+        byte[] original = data?.ToArray();
+        var profile = new XmpProfile(data);
+        using var image = new Image<Rgba32>(2, 2, new Rgba32(255, 0, 0));
+        image.Frames.AddFrame(new Rgba32[] { new(0, 0, 255), new(0, 0, 255), new(0, 0, 255), new(0, 0, 255) });
+        image.Metadata.XmpProfile = profile;
+        using var stream = new MemoryStream();
+
+        image.Save(stream, new GifEncoder());
+
+        Assert.Same(profile, image.Metadata.XmpProfile);
+        Assert.Same(data, profile.Data);
+        Assert.Equal(original, profile.Data);
+        AssertGifBlocksAreValid(stream.ToArray());
+
+        stream.Position = 0;
+        using var reloaded = Image.Load<Rgba32>(stream);
+        Assert.Equal(2, reloaded.Frames.Count);
+        Assert.Equal(new Rgba32(255, 0, 0), reloaded.Frames[0][1, 1]);
+        Assert.Equal(new Rgba32(0, 0, 255), reloaded.Frames[1][1, 1]);
+        return reloaded.Metadata.XmpProfile;
+    }
+
+    // Reads the file as a program that does not know XMP does: every extension is a list of sub-blocks.
+    private static void AssertGifBlocksAreValid(byte[] gif)
+    {
+        int position = 13 + ColorTableSize(gif[10]);
+        while (gif[position] != 0x3B)
+        {
+            if (gif[position] == 0x21)
+            {
+                position += 2;
+            }
+            else
+            {
+                Assert.Equal(0x2C, gif[position]);
+                position += 10 + ColorTableSize(gif[position + 9]) + 1;
+            }
+
+            while (gif[position] != 0)
+            {
+                position += gif[position] + 1;
+            }
+
+            position++;
+        }
+
+        Assert.Equal(gif.Length - 1, position);
+
+        static int ColorTableSize(byte packed) => (packed & 0x80) == 0 ? 0 : 3 << ((packed & 7) + 1);
     }
 
     private static XmpProfile CreateProfile(string xml) => new(Encoding.UTF8.GetBytes(xml));
