@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using PinataLabs.ImagePastel.ColorManagement;
+using PinataLabs.ImagePastel.ColorManagement.Icc;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression.Decompressors;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
@@ -71,6 +72,16 @@ internal class TiffDecoderCore : IImageDecoderInternals
     /// The options for converting from the embedded color profile.
     /// </summary>
     private readonly IColorProfileDecoderOptions colorProfileOptions;
+
+    /// <summary>
+    /// The target of the CMYK transforms of all pages, or null until a page needs it.
+    /// </summary>
+    private IccTransformTarget cmykTarget;
+
+    /// <summary>
+    /// The length of the file, less what the CMYK profiles of the pages before took from it.
+    /// </summary>
+    private long remainingCmykProfileBytes;
 
     /// <summary>
     /// The stream to decode from.
@@ -225,6 +236,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
         {
             this.inputStream = stream;
             this.stripReadLimit = new StripReadLimit(stream.Length);
+            this.remainingCmykProfileBytes = stream.Length;
             DirectoryReader reader = this.CreateDirectoryReader(stream);
 
             IEnumerable<ExifProfile> directories = reader.Read();
@@ -243,7 +255,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
                 }
             }
 
-            ImageMetadata metadata = TiffDecoderMetadataCreator.Create(frames, this.ignoreMetadata, reader.ByteOrder, reader.IsBigTiff);
+            ImageMetadata metadata = TiffDecoderMetadataCreator.Create(frames, this.ignoreMetadata, reader.ByteOrder, reader.IsBigTiff, stream.Length);
 
             // TODO: Tiff frames can have different sizes.
             ImageFrame<TPixel> root = frames[0];
@@ -429,7 +441,7 @@ internal class TiffDecoderCore : IImageDecoderInternals
             // them. The frame keeps the target instead, and the post-decode conversion finds nothing to do.
             tiffFrameMetaData.EmbeddedIccProfile = new IccProfile(tags.GetValue(ExifTag.IccProfile).Value);
             tags.RemoveValue(ExifTag.IccProfile);
-            imageFrameMetaData.IccProfile = DecoderColorProfileConversion.GetConvertedProfile(this.colorProfileOptions);
+            imageFrameMetaData.IccProfile = this.cmykTarget.CreateCopy();
         }
 
         return frame;
@@ -456,10 +468,12 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         // Frames usually repeat the same profile, so they share its transform.
-        // The transform reads another instance, because the cache would keep the tables that the instance holds after that.
+        this.cmykTarget ??= DecoderColorProfileConversion.GetTarget(this.colorProfileOptions);
+        var source = new IccProfile(profileBytes);
+        source.TakeUnsharedLength(ref this.remainingCmykProfileBytes);
         return this.CmykTransforms.GetOrCreate(
-            new IccProfile(profileBytes),
-            () => DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, new IccProfile(profileBytes), out IccColorTransform transform) ? transform : null);
+            source,
+            profile => DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, profile, out IccColorTransform transform, this.cmykTarget) ? transform : null);
     }
 
     private IMemoryOwner<ulong> ConvertNumbers(Array array, out Memory<ulong> converted)

@@ -833,7 +833,7 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
 
         IccProfile profile = this.GetIccProfile();
         if (!profile.CheckIsValid()
-            || !DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, profile, out IccColorTransform transform))
+            || !DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, profile.ForConversion(null), out IccColorTransform transform))
         {
             return null;
         }

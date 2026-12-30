@@ -39,17 +39,17 @@ internal static class IccIntentLink
     /// Builds the stages that convert from the source profile's device values to the target's.
     /// </summary>
     /// <param name="sourceProfile">The source profile, or <see langword="null"/> for sRGB.</param>
-    /// <param name="targetProfile">The target profile, or <see langword="null"/> for sRGB.</param>
+    /// <param name="transformTarget">The target.</param>
     /// <param name="intent">The rendering intent.</param>
     /// <param name="blackPointCompensation">Whether black-point compensation was asked for.</param>
     /// <returns>The stages, in order.</returns>
     /// <exception cref="InvalidImageContentException">A profile is corrupt.</exception>
     /// <exception cref="NotSupportedException">The engine does not support a profile.</exception>
-    public static List<IccStage> Link(IccProfile sourceProfile, IccProfile targetProfile, IccRenderingIntent intent, bool blackPointCompensation)
+    public static List<IccStage> Link(IccProfile sourceProfile, IccTransformTarget transformTarget, IccRenderingIntent intent, bool blackPointCompensation)
     {
         // Reading the models first checks that the profiles are valid, which IccProfileInfo needs.
         IccProfileInfo source = IccProfileInfo.Read(sourceProfile, "source", asSource: true, intent, out IccProfileModel sourceModel);
-        IccProfileInfo target = IccProfileInfo.Read(targetProfile, "target", asSource: false, intent, out IccProfileModel targetModel);
+        IccProfileInfo target = transformTarget.Read(intent, out IccProfileModel targetModel);
 
         if (intent == IccRenderingIntent.AbsoluteColorimetric)
         {
@@ -68,7 +68,7 @@ internal static class IccIntentLink
         else if (blackPointCompensation)
         {
             (double X, double Y, double Z) blackIn = IccBlackPoint.Detect(source, intent);
-            (double X, double Y, double Z) blackOut = IccBlackPoint.DetectDestination(target, intent);
+            (double X, double Y, double Z) blackOut = target.DetectDestinationBlackPoint(intent);
             if (blackIn != blackOut)
             {
                 conversion = BlackPointCompensation(blackIn, blackOut);

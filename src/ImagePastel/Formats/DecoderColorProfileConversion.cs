@@ -5,6 +5,7 @@ using System;
 using System.Threading;
 using PinataLabs.ImagePastel.Advanced;
 using PinataLabs.ImagePastel.ColorManagement;
+using PinataLabs.ImagePastel.ColorManagement.Icc;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -34,7 +35,8 @@ internal static class DecoderColorProfileConversion
     /// <remarks>
     /// Nothing changes when the option is <see cref="ColorProfileConversion.None"/>, when metadata
     /// is ignored, when the image has no RGB or gray profile, when a profile is already the target,
-    /// or when the engine cannot use a profile (corrupt or not supported yet). A profile equivalent
+    /// or when the engine cannot use a profile (corrupt or not supported yet, or the profiles together
+    /// read more than <see cref="IccReadBudget"/> allows). A profile equivalent
     /// to sRGB (<see cref="IccProfile.IsSrgb"/>) converted to sRGB keeps the pixels as they are and
     /// only removes the profile. The image is disposed when this method throws.
     /// </remarks>
@@ -100,6 +102,7 @@ internal static class DecoderColorProfileConversion
     /// <param name="options">The decoder options.</param>
     /// <param name="source">The embedded profile, or <see langword="null"/>.</param>
     /// <param name="transform">The transform, or <see langword="null"/> when this returns <see langword="false"/>.</param>
+    /// <param name="target">The target of <paramref name="options"/>, for a decoder that builds more than one transform.</param>
     /// <returns>
     /// <see langword="false"/> when there is nothing to convert: the option is
     /// <see cref="ColorProfileConversion.None"/>, metadata is ignored, there is no source profile,
@@ -108,7 +111,7 @@ internal static class DecoderColorProfileConversion
     /// <exception cref="InvalidOperationException">The target profile is missing.</exception>
     /// <exception cref="InvalidImageContentException">The target profile is corrupt.</exception>
     /// <exception cref="NotSupportedException">The engine does not support the target profile.</exception>
-    public static bool TryCreateTransform(IColorProfileDecoderOptions options, IccProfile source, out IccColorTransform transform)
+    public static bool TryCreateTransform(IColorProfileDecoderOptions options, IccProfile source, out IccColorTransform transform, IccTransformTarget target = null)
     {
         transform = null;
         if (!IsRequested(options) || source is null)
@@ -116,13 +119,8 @@ internal static class DecoderColorProfileConversion
             return false;
         }
 
-        IccProfile target = GetTarget(options);
-        if (target is not null && IsTarget(source.ToByteArray(), target.ToByteArray()))
-        {
-            return false;
-        }
-
-        return TryBuild(source, target, out transform);
+        target ??= GetTarget(options);
+        return !target.HasBytesOf(source) && TryBuild(source, target, out transform);
     }
 
     /// <summary>
@@ -136,6 +134,7 @@ internal static class DecoderColorProfileConversion
     /// The transform, from ink amounts (0 = no ink, 1 = full ink) to the target's colors, or
     /// <see langword="null"/> when this returns <see langword="false"/>.
     /// </param>
+    /// <param name="target">The target of <paramref name="options"/>, for a decoder that builds more than one transform.</param>
     /// <returns>
     /// <see langword="false"/> when the formula stays: as for <see cref="TryCreateTransform"/>, or
     /// when the source profile is not a CMYK profile.
@@ -143,9 +142,9 @@ internal static class DecoderColorProfileConversion
     /// <exception cref="InvalidOperationException">The target profile is missing.</exception>
     /// <exception cref="InvalidImageContentException">The target profile is corrupt.</exception>
     /// <exception cref="NotSupportedException">The engine does not support the target profile.</exception>
-    public static bool TryCreateCmykTransform(IColorProfileDecoderOptions options, IccProfile source, out IccColorTransform transform)
+    public static bool TryCreateCmykTransform(IColorProfileDecoderOptions options, IccProfile source, out IccColorTransform transform, IccTransformTarget target = null)
     {
-        if (TryCreateTransform(options, source, out transform) && transform.SourceColorSpace == IccColorSpaceType.Cmyk)
+        if (TryCreateTransform(options, source, out transform, target) && transform.SourceColorSpace == IccColorSpaceType.Cmyk)
         {
             return true;
         }
@@ -171,40 +170,40 @@ internal static class DecoderColorProfileConversion
     /// </summary>
     /// <param name="options">The decoder options.</param>
     /// <returns>The profile.</returns>
-    public static IccProfile GetConvertedProfile(IColorProfileDecoderOptions options) => GetTarget(options)?.DeepClone();
+    public static IccProfile GetConvertedProfile(IColorProfileDecoderOptions options) => GetTarget(options).CreateCopy();
 
-    private static IccProfile GetTarget(IColorProfileDecoderOptions options)
+    /// <summary>
+    /// Gets the target the options ask for.
+    /// </summary>
+    /// <param name="options">The decoder options.</param>
+    /// <returns>The target.</returns>
+    /// <exception cref="InvalidOperationException">The target profile is missing.</exception>
+    public static IccTransformTarget GetTarget(IColorProfileDecoderOptions options)
     {
         if (options.ColorProfileConversion != ColorProfileConversion.ToTargetProfile)
         {
-            return null;
+            return new IccTransformTarget(null);
         }
 
-        return options.ColorProfileConversionTarget
-            ?? throw new InvalidOperationException($"{nameof(ColorProfileConversion)} is {nameof(ColorProfileConversion.ToTargetProfile)}, but {nameof(IColorProfileDecoderOptions.ColorProfileConversionTarget)} is null.");
+        return new IccTransformTarget(options.ColorProfileConversionTarget
+            ?? throw new InvalidOperationException($"{nameof(ColorProfileConversion)} is {nameof(ColorProfileConversion.ToTargetProfile)}, but {nameof(IColorProfileDecoderOptions.ColorProfileConversionTarget)} is null."));
     }
-
-    // A profile with the target's bytes needs no conversion. This also skips images whose samples a
-    // decoder has already converted (CMYK) and given the target profile.
-    private static bool IsTarget(byte[] source, byte[] target)
-        => target is not null && source.AsSpan().SequenceEqual(target);
 
     // Builds the transform from a source profile that is not the target. The source is the problem
     // when this fails, unless the target is.
-    private static bool TryBuild(IccProfile source, IccProfile target, out IccColorTransform transform)
+    private static bool TryBuild(IccProfile source, IccTransformTarget target, out IccColorTransform transform)
     {
         try
         {
-            transform = new IccColorTransform(source, target);
+            transform = IccColorTransform.Create(source, target, new IccColorTransformOptions());
         }
         catch (Exception ex) when (ex is InvalidImageContentException or NotSupportedException or InvalidIccProfileException)
         {
             // The image keeps its profile when that profile is the problem. A target the engine
-            // cannot use is the caller's mistake, so that is reported. A decode stops at the first
-            // profile that fails, so this check runs at most once per decode.
-            if (target is not null)
+            // cannot use is the caller's mistake, so that is reported.
+            if (target.Profile is not null)
             {
-                CheckTarget(new IccColorTransform(null, target));
+                CheckTarget(IccColorTransform.Create(null, target, new IccColorTransformOptions()));
             }
 
             transform = null;
@@ -228,9 +227,10 @@ internal static class DecoderColorProfileConversion
     // The transform for a frame's profile: null when the profile cannot be used, NoConversion when it is
     // the target, or NoPixelChange for an sRGB-equivalent profile on the way to sRGB, whose pixels
     // already hold the target's colors.
-    private static IccColorTransform CreateFrameTransform(IccProfile source, IccProfile target)
+    private static IccColorTransform CreateFrameTransform(IccProfile source, IccTransformTarget target)
     {
-        if (IsTarget(source.ToByteArray(), target?.ToByteArray()))
+        // This also skips images whose samples a decoder has already converted (CMYK) and given the target profile.
+        if (target.HasBytesOf(source))
         {
             return NoConversion;
         }
@@ -248,7 +248,7 @@ internal static class DecoderColorProfileConversion
         }
 
         // The transform reads the profile first, so a corrupt profile has been rejected before IsSrgb reads its tags.
-        return target is null && source.IsSrgb() ? NoPixelChange : transform;
+        return target.Profile is null && source.IsSrgb() ? NoPixelChange : transform;
     }
 
     private static void Convert<TPixel>(Image<TPixel> image, IColorProfileDecoderOptions options, CancellationToken cancellationToken)
@@ -267,14 +267,14 @@ internal static class DecoderColorProfileConversion
             perFrame |= frame.Metadata.IccProfile is not null;
         }
 
-        IccProfile target = GetTarget(options);
+        IccTransformTarget target = GetTarget(options);
 
         // TIFF frames hold separate but usually equal profiles, so transforms are shared by profile bytes.
         IccTransformCache built = new();
         IccColorTransform GetTransform(ImageFrame<TPixel> frame)
         {
             IccProfile source = perFrame ? frame.Metadata.IccProfile : image.Metadata.IccProfile;
-            return source is null ? NoConversion : built.GetOrCreate(source, () => CreateFrameTransform(source, target));
+            return source is null ? NoConversion : built.GetOrCreate(source, profile => CreateFrameTransform(profile, target));
         }
 
         // Build every transform before any pixel changes, so a profile the engine cannot use leaves the whole image as it is.
@@ -295,6 +295,7 @@ internal static class DecoderColorProfileConversion
             return;
         }
 
+        built.EndFirstPass();
         Configuration configuration = image.GetConfiguration();
         foreach (ImageFrame<TPixel> frame in image.Frames)
         {
@@ -311,12 +312,12 @@ internal static class DecoderColorProfileConversion
 
             if (perFrame)
             {
-                frame.Metadata.IccProfile = GetConvertedProfile(options);
+                frame.Metadata.IccProfile = target.CreateCopy();
                 frame.Metadata.ExifProfile?.RemoveValue(ExifTag.IccProfile);
             }
         }
 
-        image.Metadata.IccProfile = perFrame ? image.Frames.RootFrame.Metadata.IccProfile : GetConvertedProfile(options);
+        image.Metadata.IccProfile = perFrame ? image.Frames.RootFrame.Metadata.IccProfile : target.CreateCopy();
     }
 
     private sealed class ConvertVisitor : IImageVisitor

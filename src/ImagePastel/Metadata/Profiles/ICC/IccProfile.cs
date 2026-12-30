@@ -27,6 +27,16 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     private IccProfileHeader header;
 
     /// <summary>
+    /// The budget to read the entries from, or null when only the limit of this profile applies.
+    /// </summary>
+    private IccReadBudget readBudget;
+
+    /// <summary>
+    /// The backing field for <see cref="UnsharedLength"/>, or null for the length of the data.
+    /// </summary>
+    private int? unsharedLength;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="IccProfile"/> class.
     /// </summary>
     public IccProfile()
@@ -62,6 +72,7 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
         Guard.NotNull(other, nameof(other));
 
         this.data = other.ToByteArray();
+        this.unsharedLength = other.unsharedLength;
     }
 
     /// <summary>
@@ -137,6 +148,12 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     }
 
     /// <summary>
+    /// Gets the number of bytes of the profile that no other profile of the same file counts too. The pages of a TIFF
+    /// can store the bytes of many profiles once, so the lengths of the profiles can add up to far more than the file.
+    /// </summary>
+    internal int UnsharedLength => this.unsharedLength ?? this.data?.Length ?? 0;
+
+    /// <summary>
     /// Finds the tag with the given signature and returns its data as <typeparamref name="T"/>.
     /// </summary>
     /// <remarks>
@@ -207,6 +224,28 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
 
     /// <inheritdoc/>
     public IccProfile DeepClone() => new IccProfile(this);
+
+    /// <summary>
+    /// Gets a profile to read the entries from for a conversion. The entries can take many times the memory of the
+    /// profile, so they are not kept in this instance, which can live as long as the image.
+    /// </summary>
+    /// <param name="budget">The budget to read the entries from, or <see langword="null"/>.</param>
+    /// <returns>This instance when it has its entries already; otherwise a new one with the same data and header.</returns>
+    internal IccProfile ForConversion(IccReadBudget budget)
+        => this.entries is not null || this.data is null
+            ? this
+            : new IccProfile(this.data) { header = this.header, readBudget = budget, unsharedLength = this.unsharedLength };
+
+    /// <summary>
+    /// Sets <see cref="UnsharedLength"/>, so that all profiles of a file together have at most the length of the file.
+    /// </summary>
+    /// <param name="remaining">The length of the file, less what the profiles before this one took from it.</param>
+    internal void TakeUnsharedLength(ref long remaining)
+    {
+        int length = (int)Math.Min(this.data.Length, remaining);
+        this.unsharedLength = length;
+        remaining -= length;
+    }
 
     /// <summary>
     /// Calculates the MD5 hash value of an ICC profile
@@ -354,6 +393,8 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
         }
 
         var reader = new IccReader();
-        this.entries = reader.ReadTagData(this.data);
+        this.readBudget?.AddProfile(this.UnsharedLength);
+        this.entries = reader.ReadTagData(this.data, out long cost);
+        this.readBudget?.Charge(cost);
     }
 }

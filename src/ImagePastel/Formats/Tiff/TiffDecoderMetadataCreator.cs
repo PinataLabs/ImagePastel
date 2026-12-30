@@ -20,7 +20,7 @@ namespace PinataLabs.ImagePastel.Formats.Tiff;
 /// </summary>
 internal static class TiffDecoderMetadataCreator
 {
-    public static ImageMetadata Create<TPixel>(List<ImageFrame<TPixel>> frames, bool ignoreMetadata, ByteOrder byteOrder, bool isBigTiff)
+    public static ImageMetadata Create<TPixel>(List<ImageFrame<TPixel>> frames, bool ignoreMetadata, ByteOrder byteOrder, bool isBigTiff, long fileLength)
         where TPixel : unmanaged, IPixel<TPixel>
     {
         if (frames.Count < 1)
@@ -35,6 +35,7 @@ internal static class TiffDecoderMetadataCreator
             for (int i = 0; i < frames.Count; i++)
             {
                 SetFrameProfiles(frames[i].Metadata, frames[i].Metadata.GetTiffMetadata().PhotometricInterpretation);
+                frames[i].Metadata.GetTiffMetadata().EmbeddedIccProfile?.TakeUnsharedLength(ref fileLength);
             }
 
             SetImageProfiles(imageMetaData, frames[0].Metadata);

@@ -46,13 +46,18 @@ internal sealed partial class IccDataReader
     public IccDataReader(byte[] data)
     {
         this.data = data ?? throw new ArgumentNullException(nameof(data));
-        this.remainingBytes = Math.Clamp(data.Length * ReadsPerByte, MinReadLimit, MaxReadLimit);
+        this.remainingBytes = GetReadLimit(data.Length);
     }
 
     /// <summary>
     /// Gets the length in bytes of the raw data
     /// </summary>
     public int DataLength => this.data.Length;
+
+    /// <summary>
+    /// Gets the number of bytes counted against the read limit
+    /// </summary>
+    public long BytesRead => GetReadLimit(this.data.Length) - this.remainingBytes;
 
     /// <summary>
     /// Sets the reading position to the given value
@@ -62,6 +67,8 @@ internal sealed partial class IccDataReader
     {
         this.currentIndex = Numerics.Clamp(index, 0, this.data.Length);
     }
+
+    private static long GetReadLimit(int length) => Math.Clamp(length * ReadsPerByte, MinReadLimit, MaxReadLimit);
 
     /// <summary>
     /// Returns the current <see cref="currentIndex"/> without increment and adds the given increment
