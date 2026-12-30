@@ -1095,50 +1095,16 @@ internal sealed class JpegDecoderCore : IRawJpegData, IImageDecoderInternals
         ReadOnlySpan<byte> blockDataSpan = this.photoshopData.ToArray();
         this.photoshopData = null;
 
-        // A block is the 8BIM marker, a two byte ID, the name, the data size in four bytes and the data.
-        while (blockDataSpan.Length > 12 && ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
+        while (PhotoshopImageResources.TryReadNext(ref blockDataSpan, out ushort id, out ReadOnlySpan<byte> data))
         {
-            bool isIptc = ProfileResolver.IsProfile(blockDataSpan.Slice(4), ProfileResolver.AdobeIptcMarker);
-            int resourceDataSizeIdx = 6 + ReadImageResourceNameLength(blockDataSpan.Slice(6));
-            if (blockDataSpan.Length < resourceDataSizeIdx + 4)
-            {
-                break;
-            }
-
-            int resourceDataSize = BinaryPrimitives.ReadInt32BigEndian(blockDataSpan.Slice(resourceDataSizeIdx));
-            blockDataSpan = blockDataSpan.Slice(resourceDataSizeIdx + 4);
-            if (resourceDataSize < 0 || resourceDataSize > blockDataSpan.Length)
-            {
-                // Not enough data or the resource data size is wrong.
-                break;
-            }
-
-            if (isIptc && resourceDataSize > 0)
+            if (id == PhotoshopImageResources.Iptc && !data.IsEmpty)
             {
                 this.hasIptc = true;
-                this.iptcData = blockDataSpan.Slice(0, resourceDataSize).ToArray();
+                this.iptcData = data.ToArray();
                 break;
-            }
-
-            blockDataSpan = blockDataSpan.Slice(resourceDataSize);
-
-            // Odd data has a pad byte that the data size does not count. Some writers may leave it out.
-            if ((resourceDataSize & 1) != 0
-                && blockDataSpan.Length > 0
-                && !ProfileResolver.IsProfile(blockDataSpan, ProfileResolver.AdobeImageResourceBlockMarker))
-            {
-                blockDataSpan = blockDataSpan.Slice(1);
             }
         }
     }
-
-    /// <summary>
-    /// Reads the size of the adobe image resource block name: a Pascal string (padded to make size even).
-    /// </summary>
-    /// <param name="nameSpan">The span starting at the length byte of the name.</param>
-    /// <returns>The size of the name, with its length byte and padding.</returns>
-    [MethodImpl(InliningOptions.ShortMethod)]
-    private static int ReadImageResourceNameLength(ReadOnlySpan<byte> nameSpan) => (nameSpan[0] + 2) & ~1;
 
     /// <summary>
     /// Processes the application header containing the Adobe identifier

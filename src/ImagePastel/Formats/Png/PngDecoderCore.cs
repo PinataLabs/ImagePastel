@@ -5,7 +5,6 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
@@ -34,6 +33,11 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     // The JPEG XL decoder's cap on an Exif or XMP box (JxlContainer.BlockSizeLimit). Deflate expands data
     // up to about a thousand times, so without a cap a 1 MB file of text chunks inflated to gigabytes.
     private const int MaxInflatedMetadataBytes = 64 << 20;
+
+    /// <summary>
+    /// The largest profile size <see cref="IccProfile.CheckIsValid"/> accepts.
+    /// </summary>
+    internal const int MaxIccProfileSize = 50_000_000;
 
     /// <summary>
     /// Reusable buffer.
@@ -76,6 +80,11 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// The cICP, sRGB, cHRM and gAMA chunks read before the image data.
     /// </summary>
     private readonly PngColorSpaceChunks colorSpaceChunks = new();
+
+    /// <summary>
+    /// The profiles of the text chunks that are not the standard place for a profile.
+    /// </summary>
+    private readonly PngLegacyProfiles legacyProfiles = new();
 
     /// <summary>
     /// The stream to decode from.
@@ -234,10 +243,10 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
                             this.AssignTransparentMarkers(alpha, pngMetadata);
                             break;
                         case PngChunkType.Text:
-                            this.ReadTextChunk(metadata, pngMetadata, chunk.Data.GetSpan());
+                            this.ReadTextChunk(pngMetadata, chunk.Data.GetSpan());
                             break;
                         case PngChunkType.CompressedText:
-                            this.ReadCompressedTextChunk(metadata, pngMetadata, chunk.Data.GetSpan());
+                            this.ReadCompressedTextChunk(pngMetadata, chunk.Data.GetSpan());
                             break;
                         case PngChunkType.InternationalText:
                             this.ReadInternationalTextChunk(metadata, chunk.Data.GetSpan());
@@ -278,6 +287,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
                 PngThrowHelper.ThrowNoData();
             }
 
+            this.SetLegacyProfiles(metadata);
             this.SetPixelProfile(metadata);
             return image;
         }
@@ -374,7 +384,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
                                 break;
                             }
 
-                            this.ReadTextChunk(metadata, pngMetadata, chunk.Data.GetSpan());
+                            this.ReadTextChunk(pngMetadata, chunk.Data.GetSpan());
                             break;
                         case PngChunkType.CompressedText:
                             if (this.colorMetadataOnly)
@@ -383,7 +393,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
                                 break;
                             }
 
-                            this.ReadCompressedTextChunk(metadata, pngMetadata, chunk.Data.GetSpan());
+                            this.ReadCompressedTextChunk(pngMetadata, chunk.Data.GetSpan());
                             break;
                         case PngChunkType.InternationalText:
                             if (this.colorMetadataOnly)
@@ -444,6 +454,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
             EOF:
             this.VerifySize();
 
+            this.SetLegacyProfiles(metadata);
             this.SetPixelProfile(metadata);
             return new ImageInfo(new PixelTypeInfo(this.CalculateBitsPerPixel()), this.header.Width, this.header.Height, metadata);
         }
@@ -585,13 +596,28 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         // The PNG specification requires a gray iCCP profile for a grayscale image and an RGB one
         // otherwise; any other profile is ignored, so the other chunks apply.
         bool gray = this.pngColorType is PngColorType.Grayscale or PngColorType.GrayscaleWithAlpha;
-        IccProfile embeddedProfile = metadata.IccProfile;
-        if (embeddedProfile is not null && !DecoderColorProfileConversion.CanBePixelProfile(embeddedProfile, gray))
+        IccProfile UsableOrNull(IccProfile profile)
+            => profile is not null && DecoderColorProfileConversion.CanBePixelProfile(profile, gray) ? profile : null;
+
+        metadata.IccProfile = this.colorSpaceChunks.GetPixelProfile(
+            UsableOrNull(metadata.IccProfile),
+            UsableOrNull(this.legacyProfiles.Icc),
+            gray);
+    }
+
+    /// <summary>
+    /// Sets the Exif, XMP and IPTC that only the legacy text chunks have.
+    /// </summary>
+    /// <param name="metadata">The metadata, with the profiles of the standard chunks.</param>
+    private void SetLegacyProfiles(ImageMetadata metadata)
+    {
+        foreach (ExifProfile exif in this.legacyProfiles.Exif)
         {
-            embeddedProfile = null;
+            this.MergeOrSetExifProfile(metadata, exif, replaceExistingKeys: false);
         }
 
-        metadata.IccProfile = this.colorSpaceChunks.GetPixelProfile(embeddedProfile, gray);
+        metadata.XmpProfile ??= this.legacyProfiles.Xmp;
+        metadata.IptcProfile ??= this.legacyProfiles.Iptc;
     }
 
     /// <summary>
@@ -1208,10 +1234,9 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// <summary>
     /// Reads a text chunk containing image properties from the data.
     /// </summary>
-    /// <param name="baseMetadata">The <see cref="ImageMetadata"/> object.</param>
     /// <param name="metadata">The metadata to decode to.</param>
     /// <param name="data">The <see cref="T:Span"/> containing the data.</param>
-    private void ReadTextChunk(ImageMetadata baseMetadata, PngMetadata metadata, ReadOnlySpan<byte> data)
+    private void ReadTextChunk(PngMetadata metadata, ReadOnlySpan<byte> data)
     {
         if (this.ignoreMetadata)
         {
@@ -1233,15 +1258,9 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         }
 
         ReadOnlySpan<byte> textBytes = data.Slice(zeroIndex + 1);
-        if (this.TryReadLegacyXmp(baseMetadata, keywordBytes, name, textBytes))
+        if (!this.legacyProfiles.TryRead(name, textBytes, isCutShort: false))
         {
-            return;
-        }
-
-        string value = PngConstants.Encoding.GetString(textBytes);
-
-        if (!this.TryReadTextChunkMetadata(baseMetadata, name, value))
-        {
+            string value = PngConstants.Encoding.GetString(textBytes);
             metadata.TextData.Add(new PngTextData(name, value, string.Empty, string.Empty));
         }
     }
@@ -1249,10 +1268,9 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// <summary>
     /// Reads the compressed text chunk. Contains a uncompressed keyword and a compressed text string.
     /// </summary>
-    /// <param name="baseMetadata">The <see cref="ImageMetadata"/> object.</param>
     /// <param name="metadata">The metadata to decode to.</param>
     /// <param name="data">The <see cref="T:Span"/> containing the data.</param>
-    private void ReadCompressedTextChunk(ImageMetadata baseMetadata, PngMetadata metadata, ReadOnlySpan<byte> data)
+    private void ReadCompressedTextChunk(PngMetadata metadata, ReadOnlySpan<byte> data)
     {
         if (this.ignoreMetadata)
         {
@@ -1286,259 +1304,17 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
 
         ReadOnlySpan<byte> compressedData = data.Slice(zeroIndex + 2);
 
-        if (!this.TryInflateMetadata(compressedData, MaxInflatedMetadataBytes, null, out ArraySegment<byte> textBytes) ||
-            this.TryReadLegacyXmp(baseMetadata, keywordBytes, name, textBytes))
+        if (!this.TryInflateMetadata(compressedData, MaxInflatedMetadataBytes, null, out ArraySegment<byte> textBytes))
         {
             return;
         }
 
-        string value = PngConstants.Encoding.GetString(textBytes.Array, textBytes.Offset, textBytes.Count);
-
-        if (!this.TryReadTextChunkMetadata(baseMetadata, name, value))
+        if (!this.legacyProfiles.TryRead(name, textBytes, IsCutShort(compressedData, textBytes)))
         {
+            string value = PngConstants.Encoding.GetString(textBytes);
             metadata.TextData.Add(new PngTextData(name, value, string.Empty, string.Empty));
         }
     }
-
-    /// <summary>
-    /// Checks if the given text chunk is actually storing parsable metadata.
-    /// </summary>
-    /// <param name="baseMetadata">The <see cref="ImageMetadata"/> object to store the parsed metadata in.</param>
-    /// <param name="chunkName">The name of the text chunk.</param>
-    /// <param name="chunkText">The contents of the text chunk.</param>
-    /// <returns>True if metadata was successfully parsed from the text chunk. False if the
-    /// text chunk was not identified as metadata, and should be stored in the metadata
-    /// object unmodified.</returns>
-    private bool TryReadTextChunkMetadata(ImageMetadata baseMetadata, string chunkName, string chunkText)
-    {
-        if (chunkName.Equals("Raw profile type exif", StringComparison.OrdinalIgnoreCase) &&
-            this.TryReadLegacyExifTextChunk(baseMetadata, chunkText))
-        {
-            // Successfully parsed legacy exif data from text
-            return true;
-        }
-
-        // TODO: "Raw profile type iptc", potentially others?
-
-        // No special chunk data identified
-        return false;
-    }
-
-    /// <summary>
-    /// Reads exif data encoded into a text chunk with the name "raw profile type exif".
-    /// This method was used by ImageMagick, exiftool, exiv2, digiKam, etc, before the
-    /// 2017 update to png that allowed a true exif chunk.
-    /// </summary>
-    /// <param name="metadata">The <see cref="ImageMetadata"/> to store the decoded exif tags into.</param>
-    /// <param name="data">The contents of the "raw profile type exif" text chunk.</param>
-    private bool TryReadLegacyExifTextChunk(ImageMetadata metadata, string data)
-    {
-        ReadOnlySpan<char> dataSpan = data.AsSpan();
-        dataSpan = dataSpan.TrimStart();
-
-        if (dataSpan.Length < 4 || !StringEqualsInsensitive(dataSpan.Slice(0, 4), "exif".AsSpan()))
-        {
-            // "exif" identifier is missing from the beginning of the text chunk
-            return false;
-        }
-
-        // Skip to the data length
-        dataSpan = dataSpan.Slice(4).TrimStart();
-        int dataLengthEnd = dataSpan.IndexOf('\n');
-        if (dataLengthEnd < 0 || !TryParseInt32(dataSpan.Slice(0, dataLengthEnd), out int dataLength))
-        {
-            // The data length is missing, unterminated or not a number
-            return false;
-        }
-
-        // Skip to the hex-encoded data
-        dataSpan = dataSpan.Slice(dataLengthEnd).Trim();
-
-        // Sequence of bytes for the exif header ("Exif" ASCII and two zero bytes).
-        // This doesn't actually allocate.
-        ReadOnlySpan<byte> exifHeader = new byte[] { 0x45, 0x78, 0x69, 0x66, 0x00, 0x00 };
-
-        if (dataLength < exifHeader.Length)
-        {
-            // Not enough room for the required exif header, this data couldn't possibly be valid
-            return false;
-        }
-
-        if (dataLength > dataSpan.Length / 2)
-        {
-            // Each byte takes two hex digits, so the text is too short to hold the declared length
-            return false;
-        }
-
-        // Parse the hex-encoded data into the byte array we are going to hand off to ExifProfile
-        byte[] exifBlob = new byte[dataLength - exifHeader.Length];
-
-        try
-        {
-            // Check for the presence of the exif header in the hex-encoded binary data
-            byte[] tempExifBuf = exifBlob;
-            if (exifBlob.Length < exifHeader.Length)
-            {
-                // Need to allocate a temporary array, this should be an extremely uncommon (TODO: impossible?) case
-                tempExifBuf = new byte[exifHeader.Length];
-            }
-
-            HexConverter.HexStringToBytes(dataSpan.Slice(0, exifHeader.Length * 2), tempExifBuf);
-            if (!tempExifBuf.AsSpan().Slice(0, exifHeader.Length).SequenceEqual(exifHeader))
-            {
-                // Exif header in the hex data is not valid
-                return false;
-            }
-
-            // Skip over the exif header we just tested
-            dataSpan = dataSpan.Slice(exifHeader.Length * 2);
-            dataLength -= exifHeader.Length;
-
-            // Load the hex-encoded data, one line at a time
-            int i = 0;
-            while (i < dataLength)
-            {
-                ReadOnlySpan<char> lineSpan = dataSpan;
-
-                int newlineIndex = dataSpan.IndexOf('\n');
-                if (newlineIndex != -1)
-                {
-                    lineSpan = dataSpan.Slice(0, newlineIndex);
-                }
-
-                i += HexConverter.HexStringToBytes(lineSpan, exifBlob.AsSpan().Slice(i));
-
-                if (newlineIndex == -1)
-                {
-                    // That was the last line
-                    break;
-                }
-
-                dataSpan = dataSpan.Slice(newlineIndex + 1);
-            }
-
-            if (i < dataLength)
-            {
-                // The hex data ends before the declared length
-                return false;
-            }
-        }
-        catch
-        {
-            return false;
-        }
-
-        this.MergeOrSetExifProfile(metadata, new ExifProfile(exifBlob), replaceExistingKeys: false);
-        return true;
-    }
-
-    /// <summary>
-    /// Reads XMP from a text chunk other than the standard iTXt chunk, unless the image already has XMP.
-    /// </summary>
-    /// <param name="metadata">The <see cref="ImageMetadata"/> to store the XMP in.</param>
-    /// <param name="keywordBytes">The keyword of the chunk.</param>
-    /// <param name="keyword">The decoded keyword of the chunk.</param>
-    /// <param name="text">The text of the chunk, inflated.</param>
-    /// <returns>
-    /// True if the keyword is one for XMP, also if the text holds no readable XMP. The chunk must then not be
-    /// kept as text, or the encoder would write XMP that the caller cannot see in the profile.
-    /// </returns>
-    private bool TryReadLegacyXmp(ImageMetadata metadata, ReadOnlySpan<byte> keywordBytes, string keyword, ReadOnlySpan<byte> text)
-    {
-        if (keyword.Equals("Raw profile type xmp", StringComparison.OrdinalIgnoreCase))
-        {
-            text = ReadRawProfile(text);
-        }
-        else if (!this.IsXmpTextData(keywordBytes))
-        {
-            return false;
-        }
-
-        if (metadata.XmpProfile is null && !text.IsEmpty)
-        {
-            metadata.XmpProfile = new XmpProfile(text.ToArray());
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Reads the text of a "Raw profile type" chunk: a line with the name of the profile, a line with its length,
-    /// and its bytes as hexadecimal digits with white space between them.
-    /// </summary>
-    /// <param name="text">The text of the chunk.</param>
-    /// <returns>
-    /// The bytes before the first character that is not a hexadecimal digit. The stated length is ignored, as in
-    /// ExifTool, so that a wrong one does not hide the profile.
-    /// </returns>
-    private static ReadOnlySpan<byte> ReadRawProfile(ReadOnlySpan<byte> text)
-    {
-        while (!text.IsEmpty && char.IsWhiteSpace((char)text[0]))
-        {
-            text = text.Slice(1);
-        }
-
-        for (int line = 0; line < 2; line++)
-        {
-            int lineEnd = text.IndexOf((byte)'\n');
-            if (lineEnd < 0)
-            {
-                return default;
-            }
-
-            text = text.Slice(lineEnd + 1);
-        }
-
-        byte[] profile = new byte[text.Length / 2];
-        int length = 0;
-        Span<char> digits = stackalloc char[2];
-        int digitCount = 0;
-        foreach (byte value in text)
-        {
-            char c = (char)value;
-            if (char.IsWhiteSpace(c))
-            {
-                continue;
-            }
-
-            if (!Uri.IsHexDigit(c))
-            {
-                break;
-            }
-
-            digits[digitCount++] = c;
-            if (digitCount == digits.Length)
-            {
-                length += HexConverter.HexStringToBytes(digits, profile.AsSpan(length));
-                digitCount = 0;
-            }
-        }
-
-        return profile.AsSpan(0, length);
-    }
-
-    /// <summary>
-    /// Compares two ReadOnlySpan&lt;char&gt;s in a case-insensitive method.
-    /// This is only needed because older frameworks are missing the extension method.
-    /// </summary>
-    /// <param name="span1">The first <see cref="Span{T}"/> to compare.</param>
-    /// <param name="span2">The second <see cref="Span{T}"/> to compare.</param>
-    /// <returns>True if the spans were identical, false otherwise.</returns>
-    private static bool StringEqualsInsensitive(ReadOnlySpan<char> span1, ReadOnlySpan<char> span2)
-    {
-#pragma warning disable IDE0022 // Use expression body for methods
-        return span1.Equals(span2, StringComparison.OrdinalIgnoreCase);
-#pragma warning restore IDE0022 // Use expression body for methods
-    }
-
-    /// <summary>
-    /// int.TryParse() a ReadOnlySpan&lt;char&gt; holding a non-negative decimal number.
-    /// </summary>
-    /// <param name="span">The characters to parse.</param>
-    /// <param name="value">The parsed <see cref="int"/>.</param>
-    /// <returns>True if the characters hold a number that fits in an <see cref="int"/>.</returns>
-    private static bool TryParseInt32(ReadOnlySpan<char> span, out int value)
-        => int.TryParse(span, NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out value);
 
     /// <summary>
     /// Sets the <see cref="ExifProfile"/> in <paramref name="metadata"/> to <paramref name="newProfile"/>,
@@ -1632,6 +1408,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         }
 
         ReadOnlySpan<byte> textBytes = data.Slice(translatedKeywordStartIdx + translatedKeywordLength + 1);
+        bool isCutShort = false;
         if (compressionFlag == 1)
         {
             if (!this.TryInflateMetadata(textBytes, MaxInflatedMetadataBytes, null, out ArraySegment<byte> uncompressed))
@@ -1639,14 +1416,15 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
                 return;
             }
 
+            isCutShort = IsCutShort(textBytes, uncompressed);
             textBytes = uncompressed;
         }
 
-        if (this.IsXmpTextData(keywordBytes))
+        if (IsXmpTextData(keywordBytes) && !isCutShort && !textBytes.IsEmpty)
         {
             metadata.XmpProfile = new XmpProfile(textBytes.ToArray());
         }
-        else if (!this.TryReadLegacyXmp(metadata, keywordBytes, keyword, textBytes))
+        else if (!this.legacyProfiles.TryRead(keyword, textBytes, isCutShort))
         {
             string value = PngConstants.TranslatedEncoding.GetString(textBytes);
             pngMetadata.TextData.Add(new PngTextData(keyword, value, language, translatedKeyword));
@@ -1702,14 +1480,13 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     /// <returns>True if the data was decompressed; false if it is corrupt or too large to be a profile.</returns>
     private bool TryUncompressIccProfile(ReadOnlySpan<byte> compressedData, out byte[] profileBytes)
     {
-        // The smallest and largest profile sizes IccProfile.CheckIsValid accepts. The upper bound limits
-        // the memory a small, highly compressed chunk can make the decoder allocate.
+        // The smallest profile size IccProfile.CheckIsValid accepts. The upper bound limits the memory a
+        // small, highly compressed chunk can make the decoder allocate.
         const int MinProfileSize = 128;
-        const int MaxProfileSize = 50_000_000;
 
         // The profile starts with its size, so stop as soon as that size cannot be valid.
         profileBytes = null;
-        if (!this.TryInflateMetadata(compressedData, MaxProfileSize, static size => size is >= MinProfileSize and < MaxProfileSize, out ArraySegment<byte> uncompressed))
+        if (!this.TryInflateMetadata(compressedData, MaxIccProfileSize, static size => size is >= MinProfileSize and < MaxIccProfileSize, out ArraySegment<byte> uncompressed))
         {
             return false;
         }
@@ -1775,6 +1552,16 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         uncompressed = new ArraySegment<byte>(output.GetBuffer(), 0, (int)output.Length);
         return true;
     }
+
+    /// <summary>
+    /// Gets whether zlib data ends early. The inflater then gives the bytes up to that point without an error, but
+    /// the data does not end with their checksum.
+    /// </summary>
+    /// <param name="compressedData">The zlib data.</param>
+    /// <param name="uncompressed">The inflated bytes.</param>
+    private static bool IsCutShort(ReadOnlySpan<byte> compressedData, ReadOnlySpan<byte> uncompressed)
+        => compressedData.Length < 4
+            || BinaryPrimitives.ReadUInt32BigEndian(compressedData.Slice(compressedData.Length - 4)) != Adler32.Calculate(uncompressed);
 
     /// <summary>
     /// Reads the next data chunk.
@@ -2022,7 +1809,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         return true;
     }
 
-    private bool IsXmpTextData(ReadOnlySpan<byte> keywordBytes) => keywordBytes.SequenceEqual(PngConstants.XmpKeyword);
+    private static bool IsXmpTextData(ReadOnlySpan<byte> keywordBytes) => keywordBytes.SequenceEqual(PngConstants.XmpKeyword);
 
     private void SwapScanlineBuffers()
     {
