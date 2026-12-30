@@ -162,6 +162,37 @@ public class EncoderFrameProfileTests
 
     [Theory]
     [MemberData(nameof(OtherFormats))]
+    public void Encode_ExtremeResolution_WritesTheNearestExifValue(string format)
+    {
+        using var image = new Image<Rgba32>(8, 8);
+        image.Metadata.ExifProfile = new ExifProfile();
+        image.Metadata.ExifProfile.SetValue(ExifTag.XResolution, new Rational(72));
+        image.Metadata.ExifProfile.SetValue(ExifTag.YResolution, new Rational(72));
+        image.Metadata.HorizontalResolution = 1e300;
+        image.Metadata.VerticalResolution = 42949672.91;
+
+        using Image<Rgba32> saved = SaveAndLoad(image, format);
+
+        ExifProfile exif = saved.Metadata.ExifProfile;
+        Assert.Equal(new Rational(uint.MaxValue), exif.GetValue(ExifTag.XResolution)?.Value);
+        Assert.Equal(new Rational(4294967291, 100), exif.GetValue(ExifTag.YResolution)?.Value);
+    }
+
+    [Fact]
+    public void Encode_Tiff_ExtremeResolution_WritesTheNearestValue()
+    {
+        using var image = new Image<Rgba32>(8, 8);
+        image.Metadata.HorizontalResolution = 1e300;
+        image.Metadata.VerticalResolution = 42949672.91;
+
+        using Image<Rgba32> saved = SaveAndLoad(image, "tiff");
+
+        Assert.Equal(uint.MaxValue, saved.Metadata.HorizontalResolution);
+        Assert.Equal(42949672.91, saved.Metadata.VerticalResolution);
+    }
+
+    [Theory]
+    [MemberData(nameof(OtherFormats))]
     public void Encode_FrameExifWithOnlyResolution_KeepsIt(string format)
     {
         using var image = new Image<Rgba32>(8, 8);
