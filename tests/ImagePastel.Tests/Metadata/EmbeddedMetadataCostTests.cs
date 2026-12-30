@@ -173,6 +173,9 @@ public class EmbeddedMetadataCostTests
     [InlineData("zTXt", "Comment\0\0")]
     [InlineData("zTXt", "Raw profile type exif\0\0")]
     [InlineData("iTXt", "Comment\0\u0001\0\0\0")]
+    [InlineData("zTXt", "XML:com.adobe.xmp\0\0")]
+    [InlineData("zTXt", "Raw profile type xmp\0\0")]
+    [InlineData("iTXt", "Raw profile type xmp\0\u0001\0\0\0")]
     [InlineData("iTXt", "XML:com.adobe.xmp\0\u0001\0\0\0")]
     public void Identify_TextChunkThatInflatesOverTheCap_IsDropped(string type, string header)
     {
@@ -239,6 +242,21 @@ public class EmbeddedMetadataCostTests
 
         Assert.Equal(xmp.Length, info.Metadata.XmpProfile?.ToByteArray().Length);
         Assert.Equal(textFits ? 1 : 0, info.Metadata.GetPngMetadata().TextData.Count);
+    }
+
+    // The packet is half as long as its hexadecimal text. The stated length allocates nothing.
+    [Fact]
+    public void Identify_RawXmpText_AllocatesInProportionToTheChunk()
+    {
+        const int PacketLength = 8 << 20;
+        byte[] hex = new byte[PacketLength * 2];
+        hex.AsSpan().Fill((byte)'4');
+        byte[] file = Png(Chunk("tEXt", [.. "Raw profile type xmp\0\nxmp\n2147483647\n"u8, .. hex]));
+
+        (IImageInfo info, long allocated) = IdentifyMeasured(file);
+
+        Assert.Equal(PacketLength, info.Metadata.XmpProfile?.ToByteArray().Length);
+        Assert.True(allocated < 64L << 20, $"Allocated {allocated} bytes.");
     }
 
     private static (IImageInfo Info, long Allocated) IdentifyMeasured(byte[] file)

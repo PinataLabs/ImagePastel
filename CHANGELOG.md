@@ -159,6 +159,8 @@
 
 - **Compressed XMP in a PNG is read into `XmpProfile`.** The decoder read only uncompressed XMP into the profile and put compressed XMP in `PngMetadata.TextData`. The XMP was lost when you saved the image in another format, and it stayed in a saved PNG after you set `XmpProfile` to `null`. Compressed XMP now gives the same `XmpProfile` as uncompressed XMP and is no longer in `TextData`. If a file has more than one XMP chunk, compressed or not, the last one is used ([#625](https://github.com/PinataLabs/ImagePastel/issues/625)).
 
+- **XMP in older PNG text chunks is read into `XmpProfile`.** Some PNG files hold XMP in a `tEXt` or `zTXt` chunk, or as hexadecimal text under the keyword `Raw profile type xmp`. The decoder put it in `PngMetadata.TextData`, so it stayed in a saved PNG after you set `XmpProfile` to `null`, and it was lost when you saved the image in another format. It is now in `XmpProfile` and no longer in `TextData`. XMP in the standard `iTXt` chunk is used first. If the hexadecimal text is damaged, `XmpProfile` has the bytes before the damage, and a chunk without readable XMP is dropped ([#638](https://github.com/PinataLabs/ImagePastel/issues/638)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
