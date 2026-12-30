@@ -43,11 +43,11 @@ internal class EntryReader : BaseExifReader
         }
         else
         {
-            this.ReadValues64(this.Values, ifdOffset);
+            this.ReadDirectory64(this.Values, ifdOffset);
             this.NextIfdOffset = this.ReadUInt64();
             this.CollectUnresolvedTags();
 
-            //// this.ReadSubIfd64(this.Values);
+            this.ReadSubIfd64(this.Values, TiffExifTags.IsImageDataTag);
         }
     }
 
@@ -121,6 +121,7 @@ internal class EntryReader : BaseExifReader
             IExifValue<byte> => ToSingle(numbers, ToByte),
             IExifValue<ushort> => ToSingle(numbers, ToUInt16),
             IExifValue<uint> or IExifValue<Number> => ToSingle(numbers, ToUInt32),
+            IExifValue<ulong> => ToSingle(numbers, ToUInt64),
             IExifValue<Rational> => ToSingle(numbers, ToRational),
 
             // Such a tag holds a block of data, which is not one byte per number if the entry has another type. LONG8 is read like LONG.
@@ -179,6 +180,8 @@ internal class EntryReader : BaseExifReader
     private static short? ToInt16(object number) => ToInteger(number) is >= short.MinValue and <= short.MaxValue and long n ? (short)n : null;
 
     private static uint? ToUInt32(object number) => ToInteger(number) is >= 0 and <= uint.MaxValue and long n ? (uint)n : null;
+
+    private static ulong? ToUInt64(object number) => ToInteger(number) is >= 0 and long n ? (ulong)n : null;
 
     private static Rational? ToRational(object number)
     {

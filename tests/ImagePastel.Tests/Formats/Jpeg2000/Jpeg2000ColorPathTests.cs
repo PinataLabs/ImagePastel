@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using PinataLabs.ImagePastel.ColorManagement;
@@ -489,6 +490,29 @@ public class Jpeg2000ColorPathTests
     }
 
     [Fact]
+    public void Layout_EqualPrecedence_PicksTheFirstColourSpecification()
+    {
+        Jpeg2000ColorMetadata metadata = Metadata([Enumerated(17, 0), Enumerated(12, 1), Enumerated(16, 1)]);
+
+        Jpeg2000ColorLayout layout = Jpeg2000ColorLayout.Create(metadata, 4);
+
+        Assert.Equal(Jpeg2000ColorKind.Cmyk, layout.Kind);
+    }
+
+    // Each specification that cannot be used started another scan of the list.
+    [Fact]
+    public void Layout_ManyUnusableColourSpecifications_ReadsEachAFixedNumberOfTimes()
+    {
+        const int Count = 1_000;
+        CountedList<Jpeg2000ColorSpecification> colors = new([.. Enumerable.Repeat(Enumerated(20), Count), Enumerated(17)]);
+
+        Jpeg2000ColorLayout layout = Jpeg2000ColorLayout.Create(new Jpeg2000ColorMetadata(colors, null, [], []), 1);
+
+        Assert.Equal(Jpeg2000ColorKind.Gray, layout.Kind);
+        Assert.InRange(colors.Reads, 1, 10 * Count);
+    }
+
+    [Fact]
     public void Layout_SkipsAnIccProfileThatIsNotValid()
     {
         Jpeg2000ColorMetadata metadata = Metadata([new Jpeg2000ColorSpecification(Jpeg2000ColorMethod.RestrictedIcc, 1, 0, 0, [1, 2, 3]), Enumerated(17, 0)]);
@@ -587,4 +611,33 @@ public class Jpeg2000ColorPathTests
     }
 
     private static int ScaleTo16(int value, int max) => (int)Math.Round(value * 65535.0 / max, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// A list that counts the reads of its items.
+    /// </summary>
+    private sealed class CountedList<T>(T[] items) : IReadOnlyList<T>
+    {
+        public long Reads { get; private set; }
+
+        public int Count => items.Length;
+
+        public T this[int index]
+        {
+            get
+            {
+                this.Reads++;
+                return items[index];
+            }
+        }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            for (int i = 0; i < items.Length; i++)
+            {
+                yield return this[i];
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => this.GetEnumerator();
+    }
 }

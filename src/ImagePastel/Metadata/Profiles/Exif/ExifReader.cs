@@ -227,6 +227,19 @@ internal abstract class BaseExifReader
     }
 
     /// <summary>
+    /// Reads the values of the BigTIFF directory whose sub-directories <see cref="ReadSubIfd64"/> reads next. A
+    /// sub-directory pointer back to this directory is not followed.
+    /// </summary>
+    /// <param name="values">The values.</param>
+    /// <param name="offset">The IFD offset.</param>
+    protected void ReadDirectory64(List<IExifValue> values, ulong offset)
+    {
+        (this.directoryOffsets ??= new HashSet<ulong>()).Add(offset);
+        this.Seek(offset);
+        this.ReadValues64(values, this.ReadUInt64(), null);
+    }
+
+    /// <summary>
     /// Reads the values to the values collection.
     /// </summary>
     /// <param name="values">The values.</param>
@@ -260,13 +273,43 @@ internal abstract class BaseExifReader
         }
     }
 
-    protected void ReadValues64(List<IExifValue> values, ulong offset)
+    /// <summary>
+    /// Reads the queued values of a BigTIFF directory, and then its sub-directories.
+    /// </summary>
+    /// <param name="values">The values.</param>
+    /// <param name="isRefused">Selects the tags that are not read from a sub-directory. They become invalid tags.</param>
+    protected void ReadSubIfd64(List<IExifValue> values, Predicate<ExifTag> isRefused)
     {
-        DebugGuard.MustBeLessThanOrEqualTo(offset, (ulong)this.data.Length, "By spec UInt64.MaxValue is supported, but .NET Stream.Length can Int64.MaxValue.");
+        if (this.subIfds is null)
+        {
+            return;
+        }
 
-        this.Seek(offset);
-        ulong count = this.ReadUInt64();
+        // The first value of a tag counts, so the values of the directory itself come first.
+        this.ReadBigValues(values);
 
+        // A sub-IFD can point to further sub-IFDs, which are added to the list while it is read.
+        for (int i = 0; i < this.subIfds.Count; i++)
+        {
+            if (this.subIfds[i] >= (ulong)this.data.Length)
+            {
+                continue;
+            }
+
+            this.Seek(this.subIfds[i]);
+            ulong count = this.ReadUInt64();
+
+            // A tag has 16 bits and is in a directory once, so with a larger count this is other data. Reading it
+            // could use up the budget, which fails the image.
+            if (count <= ushort.MaxValue)
+            {
+                this.ReadValues64(values, count, isRefused);
+            }
+        }
+    }
+
+    private void ReadValues64(List<IExifValue> values, ulong count, Predicate<ExifTag> isRefused)
+    {
         // Each entry is 20 bytes, and ReadValue64 reads nothing once fewer than that remain, so a count
         // beyond the entries the data holds would loop without advancing: up to 2^64 times.
         count = Math.Min(count, (ulong)Math.Max(0, this.data.Length - this.data.Position) / 20);
@@ -274,7 +317,7 @@ internal abstract class BaseExifReader
         Span<byte> offsetBuffer = stackalloc byte[8];
         for (ulong i = 0; i < count; i++)
         {
-            this.ReadValue64(values, offsetBuffer);
+            this.ReadValue64(values, offsetBuffer, isRefused);
         }
     }
 
@@ -519,7 +562,7 @@ internal abstract class BaseExifReader
     private bool IsFirstXmpPacket(ExifDataType dataType, uint numberOfComponents)
         => dataType is ExifDataType.Byte or ExifDataType.Undefined && numberOfComponents > 4 && this.BigValues.Count == 0;
 
-    private void ReadValue64(List<IExifValue> values, Span<byte> offsetBuffer)
+    private void ReadValue64(List<IExifValue> values, Span<byte> offsetBuffer, Predicate<ExifTag> isRefused)
     {
         if ((this.data.Length - this.data.Position) < 20)
         {
@@ -535,9 +578,10 @@ internal abstract class BaseExifReader
 
         this.TryReadSpan(offsetBuffer);
 
-        if (dataType == ExifDataType.Unknown)
+        var unknownTag = new UnkownExifTag(tag);
+        if (dataType == ExifDataType.Unknown || isRefused?.Invoke(unknownTag) == true)
         {
-            this.AddInvalidTag(new UnkownExifTag(tag));
+            this.AddInvalidTag(unknownTag);
             return;
         }
 
@@ -566,6 +610,10 @@ internal abstract class BaseExifReader
                 break;
             case ExifTagValue.TileByteCounts:
                 exifValue = new ExifLong8Array(ExifTagValue.TileByteCounts);
+                break;
+            case ExifTagValue.SubIFDOffset:
+            case ExifTagValue.GPSIFDOffset:
+                exifValue = new ExifLong8(tag);
                 break;
             default:
                 exifValue = ExifValues.Create(tag) ?? ExifValues.Create(tag, dataType, numberOfComponents);
