@@ -374,6 +374,7 @@ public class XmpProfileTests
     [Theory]
     [InlineData("utf-8")]
     [InlineData("utf-16")]
+    [InlineData("utf-32")]
     public void GetDocument_AtSizeLimit_Loads(string encoding)
     {
         XDocument document = new XmpProfile(PaddedXmp(encoding, 16 * 1024 * 1024)).GetDocument();
@@ -384,6 +385,7 @@ public class XmpProfileTests
     [Theory]
     [InlineData("utf-8", 1)]
     [InlineData("utf-16", 2)]
+    [InlineData("utf-32", 4)]
     public void GetDocument_AboveSizeLimit_Throws(string encoding, int extraBytes)
     {
         var profile = new XmpProfile(PaddedXmp(encoding, (16 * 1024 * 1024) + extraBytes));
@@ -427,7 +429,7 @@ public class XmpProfileTests
     {
         const string xml = "<x>\u0F00<a>one</a><b>\u0100</b></x>";
 
-        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32, Encoding.GetEncoding("utf-32BE") })
         {
             XDocument document = CreateProfile(xml + padding, encoding).GetDocument();
 
@@ -441,7 +443,7 @@ public class XmpProfileTests
     [InlineData("<a/>\0\u000F\n\0")]
     public void GetDocument_PaddingCharacterBeforeEnd_Throws(string xml)
     {
-        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32, Encoding.GetEncoding("utf-32BE") })
         {
             Assert.Throws<XmlException>(() => CreateProfile(xml, encoding).GetDocument());
         }
@@ -455,6 +457,7 @@ public class XmpProfileTests
     [InlineData(new byte[] { 0xFF, 0xFE })]
     [InlineData(new byte[] { 0xFE, 0xFF, 0 })]
     [InlineData(new byte[] { 0xFF, 0xFE, 0, 0, 0 })]
+    [InlineData(new byte[] { 0, 0, 0xFE, 0xFF, 0 })]
     public void GetDocument_NoText_Throws(byte[] data)
         => Assert.Throws<XmlException>(() => new XmpProfile(data).GetDocument());
 
@@ -468,18 +471,41 @@ public class XmpProfileTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void GetDocument_Utf16_HasSameLimits(bool bigEndian)
+    [MemberData(nameof(UnicodeEncodings))]
+    public void GetDocument_EachEncoding_GivesSameDocument(string name, bool byteOrderMark)
     {
-        var encoding = new UnicodeEncoding(bigEndian, byteOrderMark: true);
+        const string xml = "<?xpacket begin='\uFEFF'?><x:a xmlns:x='u' b='\u0100'>\u00E9 \u4E2D \U0001F600 \u3E00</x:a><?xpacket end='w'?>";
+        foreach (string declaration in new[] { string.Empty, $"<?xml version='1.0' encoding='{name}'?>" })
+        {
+            XDocument expected = CreateProfile(declaration + xml).GetDocument();
+            byte[] data = EncodeXmp(declaration + xml, name, byteOrderMark);
 
-        Assert.Equal(256, CreateProfile(NestedXml(256), encoding).GetDocument().Descendants().Count());
+            // Zero bytes after the packet are not always a whole number of characters.
+            for (int zeroBytes = 0; zeroBytes <= 9; zeroBytes++)
+            {
+                XDocument actual = new XmpProfile(data.Concat(new byte[zeroBytes]).ToArray()).GetDocument();
 
-        XmlException exception = Assert.Throws<XmlException>(() => CreateProfile(NestedXml(257), encoding).GetDocument());
-        Assert.Contains("256", exception.Message);
+                Assert.True(XNode.DeepEquals(expected, actual));
+                Assert.Equal(expected.Declaration?.ToString(), actual.Declaration?.ToString());
+            }
+        }
+    }
 
-        Assert.Throws<XmlException>(() => CreateProfile("<!DOCTYPE a><a/>", encoding).GetDocument());
+    [Theory]
+    [MemberData(nameof(UnicodeEncodings))]
+    public void GetDocument_EachEncoding_HasSameLimits(string name, bool byteOrderMark)
+    {
+        Assert.Equal(256, Load(NestedXml(256)).Descendants().Count());
+        Assert.Contains("256", Assert.Throws<XmlException>(() => Load(NestedXml(257))).Message);
+
+        Assert.Equal(1024, Load(NamespaceXml(1024)).Root.Name.NamespaceName.Length);
+        Assert.Contains("1024", Assert.Throws<XmlException>(() => Load(NamespaceXml(1025))).Message);
+
+        Assert.Contains("DTD", Assert.Throws<XmlException>(() => Load("<!DOCTYPE a><a/>")).Message);
+
+        XDocument Load(string xml) => new XmpProfile(EncodeXmp(xml, name, byteOrderMark).Append((byte)0).ToArray()).GetDocument();
+
+        static string NamespaceXml(int length) => $"<a xmlns='{new string('n', length)}'/>";
     }
 
     [Theory]
@@ -507,10 +533,8 @@ public class XmpProfileTests
     public void WritingGif_ConvertsXmpToUtf8(string name, bool byteOrderMark)
     {
         const string xml = "<?xpacket begin='\uFEFF'?><x:xmpmeta xmlns:x='adobe:ns:meta/'><a b='\u0100'>\u00E9 \u4E2D \U0001F600</a></x:xmpmeta><?xpacket end='w'?>";
-        Encoding encoding = Encoding.GetEncoding(name);
-        byte[] data = encoding.GetBytes((byteOrderMark ? "\uFEFF" : string.Empty) + xml);
 
-        XmpProfile actual = SaveAsGifAndLoad(data);
+        XmpProfile actual = SaveAsGifAndLoad(EncodeXmp(xml, name, byteOrderMark));
 
         Assert.Equal(xml, Encoding.UTF8.GetString(actual.Data));
         Assert.True(XNode.DeepEquals(XDocument.Parse(xml), actual.GetDocument()));
@@ -703,6 +727,9 @@ public class XmpProfileTests
 
     private static XmpProfile CreateProfile(string xml, Encoding encoding)
         => new(encoding.GetPreamble().Concat(encoding.GetBytes(xml)).ToArray());
+
+    private static byte[] EncodeXmp(string xml, string encoding, bool byteOrderMark)
+        => Encoding.GetEncoding(encoding).GetBytes((byteOrderMark ? "\uFEFF" : string.Empty) + xml);
 
     private static string NestedXml(int depth, string content = "")
         => string.Concat(Enumerable.Repeat("<a>", depth)) + content + string.Concat(Enumerable.Repeat("</a>", depth));
