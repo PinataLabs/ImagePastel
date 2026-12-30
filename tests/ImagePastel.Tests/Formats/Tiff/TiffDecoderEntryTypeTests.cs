@@ -293,7 +293,7 @@ public class TiffDecoderEntryTypeTests
 
         foreach ((string name, ushort type, ulong[] values) in unreadable)
         {
-            // Only the first value of Compression counts, so that must be the unreadable one.
+            // This image has one sample, so only the first value of Compression counts. That must be the unreadable one.
             ulong[] entry = tag == ExifTagValue.Compression ? values.Reverse().ToArray() : values;
             byte[] tiff = Build(bigTiff, LayoutThatUses(tag).Append((tag, type, entry)).ToArray());
 
@@ -338,6 +338,70 @@ public class TiffDecoderEntryTypeTests
         }
 
         (ExifTagValue Tag, ushort Type, ulong[] Values) Compression(params ulong[] values) => (ExifTagValue.Compression, (ushort)type, values);
+    }
+
+    // The values must be equal for each sample. Values after those do not count.
+    [Theory]
+    [InlineData(1, new ulong[] { 5, 7 })]
+    [InlineData(1, new ulong[] { 5, 1, 1 })]
+    [InlineData(3, new ulong[] { 5, 5, 5, 7 })]
+    [InlineData(3, new ulong[] { 5, 5, 5, 1, 1, 1 })]
+    [InlineData(4, new ulong[] { 5, 5, 5, 5, 7 })]
+    [InlineData(3, new ulong[] { 5, 5 })]
+    [InlineData(4, new ulong[] { 5, 5, 5 })]
+    [InlineData(1, new ulong[] { 5, 0 })]
+    [InlineData(3, new ulong[] { 5, 0, 0 })]
+    [InlineData(4, new ulong[] { 5, 0 })]
+    public void Decode_CompressionIsEqualForEachSample_UsesTheFirst(int samples, ulong[] compression)
+        => Assert.All(BuildSampleVariants(samples, compression), tiff =>
+        {
+            using Image<Rgba32> image = Image.Load<Rgba32>(tiff);
+
+            Assert.Equal(TiffCompression.Lzw, image.Frames.RootFrame.Metadata.GetTiffMetadata().Compression);
+            Assert.DoesNotContain(ExifTag.Compression, image.Frames.RootFrame.Metadata.ExifProfile.InvalidTags);
+            Assert.All(Enumerable.Range(0, 64), i => Assert.Equal(ExpectedPixel(i), image[i % 8, i / 8]));
+
+            Rgba32 ExpectedPixel(int i) => samples == 1
+                ? new Rgba32(Pixels[i], Pixels[i], Pixels[i])
+                : new Rgba32(Pixels[i * samples], Pixels[(i * samples) + 1], Pixels[(i * samples) + 2], samples == 4 ? Pixels[(i * samples) + 3] : byte.MaxValue);
+        });
+
+    [Theory]
+    [InlineData(3, new ulong[] { 5, 7 })]
+    [InlineData(3, new ulong[] { 5, 7, 7 })]
+    [InlineData(3, new ulong[] { 5, 5, 7 })]
+    [InlineData(3, new ulong[] { 5, 5, 0 })]
+    [InlineData(3, new ulong[] { 5, 5, 7, 5 })]
+    [InlineData(3, new ulong[] { 1, 5, 5 })]
+    [InlineData(3, new ulong[] { 32773, 5, 5 })]
+    [InlineData(4, new ulong[] { 5, 5, 5, 7 })]
+    [InlineData(4, new ulong[] { 5, 5, 7 })]
+    public void Decode_CompressionDiffersBetweenSamples_ThrowsInvalidImageContentException(int samples, ulong[] compression)
+        => Assert.All(BuildSampleVariants(samples, compression), tiff =>
+        {
+            Assert.Throws<InvalidImageContentException>(() => Image.Load(tiff).Dispose());
+            Assert.Throws<InvalidImageContentException>(() => Image.Identify(tiff));
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Decode_SecondCompressionEntryAfterOneWithDifferentValues_CountsOnlyIfReadable(bool bigTiff)
+    {
+        AssertPixels(BuildWithTwoEntries(1));
+        Assert.Throws<InvalidImageContentException>(() => Image.Load(BuildWithTwoEntries(1, 7)).Dispose());
+
+        byte[] BuildWithTwoEntries(params ulong[] second)
+        {
+            const ushort placeholder = (ushort)ExifTagValue.Compression + 1;
+            byte[] tiff = Build(
+                bigTiff,
+                (ExifTagValue.Compression, (ushort)ExifDataType.Short, new ulong[] { 5, 7 }),
+                ((ExifTagValue)placeholder, (ushort)ExifDataType.Short, second));
+            int entry = tiff.AsSpan().IndexOf(new byte[] { placeholder & 0xFF, placeholder >> 8, (byte)ExifDataType.Short, 0 });
+            BitConverter.GetBytes((ushort)ExifTagValue.Compression).CopyTo(tiff, entry);
+            return tiff;
+        }
     }
 
     [Theory]
@@ -648,6 +712,55 @@ public class TiffDecoderEntryTypeTests
         const int end = 257;
         string bits = string.Concat(bytes.Select(b => (int)b).Prepend(clear).Append(end).Select(code => Convert.ToString(code, 2).PadLeft(9, '0')));
         return bits.PadRight((bits.Length + 7) / 8 * 8, '0').Chunk(8).Select(b => Convert.ToByte(new string(b), 2)).ToArray();
+    }
+
+    /// <summary>
+    /// Writes an 8x8 image of LZW strips as classic TIFF and BigTIFF, chunky and planar, with and without SamplesPerPixel, and
+    /// with each field type that can hold the Compression values, so they are inside the entry in some files only.
+    /// </summary>
+    private static List<byte[]> BuildSampleVariants(int samples, ulong[] compression)
+    {
+        List<byte[]> files = new();
+        foreach (bool bigTiff in new[] { false, true })
+        {
+            foreach (bool isPlanar in samples == 1 ? new[] { false } : new[] { false, true })
+            {
+                byte[][] strips = isPlanar
+                    ? Enumerable.Range(0, samples).Select(s => ToLzw(Enumerable.Range(0, 64).Select(i => Pixels[(i * samples) + s]))).ToArray()
+                    : new[] { ToLzw(Pixels.Take(32 * samples)), ToLzw(Pixels.Skip(32 * samples).Take(32 * samples)) };
+                ulong[] offsets = strips.Select((_, i) => (bigTiff ? 16UL : 8UL) + (ulong)strips.Take(i).Sum(s => s.Length)).ToArray();
+
+                foreach (ulong[] samplesPerPixel in new[] { new[] { (ulong)samples }, null })
+                {
+                    foreach (ExifDataType type in new[] { ExifDataType.Byte, ExifDataType.Short, ExifDataType.Long })
+                    {
+                        if (type == ExifDataType.Byte && compression.Max() > byte.MaxValue)
+                        {
+                            continue;
+                        }
+
+                        files.Add(Build(
+                            bigTiff,
+                            strips.SelectMany(s => s).ToArray(),
+                            Array.Empty<byte>(),
+                            (ExifTagValue.ImageWidth, (ushort)ExifDataType.Short, new ulong[] { 8 }),
+                            (ExifTagValue.ImageLength, (ushort)ExifDataType.Short, new ulong[] { 8 }),
+                            (ExifTagValue.RowsPerStrip, (ushort)ExifDataType.Short, new[] { isPlanar ? 8UL : 4UL }),
+                            (ExifTagValue.StripOffsets, (ushort)ExifDataType.Long, offsets),
+                            (ExifTagValue.StripByteCounts, (ushort)ExifDataType.Long, strips.Select(s => (ulong)s.Length).ToArray()),
+                            (ExifTagValue.PlanarConfiguration, (ushort)ExifDataType.Short, new[] { (ulong)(isPlanar ? TiffPlanarConfiguration.Planar : TiffPlanarConfiguration.Chunky) }),
+                            (ExifTagValue.PhotometricInterpretation, (ushort)ExifDataType.Short, new[] { (ulong)(samples == 1 ? TiffPhotometricInterpretation.BlackIsZero : TiffPhotometricInterpretation.Rgb) }),
+                            (ExifTagValue.ExtraSamples, (ushort)ExifDataType.Short, samples == 4 ? new[] { (ulong)TiffExtraSampleType.UnassociatedAlphaData } : null),
+                            (ExifTagValue.BitsPerSample, (ushort)ExifDataType.Short, Enumerable.Repeat(8UL, samples).ToArray()),
+                            (ExifTagValue.SampleFormat, (ushort)ExifDataType.Short, Enumerable.Repeat((ulong)TiffSampleFormat.UnsignedInteger, samples).ToArray()),
+                            (ExifTagValue.SamplesPerPixel, (ushort)ExifDataType.Short, samplesPerPixel),
+                            (ExifTagValue.Compression, (ushort)type, compression)));
+                    }
+                }
+            }
+        }
+
+        return files;
     }
 
     private static byte[] Build(bool bigTiff, params (ExifTagValue Tag, ushort Type, ulong[] Values)[] entries)

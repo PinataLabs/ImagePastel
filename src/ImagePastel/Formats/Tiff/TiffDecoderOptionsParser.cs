@@ -252,6 +252,14 @@ internal static class TiffDecoderOptionsParser
     public static bool IsLost(ExifProfile exifProfile, ExifTag tag)
         => exifProfile.UnresolvedTags.Contains(tag) && exifProfile.GetValueInternal(tag) is null;
 
+    /// <summary>
+    /// Gets the number of samples per pixel. Without a readable SamplesPerPixel, that is the number of BitsPerSample values.
+    /// </summary>
+    /// <param name="exifProfile">The exif profile of the frame.</param>
+    /// <returns>The number of samples per pixel.</returns>
+    public static int GetSamplesPerPixel(ExifProfile exifProfile)
+        => GetSamplesPerPixel(exifProfile, exifProfile.GetValue(ExifTag.BitsPerSample)?.Value);
+
     private static int GetSamplesPerPixel(ExifProfile exifProfile, ushort[] bitsPerSample)
         => exifProfile.GetValue(ExifTag.SamplesPerPixel)?.Value ?? bitsPerSample?.Length ?? 1;
 

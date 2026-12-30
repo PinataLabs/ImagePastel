@@ -74,7 +74,7 @@ Corrupt, so `InvalidImageContentException`:
 
 The decoder uses the default of `YCbCrCoefficients`, `ReferenceBlackWhite` and `SampleFormat`, the last not for 32-bit samples, if their value lies past the end of the file. A file that is cut short in its last values then still loads.
 
-A number of any field type is read for a tag that expects SHORT, LONG or RATIONAL, if the tag can hold it exactly. For example, `ImageWidth` can be LONG8, BYTE or a RATIONAL of 16/1. A value that does not fit is never cut off or rounded. A tag that has one value can repeat it, or have zeros after it. If `Compression` has different values, the first is used. Any other entry that cannot be read is ignored, and `ExifProfile.InvalidTags` lists its tag.
+A number of any field type is read for a tag that expects SHORT, LONG or RATIONAL, if the tag can hold it exactly. For example, `ImageWidth` can be LONG8, BYTE or a RATIONAL of 16/1. A value that does not fit is never cut off or rounded. A tag that has one value can repeat it, or have zeros after it. If the first `SamplesPerPixel` values of `Compression` are equal, the values after them do not count. Any other entry that cannot be read is ignored, and `ExifProfile.InvalidTags` lists its tag.
 
 The tags of the Exif and GPS directories are in the `ExifProfile` of the frame. An entry there that cannot be read does not fail the image. A tag there that describes the image data, such as `BitsPerSample`, is not used and is in `InvalidTags`. For a tag that is in the main directory too, `GetValue` returns the value of the main directory.
 
