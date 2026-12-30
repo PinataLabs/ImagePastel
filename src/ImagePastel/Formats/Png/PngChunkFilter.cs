@@ -32,7 +32,7 @@ public enum PngChunkFilter
     ExcludeExifChunk = 1 << 2,
 
     /// <summary>
-    /// Excludes the tTXt, iTXt or zTXt chunk from encoding.
+    /// Excludes the tTXt, iTXt or zTXt chunk from encoding. These chunks also hold the XMP and IPTC profiles.
     /// </summary>
     ExcludeTextChunks = 1 << 3,
 

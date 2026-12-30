@@ -14,6 +14,11 @@ namespace PinataLabs.ImagePastel.Formats.Tiff;
 
 internal class EntryReader : BaseExifReader
 {
+    /// <summary>
+    /// The Compression entry whose values differ, with the first of them, and how many values from the start are equal.
+    /// </summary>
+    private (IExifValue Exif, int EqualValues)? mixedCompression;
+
     public EntryReader(Stream stream, ByteOrder byteOrder, MemoryAllocator allocator, ExifValueBudget valueBudget = null)
         : base(stream, allocator)
     {
@@ -53,7 +58,14 @@ internal class EntryReader : BaseExifReader
         }
     }
 
-    public void ReadBigValues() => this.ReadBigValues(this.Values);
+    /// <summary>
+    /// Reads the values that are not read yet. The directory is then complete.
+    /// </summary>
+    public void ReadBigValues()
+    {
+        this.ReadBigValues(this.Values);
+        this.ResolveMixedCompression();
+    }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -86,12 +98,48 @@ internal class EntryReader : BaseExifReader
             object converted = isEmpty && exif.IsArray ? null : this.Convert(exif, numbers);
             if (converted is null || !exif.TrySetValue(converted))
             {
+                if (exif.Tag == ExifTag.Compression && !isEmpty)
+                {
+                    this.KeepMixedCompression(exif, numbers);
+                }
+
                 return false;
             }
         }
 
         // Some classes accept a value out of their range, but do not store it.
         return exif.GetValue() is not null;
+    }
+
+    private void KeepMixedCompression(IExifValue exif, Array numbers)
+    {
+        object first = numbers.GetValue(0);
+        if (ToUInt16(first) is ushort compression && exif.TrySetValue(compression))
+        {
+            // Two such entries contradict each other, so neither counts.
+            int equalValues = this.mixedCompression is null ? numbers.Cast<object>().TakeWhile(n => n.Equals(first)).Count() : 0;
+            this.mixedCompression = (exif, equalValues);
+        }
+    }
+
+    /// <summary>
+    /// Uses the first value of a Compression entry with different values if the first SamplesPerPixel values are equal. If they
+    /// differ, the entry stays invalid. libtiff has the same rule.
+    /// </summary>
+    private void ResolveMixedCompression()
+    {
+        if (this.mixedCompression is not (IExifValue exif, int equalValues))
+        {
+            return;
+        }
+
+        this.mixedCompression = null;
+        var directory = new ExifProfile(this.Values, this.InvalidTags);
+        if (directory.GetValue(ExifTag.Compression) is null && equalValues >= TiffDecoderOptionsParser.GetSamplesPerPixel(directory))
+        {
+            this.Values.Add(exif);
+            this.RemoveInvalidTag(ExifTag.Compression);
+        }
     }
 
     // Runs before the sub-directories add their tags to the same lists.

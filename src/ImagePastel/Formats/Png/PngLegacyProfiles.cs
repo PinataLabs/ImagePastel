@@ -19,7 +19,11 @@ namespace PinataLabs.ImagePastel.Formats.Png;
 /// </summary>
 internal sealed class PngLegacyProfiles
 {
-    private const string RawProfileKeyword = "Raw profile type ";
+    /// <summary>
+    /// The start of the keyword of a text chunk that holds a profile as hexadecimal digits. The name of the profile
+    /// follows it.
+    /// </summary>
+    public const string RawProfileKeyword = "Raw profile type ";
 
     private static readonly string XmpKeyword = PngConstants.Encoding.GetString(PngConstants.XmpKeyword);
 
@@ -89,6 +93,35 @@ internal sealed class PngLegacyProfiles
 
         this.AddRawProfile(type, ReadRawProfile(text, type), isCutShort);
         return true;
+    }
+
+    /// <summary>
+    /// Creates the text of a "Raw profile type" chunk, in the layout of ImageMagick.
+    /// </summary>
+    /// <param name="name">The name in the keyword.</param>
+    /// <param name="data">The bytes of the profile.</param>
+    /// <returns>The text in ASCII.</returns>
+    public static byte[] CreateRawProfile(string name, ReadOnlySpan<byte> data)
+    {
+        const int BytesPerLine = 36;
+        byte[] header = PngConstants.Encoding.GetBytes($"\n{name}\n{data.Length,8}\n");
+        int lineCount = (data.Length + BytesPerLine - 1) / BytesPerLine;
+        byte[] text = new byte[header.Length + (data.Length * 2) + lineCount];
+        header.CopyTo(text, 0);
+
+        ReadOnlySpan<byte> digits = "0123456789abcdef"u8;
+        int offset = header.Length;
+        for (int i = 0; i < data.Length; i++)
+        {
+            text[offset++] = digits[data[i] >> 4];
+            text[offset++] = digits[data[i] & 0xF];
+            if ((i + 1) % BytesPerLine == 0 || i == data.Length - 1)
+            {
+                text[offset++] = (byte)'\n';
+            }
+        }
+
+        return text;
     }
 
     // Writers do not agree on the keyword, so data that names its own kind goes by that.
