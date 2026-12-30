@@ -76,16 +76,7 @@ public partial class PngDecoderTests
                 AssertOnlyProfile(image.Metadata, kind);
                 Assert.Equal(0x80, image[0, 0].PackedValue);
 
-                ImageMetadata saved = Image.Identify(SaveAsPng(image)).Metadata;
-                if (kind == RawProfileKind.Iptc)
-                {
-                    Assert.Null(saved.IptcProfile);
-                    Assert.Empty(saved.GetPngMetadata().TextData);
-                }
-                else
-                {
-                    AssertOnlyProfile(saved, kind);
-                }
+                AssertOnlyProfile(Image.Identify(SaveAsPng(image)).Metadata, kind);
 
                 image.Metadata.ExifProfile = null;
                 image.Metadata.XmpProfile = null;

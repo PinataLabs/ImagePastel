@@ -5,6 +5,7 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -15,6 +16,7 @@ using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
+using PinataLabs.ImagePastel.Metadata.Profiles.Iptc;
 using PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 using PinataLabs.ImagePastel.PixelFormats;
 
@@ -149,6 +151,7 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
         this.WritePhysicalChunk(stream, metadata);
         this.WriteExifChunk(stream, image);
         this.WriteXmpChunk(stream, image);
+        this.WriteIptcChunk(stream, metadata);
         this.WriteTextChunks(stream, pngMetadata);
         this.WriteDataChunks(clearTransparency ? clonedImage : image, quantized, stream);
         this.WriteEndChunk(stream);
@@ -767,6 +770,46 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
     }
 
     /// <summary>
+    /// Writes the IPTC profile, if it has values, as a "Raw profile type iptc" text chunk. PNG has no chunk for IPTC.
+    /// ImageMagick writes this form, and ImageMagick and ExifTool read it.
+    /// </summary>
+    /// <param name="stream">The <see cref="Stream"/> containing image data.</param>
+    /// <param name="meta">The image metadata.</param>
+    /// <exception cref="InvalidMemoryOperationException">
+    /// The text is over the limit of the allocator for one buffer, as for an XMP profile that is too large.
+    /// </exception>
+    private void WriteIptcChunk(Stream stream, ImageMetadata meta)
+    {
+        if (((this.options.ChunkFilter ?? PngChunkFilter.None) & PngChunkFilter.ExcludeTextChunks) == PngChunkFilter.ExcludeTextChunks)
+        {
+            return;
+        }
+
+        if (meta.IptcProfile is null || !meta.IptcProfile.Values.Any())
+        {
+            return;
+        }
+
+        // The text has two digits for each byte, so its length can be over the range of an int. A value has a header of
+        // at least 5 bytes.
+        long minLength = 2 * meta.IptcProfile.Values.Sum(v => v.Length + 5L);
+        if (minLength > this.memoryAllocator.SingleBufferAllocationLimitBytes)
+        {
+            throw new InvalidMemoryOperationException(
+                $"The text chunk of the IPTC profile needs at least {minLength} bytes, which is over the limit {this.memoryAllocator.SingleBufferAllocationLimitBytes}.");
+        }
+
+        // UpdateData replaces the data of the profile, so it is called on a copy.
+        IptcProfile profile = meta.IptcProfile.DeepClone();
+        profile.UpdateData();
+        byte[] text = PngLegacyProfiles.CreateRawProfile("iptc", profile.Data);
+
+        // The decoder drops compressed text that inflates to more than its limit.
+        bool compress = text.Length > this.options.TextCompressionThreshold && text.Length <= PngDecoderCore.MaxInflatedMetadataBytes;
+        this.WriteLatinTextChunk(stream, PngLegacyProfiles.RawProfileKeyword + "iptc", text, compress);
+    }
+
+    /// <summary>
     /// Writes a text chunk to the stream. Can be either a tTXt, iTXt or zTXt chunk,
     /// depending whether the text contains any latin characters or should be compressed.
     /// </summary>
@@ -835,40 +878,32 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
             }
             else
             {
-                if (textData.Value.Length > this.options.TextCompressionThreshold)
-                {
-                    // Write zTXt chunk.
-                    byte[] compressedData =
-                        this.GetCompressedTextBytes(PngConstants.Encoding.GetBytes(textData.Value));
-                    int payloadLength = textData.Keyword.Length + compressedData.Length + 2;
-                    using (IMemoryOwner<byte> owner = this.memoryAllocator.Allocate<byte>(payloadLength))
-                    {
-                        Span<byte> outputBytes = owner.GetSpan();
-                        PngConstants.Encoding.GetBytes(textData.Keyword).CopyTo(outputBytes);
-                        int bytesWritten = textData.Keyword.Length;
-                        outputBytes[bytesWritten++] = 0;
-                        outputBytes[bytesWritten++] = 0;
-                        compressedData.CopyTo(outputBytes.Slice(bytesWritten));
-                        this.WriteChunk(stream, PngChunkType.CompressedText, outputBytes.ToArray());
-                    }
-                }
-                else
-                {
-                    // Write tEXt chunk.
-                    int payloadLength = textData.Keyword.Length + textData.Value.Length + 1;
-                    using (IMemoryOwner<byte> owner = this.memoryAllocator.Allocate<byte>(payloadLength))
-                    {
-                        Span<byte> outputBytes = owner.GetSpan();
-                        PngConstants.Encoding.GetBytes(textData.Keyword).CopyTo(outputBytes);
-                        int bytesWritten = textData.Keyword.Length;
-                        outputBytes[bytesWritten++] = 0;
-                        PngConstants.Encoding.GetBytes(textData.Value)
-                            .CopyTo(outputBytes.Slice(bytesWritten));
-                        this.WriteChunk(stream, PngChunkType.Text, outputBytes.ToArray());
-                    }
-                }
+                this.WriteLatinTextChunk(
+                    stream,
+                    textData.Keyword,
+                    PngConstants.Encoding.GetBytes(textData.Value),
+                    textData.Value.Length > this.options.TextCompressionThreshold);
             }
         }
+    }
+
+    /// <summary>
+    /// Writes Latin-1 text as a zTXt chunk if it is to be compressed, or else as a tEXt chunk.
+    /// </summary>
+    /// <param name="stream">The <see cref="Stream"/> containing image data.</param>
+    /// <param name="keyword">The keyword of the chunk.</param>
+    /// <param name="text">The Latin-1 bytes of the text.</param>
+    /// <param name="compress">Whether to compress the text.</param>
+    private void WriteLatinTextChunk(Stream stream, string keyword, byte[] text, bool compress)
+    {
+        byte[] textBytes = compress ? this.GetCompressedTextBytes(text) : text;
+        int headerLength = keyword.Length + (compress ? 2 : 1);
+
+        // The null separator after the keyword and the compression method are both 0.
+        byte[] payload = new byte[headerLength + textBytes.Length];
+        PngConstants.Encoding.GetBytes(keyword).CopyTo(payload, 0);
+        textBytes.CopyTo(payload, headerLength);
+        this.WriteChunk(stream, compress ? PngChunkType.CompressedText : PngChunkType.Text, payload);
     }
 
     /// <summary>
