@@ -193,6 +193,16 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     }
 
     /// <summary>
+    /// Removes every value whose tag matches, also when the profile holds a tag more than once.
+    /// </summary>
+    /// <param name="match">Selects the tags to remove.</param>
+    internal void RemoveValues(Predicate<ExifTag> match)
+    {
+        this.InitializeValues();
+        this.values.RemoveAll(value => match(value.Tag));
+    }
+
+    /// <summary>
     /// Sets the value of the specified tag.
     /// </summary>
     /// <param name="tag">The tag of the exif value.</param>

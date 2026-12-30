@@ -214,6 +214,27 @@ public class EncoderFrameProfileTests
         Assert.Null(loadedWithOnlyLayers.Metadata.ExifProfile);
     }
 
+    // A damaged file can hold the same tag more than once.
+    [Theory]
+    [MemberData(nameof(OtherFormats))]
+    public void Encode_ImageExifWithRepeatedPhotoshopLayers_LeavesAllOut(string format)
+    {
+        byte[] marker = Encoding.ASCII.GetBytes("LAYER-SECRET");
+        var layers = new ExifByteArray(ExifTagValue.ImageSourceData, ExifDataType.Undefined) { Value = marker };
+        var values = new List<IExifValue> { layers };
+        values.AddRange(CreateExif("image").Values);
+        values.Add(layers.DeepClone());
+        values.Add(layers.DeepClone());
+        using var image = new Image<Rgba32>(8, 8);
+        image.Metadata.ExifProfile = new ExifProfile(values, Array.Empty<ExifTag>());
+
+        byte[] saved = Save(image, format);
+
+        Assert.True(saved.AsSpan().IndexOf(marker) < 0);
+        using Image<Rgba32> loaded = Load(saved);
+        Assert.Equal("image", loaded.Metadata.ExifProfile?.GetValue(ExifTag.ImageDescription)?.Value);
+    }
+
     [Fact]
     public void Encode_ResizedTiff_WritesTheNewPixelDimensions()
     {

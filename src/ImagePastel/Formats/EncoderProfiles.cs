@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using PinataLabs.ImagePastel.Common.Helpers;
 using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Metadata;
@@ -32,7 +31,7 @@ internal static class EncoderProfiles
             return CopyFrameExif(image);
         }
 
-        RemoveSourceCopies(profile);
+        profile.RemoveValues(TiffExifTags.IsSourceCopy);
         if (profile.Values.Count == 0)
         {
             return null;
@@ -56,15 +55,6 @@ internal static class EncoderProfiles
 
         XmpProfile frameProfile = image.Frames.RootFrame.Metadata.XmpProfile;
         return frameProfile?.Data?.Length > 0 ? frameProfile : null;
-    }
-
-    private static void RemoveSourceCopies(ExifProfile profile)
-    {
-        // A damaged file can have the same tag more than once, and RemoveValue removes one value.
-        foreach (IExifValue entry in profile.Values.Where(value => TiffExifTags.IsSourceCopy(value.Tag)).ToArray())
-        {
-            profile.RemoveValue(entry.Tag);
-        }
     }
 
     private static ExifProfile CopyFrameExif(Image image)
