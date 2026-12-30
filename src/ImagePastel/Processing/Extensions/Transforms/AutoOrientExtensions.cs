@@ -13,6 +13,8 @@ public static class AutoOrientExtensions
 {
     /// <summary>
     /// Adjusts an image so that its orientation is suitable for viewing. Adjustments are based on EXIF metadata embedded in the image.
+    /// The orientation is that of the image or, if it has none, that of the root frame, which is where a TIFF has it.
+    /// Every frame is turned by it. A frame with a different orientation gets the tag that is right for its new pixels.
     /// </summary>
     /// <param name="source">The image to auto rotate.</param>
     /// <returns>The <see cref="IImageProcessingContext"/> to allow chaining of operations.</returns>

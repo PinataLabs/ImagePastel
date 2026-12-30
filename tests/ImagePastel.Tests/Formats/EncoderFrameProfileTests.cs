@@ -339,20 +339,7 @@ public class EncoderFrameProfileTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AutoOrient_IgnoresTheOrientationOfTheFrame(bool clone)
-    {
-        using Image<Rgba32> image = LoadTiffWithOrientation(6);
-
-        using Image<Rgba32> processed = Process(image, clone, x => x.AutoOrient());
-
-        Assert.Equal(new Size(4, 2), processed.Size());
-        Assert.Equal((ushort)6, GetOrientation(processed));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AutoOrient_ThatRotatesByTheImageExif_RemovesTheOrientationOfTheFrame(bool clone)
+    public void AutoOrient_ThatRotatesByTheImageExif_CorrectsTheOrientationOfTheFrame(bool clone)
     {
         using Image<Rgba32> image = LoadTiffWithOrientation(6);
         image.Metadata.ExifProfile = new ExifProfile();
@@ -362,7 +349,7 @@ public class EncoderFrameProfileTests
 
         Assert.Equal(new Size(2, 4), processed.Size());
         using Image<Rgba32> saved = SaveAndLoad(processed, "tiff");
-        Assert.Null(GetOrientation(saved));
+        Assert.Equal((ushort)1, GetOrientation(saved));
     }
 
     private static Image<Rgba32> Process(Image<Rgba32> image, bool clone, Action<IImageProcessingContext> operation)
