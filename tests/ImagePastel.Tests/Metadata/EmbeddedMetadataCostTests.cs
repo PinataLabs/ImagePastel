@@ -12,6 +12,7 @@ using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Processing;
 using PinataLabs.ImagePastel.Tests.Formats.Png;
 using Xunit;
 
@@ -77,6 +78,28 @@ public class EmbeddedMetadataCostTests
 
         Assert.Equal(ValuesPerProfile + 1, metadata.ExifProfile.Values.Count);
         Assert.InRange(reads.Count, 1, 4 * ValuesPerProfile * (Merges + 1));
+    }
+
+    // Each repeated Orientation used to be removed by a scan of the profile from its start.
+    [Fact]
+    public void AutoOrient_RepeatedOrientation_ReadsEachTagAFixedNumberOfTimes()
+    {
+        const int ValuesPerTag = 1_000;
+        var reads = new TagReadCounter();
+        List<IExifValue> values =
+        [
+            .. CountedProfile(ExifTag.ResolutionUnit, 2, ValuesPerTag, reads).Values,
+            new ExifShort(ExifTag.Orientation) { Value = 6 },
+            .. CountedProfile(ExifTag.Orientation, 6, ValuesPerTag, reads).Values
+        ];
+        using var image = new Image<L8>(2, 1);
+        image.Metadata.ExifProfile = new ExifProfile(values, []);
+
+        image.Mutate(x => x.AutoOrient());
+
+        Assert.Equal(new Size(1, 2), image.Size());
+        Assert.Single(image.Metadata.ExifProfile.Values, value => value.Tag == ExifTag.Orientation);
+        Assert.InRange(reads.Count, 1, 40 * ValuesPerTag);
     }
 
     // Many tiny chunks merged into a large profile. Indexing the profile for each chunk, as the first fix

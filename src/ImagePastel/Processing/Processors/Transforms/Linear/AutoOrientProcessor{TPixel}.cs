@@ -80,10 +80,7 @@ internal class AutoOrientProcessor<TPixel> : ImageProcessor<TPixel>
     private static void SetOrientation(ExifProfile profile, ushort orientation)
     {
         // A damaged profile can have the tag more than once.
-        while (profile.RemoveValue(ExifTag.Orientation))
-        {
-        }
-
+        profile.RemoveValues(tag => tag == ExifTag.Orientation);
         profile.SetValue(ExifTag.Orientation, orientation);
     }
 
