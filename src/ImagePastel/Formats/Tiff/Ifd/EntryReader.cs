@@ -120,6 +120,8 @@ internal class EntryReader : BaseExifReader
     {
         return exif switch
         {
+            // An image has only one compression. Pillow uses the first value too, and so does libtiff for one sample per pixel.
+            _ when exif.Tag == ExifTag.Compression => ToUInt16(numbers.GetValue(0)),
             IExifValue<byte> => ToSingle(numbers, ToByte),
             IExifValue<ushort> => ToSingle(numbers, ToUInt16),
             IExifValue<uint> or IExifValue<Number> => ToSingle(numbers, ToUInt32),
