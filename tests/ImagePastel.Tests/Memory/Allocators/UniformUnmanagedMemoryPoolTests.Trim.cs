@@ -34,8 +34,10 @@ public partial class UniformUnmanagedMemoryPoolTests
 
                 UnmanagedMemoryHandle[] a = pool.Rent(64);
                 UnmanagedMemoryHandle[] b = pool.Rent(64);
-                pool.Return(a);
+
+                // Rented buffers are never trimmed, so this count does not depend on the time.
                 Assert.Equal(128, UnmanagedMemoryHandle.TotalOutstandingHandles);
+                pool.Return(a);
 
                 // We expect at least 2 Trim actions, first trim 32, then 16 arrays.
                 // 128 - 32 - 16 = 80
@@ -145,9 +147,11 @@ public partial class UniformUnmanagedMemoryPoolTests
                     $"Expected high memory load: MemoryLoadBytes={memoryInfo.MemoryLoadBytes}, HighMemoryLoadThresholdBytes={memoryInfo.HighMemoryLoadThresholdBytes}");
 
                 var pool = new UniformUnmanagedMemoryPool(OneMb, 16, trimSettings);
-                pool.Return(pool.Rent(16));
+                UnmanagedMemoryHandle[] rented = pool.Rent(16);
                 Assert.Equal(16, UnmanagedMemoryHandle.TotalOutstandingHandles);
 
+                // From here on, any collection can trim the pool, so the next count is after the forced ones.
+                pool.Return(rented);
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 GC.Collect();

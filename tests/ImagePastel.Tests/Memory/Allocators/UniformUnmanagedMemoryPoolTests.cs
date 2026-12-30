@@ -82,6 +82,15 @@ public partial class UniformUnmanagedMemoryPoolTests
         }
     }
 
+    // Under high memory load, any gen-2 GC frees the buffers returned to a pool. Tests that expect
+    // the pool to keep them use this one, which has a trim callback that never frees anything.
+    private static UniformUnmanagedMemoryPool CreateNonTrimmingPool(int bufferLength, int capacity) =>
+        new(bufferLength, capacity, new UniformUnmanagedMemoryPool.TrimSettings
+        {
+            TrimPeriodMilliseconds = int.MaxValue,
+            HighPressureThresholdRate = float.PositiveInfinity
+        });
+
     [Fact]
     public void Return_DoesNotDeallocateMemory()
     {
@@ -89,7 +98,7 @@ public partial class UniformUnmanagedMemoryPoolTests
 
         static void RunTest()
         {
-            var pool = new UniformUnmanagedMemoryPool(16, 16);
+            UniformUnmanagedMemoryPool pool = CreateNonTrimmingPool(16, 16);
             UnmanagedMemoryHandle a = pool.Rent();
             UnmanagedMemoryHandle[] b = pool.Rent(2);
 
@@ -97,6 +106,7 @@ public partial class UniformUnmanagedMemoryPoolTests
             pool.Return(a);
             pool.Return(b);
             Assert.Equal(3, UnmanagedMemoryHandle.TotalOutstandingHandles);
+            GC.KeepAlive(pool);
         }
     }
 
@@ -155,7 +165,7 @@ public partial class UniformUnmanagedMemoryPoolTests
     [InlineData(12, 4, 12)]
     public void RentReturnRent_SameBuffers(int totalCount, int rentUnit, int capacity)
     {
-        var pool = new UniformUnmanagedMemoryPool(128, capacity);
+        UniformUnmanagedMemoryPool pool = CreateNonTrimmingPool(128, capacity);
         using var cleanup = new CleanupUtil(pool);
         var allHandles = new HashSet<UnmanagedMemoryHandle>();
         var handleUnits = new List<UnmanagedMemoryHandle[]>();
@@ -296,7 +306,7 @@ public partial class UniformUnmanagedMemoryPoolTests
 
         static void RunTest()
         {
-            var pool = new UniformUnmanagedMemoryPool(16, 16);
+            UniformUnmanagedMemoryPool pool = CreateNonTrimmingPool(16, 16);
             UnmanagedMemoryHandle a = pool.Rent();
             UnmanagedMemoryHandle[] b = pool.Rent(2);
             pool.Return(a);
@@ -356,27 +366,39 @@ public partial class UniformUnmanagedMemoryPoolTests
         static void RunTest(string withGuardedBuffersInner)
         {
             LeakPoolInstance(bool.Parse(withGuardedBuffersInner));
-            Assert.Equal(20, UnmanagedMemoryHandle.TotalOutstandingHandles);
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
+
+            // A trim callback that is running refers to the pool, so the pool can survive a collection.
+            // The limit is a hang guard only.
+            SpinWait.SpinUntil(
+                () =>
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    return UnmanagedMemoryHandle.TotalOutstandingHandles == 0;
+                },
+                TimeSpan.FromSeconds(30));
             Assert.Equal(0, UnmanagedMemoryHandle.TotalOutstandingHandles);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void LeakPoolInstance(bool withGuardedBuffers)
         {
-            var pool = new UniformUnmanagedMemoryPool(16, 128);
+            UniformUnmanagedMemoryPool pool = CreateNonTrimmingPool(16, 128);
             if (withGuardedBuffers)
             {
+                // Any GC can finalize a dropped guard, which returns its buffers, so rent all of them first.
                 UnmanagedMemoryHandle h = pool.Rent();
-                _ = pool.CreateGuardedBuffer<byte>(h, 10, false);
                 UnmanagedMemoryHandle[] g = pool.Rent(19);
+                _ = pool.CreateGuardedBuffer<byte>(h, 10, false);
                 _ = pool.CreateGroupLifetimeGuard(g);
             }
             else
             {
                 pool.Return(pool.Rent(20));
             }
+
+            Assert.Equal(20, UnmanagedMemoryHandle.TotalOutstandingHandles);
+            GC.KeepAlive(pool);
         }
     }
 }

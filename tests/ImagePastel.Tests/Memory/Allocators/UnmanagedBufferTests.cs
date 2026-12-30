@@ -73,8 +73,11 @@ public class UnmanagedBufferTests
             GC.Collect();
             GC.WaitForPendingFinalizers();
 
-            Assert.Equal(countInner / 2, l.Count); // This is here to prevent eager finalization of the list's elements
+            Assert.Equal(countInner / 2, l.Count);
             Assert.Equal(countInner / 2, UnmanagedMemoryHandle.TotalOutstandingHandles);
+
+            // Prevent eager finalization of the list's elements:
+            GC.KeepAlive(l);
         }
 
         static List<UnmanagedBuffer<byte>> FillList(int countInner)
