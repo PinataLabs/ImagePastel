@@ -210,7 +210,7 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
 
         static void RunTest(string sharedStr)
         {
-            var allocator = new UniformUnmanagedMemoryPoolMemoryAllocator(512, 1024, 16 * 1024, 1024);
+            UniformUnmanagedMemoryPoolMemoryAllocator allocator = CreateNonTrimmingAllocator();
             IMemoryOwner<byte> buffer0 = allocator.Allocate<byte>(bool.Parse(sharedStr) ? 300 : 600);
             buffer0.GetSpan()[0] = 42;
             buffer0.Dispose();
@@ -228,7 +228,7 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
 
         static void RunTest(string sharedStr)
         {
-            var allocator = new UniformUnmanagedMemoryPoolMemoryAllocator(512, 1024, 16 * 1024, 1024);
+            UniformUnmanagedMemoryPoolMemoryAllocator allocator = CreateNonTrimmingAllocator();
             MemoryGroup<byte> g0 = allocator.AllocateGroup<byte>(bool.Parse(sharedStr) ? 300 : 600, 100);
             g0.Single().Span[0] = 42;
             g0.Dispose();
@@ -243,7 +243,7 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         RemoteExecutorRunner.Invoke(RunTest).Dispose();
         static void RunTest()
         {
-            var allocator = new UniformUnmanagedMemoryPoolMemoryAllocator(128, 512, 16 * 512, 1024);
+            UniformUnmanagedMemoryPoolMemoryAllocator allocator = CreateNonTrimmingAllocator(128, 512);
             MemoryGroup<byte> g = allocator.AllocateGroup<byte>(2048, 128);
             g.Dispose();
             Assert.Equal(4, UnmanagedMemoryHandle.TotalOutstandingHandles);
@@ -258,7 +258,7 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         RemoteExecutorRunner.Invoke(RunTest).Dispose();
         static void RunTest()
         {
-            var allocator = new UniformUnmanagedMemoryPoolMemoryAllocator(128, 512, 16 * 512, 1024);
+            UniformUnmanagedMemoryPoolMemoryAllocator allocator = CreateNonTrimmingAllocator(128, 512);
             IMemoryOwner<byte> b = allocator.Allocate<byte>(256);
             MemoryGroup<byte> g = allocator.AllocateGroup<byte>(2048, 128);
             Assert.Equal(5, UnmanagedMemoryHandle.TotalOutstandingHandles);
@@ -302,10 +302,12 @@ public class UniformUnmanagedPoolMemoryAllocatorTests
         }
     }
 
-    // The finalization tests force gen-2 GCs, and under high memory load the pool's gen-2 trim
-    // frees every retained buffer. Pool trimming has its own tests, so it is off here.
-    private static UniformUnmanagedMemoryPoolMemoryAllocator CreateNonTrimmingAllocator() =>
-        new(512, 1024, 16 * 1024, 1024, new UniformUnmanagedMemoryPool.TrimSettings { Rate = 0 });
+    // Under high memory load, the pool's gen-2 trim frees every retained buffer, and a gen-2 GC can
+    // happen at any time. Pool trimming has its own tests, so it is off here.
+    private static UniformUnmanagedMemoryPoolMemoryAllocator CreateNonTrimmingAllocator(
+        int sharedArrayPoolThresholdInBytes = 512,
+        int poolBufferSizeInBytes = 1024) =>
+        new(sharedArrayPoolThresholdInBytes, poolBufferSizeInBytes, 16 * poolBufferSizeInBytes, 1024, new UniformUnmanagedMemoryPool.TrimSettings { Rate = 0 });
 
     private static void AllocateGroupAndForget(UniformUnmanagedMemoryPoolMemoryAllocator allocator, int length, bool check = false)
     {

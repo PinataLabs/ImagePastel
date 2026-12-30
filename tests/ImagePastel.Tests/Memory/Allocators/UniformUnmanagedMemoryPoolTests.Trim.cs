@@ -145,9 +145,11 @@ public partial class UniformUnmanagedMemoryPoolTests
                     $"Expected high memory load: MemoryLoadBytes={memoryInfo.MemoryLoadBytes}, HighMemoryLoadThresholdBytes={memoryInfo.HighMemoryLoadThresholdBytes}");
 
                 var pool = new UniformUnmanagedMemoryPool(OneMb, 16, trimSettings);
-                pool.Return(pool.Rent(16));
+                UnmanagedMemoryHandle[] rented = pool.Rent(16);
                 Assert.Equal(16, UnmanagedMemoryHandle.TotalOutstandingHandles);
 
+                // From here on, any collection can trim the pool, so the next count is after the forced ones.
+                pool.Return(rented);
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 GC.Collect();

@@ -102,7 +102,8 @@ public partial class MemoryGroupTests
         [InlineData(AllocationOptions.Clean)]
         public unsafe void Allocate_FromPool_AllocationOptionsAreApplied(AllocationOptions options)
         {
-            var pool = new UniformUnmanagedMemoryPool(10, 5);
+            // A trim between the return and the next rental would free the filled buffers.
+            var pool = new UniformUnmanagedMemoryPool(10, 5, new UniformUnmanagedMemoryPool.TrimSettings { Rate = 0 });
             UnmanagedMemoryHandle[] buffers = pool.Rent(5);
             foreach (UnmanagedMemoryHandle b in buffers)
             {
