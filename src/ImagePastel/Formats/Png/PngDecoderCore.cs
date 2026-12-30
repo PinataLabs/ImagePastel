@@ -1533,24 +1533,24 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
             return;
         }
 
-        int dataStartIdx = translatedKeywordStartIdx + translatedKeywordLength + 1;
+        ReadOnlySpan<byte> textBytes = data.Slice(translatedKeywordStartIdx + translatedKeywordLength + 1);
         if (compressionFlag == 1)
         {
-            ReadOnlySpan<byte> compressedData = data.Slice(dataStartIdx);
-
-            if (this.TryUncompressTextData(compressedData, PngConstants.TranslatedEncoding, out string uncompressed))
+            if (!this.TryInflateMetadata(textBytes, MaxInflatedMetadataBytes, null, out ArraySegment<byte> uncompressed))
             {
-                pngMetadata.TextData.Add(new PngTextData(keyword, uncompressed, language, translatedKeyword));
+                return;
             }
+
+            textBytes = uncompressed;
         }
-        else if (this.IsXmpTextData(keywordBytes))
+
+        if (this.IsXmpTextData(keywordBytes))
         {
-            XmpProfile xmpProfile = new XmpProfile(data.Slice(dataStartIdx).ToArray());
-            metadata.XmpProfile = xmpProfile;
+            metadata.XmpProfile = new XmpProfile(textBytes.ToArray());
         }
         else
         {
-            string value = PngConstants.TranslatedEncoding.GetString(data.Slice(dataStartIdx));
+            string value = PngConstants.TranslatedEncoding.GetString(textBytes);
             pngMetadata.TextData.Add(new PngTextData(keyword, value, language, translatedKeyword));
         }
     }

@@ -173,6 +173,7 @@ public class EmbeddedMetadataCostTests
     [InlineData("zTXt", "Comment\0\0")]
     [InlineData("zTXt", "Raw profile type exif\0\0")]
     [InlineData("iTXt", "Comment\0\u0001\0\0\0")]
+    [InlineData("iTXt", "XML:com.adobe.xmp\0\u0001\0\0\0")]
     public void Identify_TextChunkThatInflatesOverTheCap_IsDropped(string type, string header)
     {
         byte[] file = Png(Chunk(type, [.. Encoding.Latin1.GetBytes(header), .. Zlib(new byte[80 << 20])]));
@@ -183,6 +184,7 @@ public class EmbeddedMetadataCostTests
         Assert.True(allocated < 192L << 20, $"Allocated {allocated} bytes.");
         Assert.Empty(info.Metadata.GetPngMetadata().TextData);
         Assert.Null(info.Metadata.ExifProfile);
+        Assert.Null(info.Metadata.XmpProfile);
     }
 
     // The zTXt and iCCP chunks of a file share one budget: twenty chunks of 40 MiB used to inflate 800 MiB.
@@ -220,6 +222,23 @@ public class EmbeddedMetadataCostTests
         (IImageInfo info, _) = IdentifyMeasured(file);
 
         Assert.Equal(text.Length, Assert.Single(info.Metadata.GetPngMetadata().TextData).Value.Length);
+    }
+
+    // The budget is 64 MiB. The text after 40 MiB of XMP fits only if it is at most 24 MiB.
+    [Theory]
+    [InlineData(20 << 20, true)]
+    [InlineData(25 << 20, false)]
+    public void Identify_CompressedXmpThenTextChunk_CountsTheXmpOnce(int textLength, bool textFits)
+    {
+        byte[] xmp = new byte[40 << 20];
+        byte[] file = Png(
+            Chunk("iTXt", [.. "XML:com.adobe.xmp\0\u0001\0\0\0"u8, .. Zlib(xmp)]),
+            Chunk("zTXt", [.. "Comment\0\0"u8, .. Zlib(new byte[textLength])]));
+
+        (IImageInfo info, _) = IdentifyMeasured(file);
+
+        Assert.Equal(xmp.Length, info.Metadata.XmpProfile?.ToByteArray().Length);
+        Assert.Equal(textFits ? 1 : 0, info.Metadata.GetPngMetadata().TextData.Count);
     }
 
     private static (IImageInfo Info, long Allocated) IdentifyMeasured(byte[] file)
