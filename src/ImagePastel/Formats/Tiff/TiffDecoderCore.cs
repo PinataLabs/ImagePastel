@@ -456,10 +456,10 @@ internal class TiffDecoderCore : IImageDecoderInternals
         }
 
         // Frames usually repeat the same profile, so they share its transform.
-        var profile = new IccProfile(profileBytes);
+        // The transform reads another instance, because the cache would keep the tables that the instance holds after that.
         return this.CmykTransforms.GetOrCreate(
-            profile,
-            () => DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, profile, out IccColorTransform transform) ? transform : null);
+            new IccProfile(profileBytes),
+            () => DecoderColorProfileConversion.TryCreateCmykTransform(this.colorProfileOptions, new IccProfile(profileBytes), out IccColorTransform transform) ? transform : null);
     }
 
     private IMemoryOwner<ulong> ConvertNumbers(Array array, out Memory<ulong> converted)

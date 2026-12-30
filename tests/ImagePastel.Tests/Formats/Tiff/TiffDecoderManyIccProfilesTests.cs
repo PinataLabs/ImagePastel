@@ -16,6 +16,7 @@ using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Processing;
 using PinataLabs.ImagePastel.Tests.Formats.Tiff.Utils;
 using PinataLabs.ImagePastel.Tests.Processing.Processors.ColorManagement;
+using PinataLabs.ImagePastel.Tests.TestUtilities;
 using Xunit;
 
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
@@ -50,6 +51,37 @@ public class TiffDecoderManyIccProfilesTests
         using Image<Rgb24> single = Image.Load<Rgb24>(CreateCmykFile(WithId(TestImages.Icc.TiffCmykTestProfile, 0)), options);
         Assert.Equal(Pages, image.Frames.Count);
         Assert.All<ImageFrame<Rgb24>>(image.Frames, frame => Assert.Equal(single[0, 0], frame[0, 0]));
+    }
+
+    // The decoder keeps the bytes of a profile to find its transform again. The tables read from them can be many times larger.
+    // In its own process, because other tests allocate at the same time.
+    [Fact]
+    public void Decode_CmykPages_DoesNotKeepTheTablesOfTheProfiles()
+    {
+        RemoteExecutorRunner.Invoke(RunTest).Dispose();
+
+        static void RunTest()
+        {
+            byte[] file = CreateCmykFile(Enumerable.Range(0, IccTransformCache.Capacity).Select(i => WithId(TestImages.Icc.TiffCmykTestProfile, i)).ToArray());
+            TiffDecoder options = CreateDecoder(ColorProfileConversion.ToSrgb);
+            HeldAfterDecode(file, options);
+
+            long held = HeldAfterDecode(file, options);
+
+            // 4 times the file with only the profiles and their transforms, 11 times with the tables.
+            Assert.True(held < 7 * file.Length, $"{held} bytes held for a file of {file.Length} bytes");
+        }
+
+        static long HeldAfterDecode(byte[] file, TiffDecoder options)
+        {
+            var decoder = new TiffDecoderCore(Configuration.Default, options);
+            using var stream = new BufferedReadStream(Configuration.Default, new MemoryStream(file));
+            long before = GC.GetTotalMemory(true);
+            decoder.Decode<Rgb24>(stream, default).Dispose();
+            long held = GC.GetTotalMemory(true) - before;
+            GC.KeepAlive(decoder);
+            return held;
+        }
     }
 
     // transicc: Adobe RGB (128, 64, 32) -> sRGB 146.1484 61.7724 23.4316; ProPhoto -> 190.9341 53.3552 29.3194.
