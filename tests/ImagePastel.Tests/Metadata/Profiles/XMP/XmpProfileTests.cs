@@ -472,6 +472,7 @@ public class XmpProfileTests
 
     [Theory]
     [InlineData("<?xml version='1.0' encoding='UTF-16'?>")]
+    [InlineData("<?xml\tversion='1.0'\nencoding='UTF-16'?>")]
     [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\" standalone=\"yes\"?>\r\n")]
     public void WritingGif_XmlDeclarationWithOtherEncoding_IsReadableAsBytes(string declaration)
     {
