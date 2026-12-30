@@ -372,6 +372,52 @@ public class XmpProfileTests
     }
 
     [Theory]
+    [InlineData("utf-8")]
+    [InlineData("utf-16")]
+    public void GetDocument_AtSizeLimit_Loads(string encoding)
+    {
+        XDocument document = new XmpProfile(PaddedXmp(encoding, 16 * 1024 * 1024)).GetDocument();
+
+        Assert.Equal("a", document.Root.Name.LocalName);
+    }
+
+    [Theory]
+    [InlineData("utf-8", 1)]
+    [InlineData("utf-16", 2)]
+    public void GetDocument_AboveSizeLimit_Throws(string encoding, int extraBytes)
+    {
+        var profile = new XmpProfile(PaddedXmp(encoding, (16 * 1024 * 1024) + extraBytes));
+
+        XmlException exception = Assert.Throws<XmlException>(() => profile.GetDocument());
+
+        Assert.Contains("16777216 bytes", exception.Message);
+    }
+
+    [Fact]
+    public void GetDocument_AboveSizeLimit_ThrowsBeforeParsing()
+    {
+        var profile = new XmpProfile(new byte[(16 * 1024 * 1024) + 1]);
+
+        XmlException exception = Assert.Throws<XmlException>(() => profile.GetDocument());
+
+        Assert.Contains("16777216 bytes", exception.Message);
+    }
+
+    [Fact]
+    public void XmpAboveSizeLimit_IsCopiedAndSavedUnchanged()
+    {
+        byte[] data = PaddedXmp("utf-8", (16 * 1024 * 1024) + 1);
+        var image = new Image<Rgba32>(1, 1);
+        image.Metadata.XmpProfile = new XmpProfile(data);
+
+        Assert.True(data.AsSpan().SequenceEqual(image.Metadata.XmpProfile.ToByteArray()));
+
+        using Image<Rgba32> reloadedImage = WriteAndRead(image, new PngEncoder());
+
+        Assert.True(data.AsSpan().SequenceEqual(reloadedImage.Metadata.XmpProfile.ToByteArray()));
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("\0")]
     [InlineData("\u000F")]
@@ -589,6 +635,15 @@ public class XmpProfileTests
         Assert.NotNull(document);
         Assert.Equal("xmpmeta", document.Root.Name.LocalName);
         Assert.Equal("adobe:ns:meta/", document.Root.Name.NamespaceName);
+    }
+
+    private static byte[] PaddedXmp(string encoding, int length)
+    {
+        Encoding textEncoding = Encoding.GetEncoding(encoding);
+        int characters = (length - textEncoding.GetPreamble().Length) / textEncoding.GetByteCount(" ");
+        byte[] data = CreateProfile("<a/>".PadRight(characters), textEncoding).Data;
+        Assert.Equal(length, data.Length);
+        return data;
     }
 
     private static XmpProfile SaveAsGifAndLoad(byte[] data)

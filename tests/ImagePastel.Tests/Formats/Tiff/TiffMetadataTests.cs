@@ -847,6 +847,74 @@ public class TiffMetadataTests
         Assert.Equal("page 0", image.Frames.RootFrame.Metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
     }
 
+    [Theory]
+    [InlineData(0x5012)] // ThumbnailFormat
+    [InlineData(0x501B)] // ThumbnailData
+    [InlineData(0x5034)] // ThumbnailArtist
+    [InlineData(0x503B)] // ThumbnailCopyright
+    [InlineData(0x8568)] // AFCP IPTC
+    [InlineData(0x8606)] // LeafData
+    [InlineData(0xB4C3)] // HasselbladRawImage
+    [InlineData(0xC51B)] // HasselbladExif
+    [InlineData(0xC573)] // OriginalFileName
+    [InlineData(0xC634)] // DNGPrivateData
+    [InlineData(0xC68B)] // OriginalRawFileName
+    [InlineData(0xC68C)] // OriginalRawFileData
+    [InlineData(0xC68F)] // AsShotICCProfile
+    [InlineData(0xC691)] // CurrentICCProfile
+    [InlineData(0xCD41)] // JUMBF
+    [InlineData(0xFE4C)] // RawFile
+    public void Encode_TagWithCopyOfSourceData_IsWrittenOnNoPageAndNotFromTheImage(int tag)
+    {
+        byte[] marker = Encoding.ASCII.GetBytes("COPY-SECRET\0");
+        using Image<Rgba32> decoded = LoadTwoPagesWithTag((ushort)tag, ExifDataType.Undefined, marker);
+        RemoveProfiles(decoded);
+        using var withImageExif = new Image<Rgba32>(8, 8);
+        withImageExif.Metadata.ExifProfile = decoded.Frames.RootFrame.Metadata.ExifProfile.DeepClone();
+        byte[][] expectedExif = GetTagData(decoded, (ushort)tag);
+        Assert.All(expectedExif, data => Assert.Equal(marker, data));
+
+        byte[] fromFrames = EncodeTiff(decoded);
+        byte[] fromImage = EncodeTiff(withImageExif);
+
+        Assert.True(fromFrames.AsSpan().IndexOf(marker) < 0);
+        Assert.True(fromImage.AsSpan().IndexOf(marker) < 0);
+        Assert.Equal(expectedExif, GetTagData(decoded, (ushort)tag));
+        Assert.Contains(withImageExif.Metadata.ExifProfile.Values, value => (ushort)value.Tag == tag);
+        using Image<Rgba32> saved = Image.Load<Rgba32>(fromFrames);
+        Assert.Equal("page 0", saved.Frames[0].Metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
+        Assert.Equal("page 1", saved.Frames[1].Metadata.ExifProfile.GetValue(ExifTag.ImageDescription)?.Value);
+    }
+
+    [Theory]
+    [InlineData(0x013B, ExifDataType.Ascii)] // Artist
+    [InlineData(0x8298, ExifDataType.Ascii)] // Copyright
+    [InlineData(0x9213, ExifDataType.Ascii)] // ImageHistory
+    [InlineData(0x927C, ExifDataType.Undefined)] // MakerNote
+    [InlineData(0x9C9B, ExifDataType.Byte)] // XPTitle
+    [InlineData(0x9C9D, ExifDataType.Byte)] // XPAuthor
+    [InlineData(0x9C9E, ExifDataType.Byte)] // XPKeywords
+    [InlineData(0xC4A5, ExifDataType.Undefined)] // PrintIM
+    [InlineData(0xC7A5, ExifDataType.Undefined)] // BaselineExposureOffset
+    [InlineData(0xEA1C, ExifDataType.Undefined)] // Padding
+    public void Encode_ExifTagThatIsNoCopy_IsKept(int tag, object dataType)
+    {
+        // An even number of bytes, because the XP tags hold UTF-16.
+        byte[] data = Encoding.ASCII.GetBytes("ORDINARY-VALUE.\0");
+        using Image<Rgba32> decoded = LoadTwoPagesWithTag((ushort)tag, (ExifDataType)dataType, data);
+        using var withImageExif = new Image<Rgba32>(8, 8);
+        withImageExif.Metadata.ExifProfile = decoded.Frames.RootFrame.Metadata.ExifProfile.DeepClone();
+        object expected = GetTagValue(decoded.Frames.RootFrame, (ushort)tag);
+        Assert.NotNull(expected);
+
+        using Image<Rgba32> fromFrames = Image.Load<Rgba32>(EncodeTiff(decoded));
+        using Image<Rgba32> fromImage = Image.Load<Rgba32>(EncodeTiff(withImageExif));
+
+        Assert.Equal(expected, GetTagValue(fromFrames.Frames[0], (ushort)tag));
+        Assert.Equal(expected, GetTagValue(fromFrames.Frames[1], (ushort)tag));
+        Assert.Equal(expected, GetTagValue(fromImage.Frames.RootFrame, (ushort)tag));
+    }
+
     [Fact]
     public void Encode_ImageProfilesWithoutValue_AreLeftOut()
     {
@@ -1113,6 +1181,28 @@ public class TiffMetadataTests
         });
         return image;
     }
+
+    private static Image<Rgba32> LoadTwoPagesWithTag(ushort tag, ExifDataType dataType, byte[] data)
+    {
+        byte[] iccBytes = GetJpegIccProfileBytes();
+        var builder = new TiffTestFileBuilder();
+        for (int i = 0; i < 2; i++)
+        {
+            byte[] description = Encoding.ASCII.GetBytes($"page {i}\0");
+            AddOnePixelRgbPage(builder, iccBytes);
+            builder
+                .AddEntry(ExifTagValue.ImageDescription, ExifDataType.Ascii, (uint)description.Length, description)
+                .AddEntry((ExifTagValue)tag, dataType, (uint)data.Length, data);
+        }
+
+        return Image.Load<Rgba32>(builder.Build());
+    }
+
+    private static object GetTagValue(ImageFrame frame, ushort tag)
+        => frame.Metadata.ExifProfile.Values.SingleOrDefault(value => (ushort)value.Tag == tag)?.GetValue();
+
+    private static byte[][] GetTagData(Image<Rgba32> image, ushort tag)
+        => image.Frames.Cast<ImageFrame>().Select(frame => (byte[])GetTagValue(frame, tag)).ToArray();
 
     private static byte[] CreateImageResource(ushort id, string text)
     {

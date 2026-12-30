@@ -11,6 +11,7 @@ using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression;
 using PinataLabs.ImagePastel.Formats.Tiff.Compression.Compressors;
 using PinataLabs.ImagePastel.Formats.Tiff.Constants;
+using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
 using Xunit;
@@ -348,8 +349,12 @@ public partial class TiffDecoderMalformedInputTests
             }).ToArray();
             ShareDataOfFirstPage(shared);
             byte[] tiff = BuildTiff(padded.Concat(shared).ToArray());
+
+            // The default allocator rents from the shared array pool, so what other tests do with it would change the count.
+            Configuration configuration = Configuration.Default.Clone();
+            configuration.MemoryAllocator = new SimpleGcMemoryAllocator();
             long before = GC.GetAllocatedBytesForCurrentThread();
-            using Image<L8> image = Decode<L8>(tiff);
+            using Image<L8> image = Decode<L8>(tiff, configuration);
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }

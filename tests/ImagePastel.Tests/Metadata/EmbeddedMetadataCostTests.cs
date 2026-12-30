@@ -8,10 +8,12 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Processing;
 using PinataLabs.ImagePastel.Tests.Formats.Png;
 using Xunit;
 
@@ -79,6 +81,28 @@ public class EmbeddedMetadataCostTests
         Assert.InRange(reads.Count, 1, 4 * ValuesPerProfile * (Merges + 1));
     }
 
+    // Each repeated Orientation used to be removed by a scan of the profile from its start.
+    [Fact]
+    public void AutoOrient_RepeatedOrientation_ReadsEachTagAFixedNumberOfTimes()
+    {
+        const int ValuesPerTag = 1_000;
+        var reads = new TagReadCounter();
+        List<IExifValue> values =
+        [
+            .. CountedProfile(ExifTag.ResolutionUnit, 2, ValuesPerTag, reads).Values,
+            new ExifShort(ExifTag.Orientation) { Value = 6 },
+            .. CountedProfile(ExifTag.Orientation, 6, ValuesPerTag, reads).Values
+        ];
+        using var image = new Image<L8>(2, 1);
+        image.Metadata.ExifProfile = new ExifProfile(values, []);
+
+        image.Mutate(x => x.AutoOrient());
+
+        Assert.Equal(new Size(1, 2), image.Size());
+        Assert.Single(image.Metadata.ExifProfile.Values, value => value.Tag == ExifTag.Orientation);
+        Assert.InRange(reads.Count, 1, 40 * ValuesPerTag);
+    }
+
     // Many tiny chunks merged into a large profile. Indexing the profile for each chunk, as the first fix
     // did, allocated 1.2 MB per chunk: 10,000 chunks allocated 11.7 GB. An unknown tag in a later chunk
     // threw NotSupportedException.
@@ -119,6 +143,26 @@ public class EmbeddedMetadataCostTests
         Assert.Equal(
             Describe(new ExifProfile(ExifBlock((UnknownTag, 1, 7))).Values),
             Describe(info.Metadata.ExifProfile.Values.Skip(4)));
+    }
+
+    // Each repeated tag that is left out used to be removed by a scan of the profile from its start.
+    [Fact]
+    public void EncoderProfiles_RepeatedSourceCopies_ReadEachTagAFixedNumberOfTimes()
+    {
+        const int ValuesPerTag = 1_000;
+        var reads = new TagReadCounter();
+        List<IExifValue> values =
+        [
+            .. CountedProfile(ExifTag.ResolutionUnit, 2, ValuesPerTag, reads).Values,
+            .. Enumerable.Range(0, ValuesPerTag).Select(_ => new CountedValue(ExifTag.ImageSourceData, new byte[1], reads))
+        ];
+        using var image = new Image<L8>(1, 1);
+        image.Metadata.ExifProfile = new ExifProfile(values, []);
+
+        ExifProfile profile = EncoderProfiles.GetExif(image);
+
+        Assert.DoesNotContain(profile.Values, value => value.Tag == ExifTag.ImageSourceData);
+        Assert.InRange(reads.Count, 1, 40 * ValuesPerTag);
     }
 
     // A "Raw profile type exif" text chunk adds the tags the profile lacks, and keeps the values it holds.
@@ -173,6 +217,9 @@ public class EmbeddedMetadataCostTests
     [InlineData("zTXt", "Comment\0\0")]
     [InlineData("zTXt", "Raw profile type exif\0\0")]
     [InlineData("iTXt", "Comment\0\u0001\0\0\0")]
+    [InlineData("zTXt", "XML:com.adobe.xmp\0\0")]
+    [InlineData("zTXt", "Raw profile type xmp\0\0")]
+    [InlineData("iTXt", "Raw profile type xmp\0\u0001\0\0\0")]
     [InlineData("iTXt", "XML:com.adobe.xmp\0\u0001\0\0\0")]
     public void Identify_TextChunkThatInflatesOverTheCap_IsDropped(string type, string header)
     {
@@ -239,6 +286,21 @@ public class EmbeddedMetadataCostTests
 
         Assert.Equal(xmp.Length, info.Metadata.XmpProfile?.ToByteArray().Length);
         Assert.Equal(textFits ? 1 : 0, info.Metadata.GetPngMetadata().TextData.Count);
+    }
+
+    // The packet is half as long as its hexadecimal text. The stated length allocates nothing.
+    [Fact]
+    public void Identify_RawXmpText_AllocatesInProportionToTheChunk()
+    {
+        const int PacketLength = 8 << 20;
+        byte[] hex = new byte[PacketLength * 2];
+        hex.AsSpan().Fill((byte)'4');
+        byte[] file = Png(Chunk("tEXt", [.. "Raw profile type xmp\0\nxmp\n2147483647\n"u8, .. hex]));
+
+        (IImageInfo info, long allocated) = IdentifyMeasured(file);
+
+        Assert.Equal(PacketLength, info.Metadata.XmpProfile?.ToByteArray().Length);
+        Assert.True(allocated < 64L << 20, $"Allocated {allocated} bytes.");
     }
 
     private static (IImageInfo Info, long Allocated) IdentifyMeasured(byte[] file)

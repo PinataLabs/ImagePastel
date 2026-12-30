@@ -1232,7 +1232,13 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
             return;
         }
 
-        string value = PngConstants.Encoding.GetString(data.Slice(zeroIndex + 1));
+        ReadOnlySpan<byte> textBytes = data.Slice(zeroIndex + 1);
+        if (this.TryReadLegacyXmp(baseMetadata, keywordBytes, name, textBytes))
+        {
+            return;
+        }
+
+        string value = PngConstants.Encoding.GetString(textBytes);
 
         if (!this.TryReadTextChunkMetadata(baseMetadata, name, value))
         {
@@ -1280,10 +1286,17 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
 
         ReadOnlySpan<byte> compressedData = data.Slice(zeroIndex + 2);
 
-        if (this.TryUncompressTextData(compressedData, PngConstants.Encoding, out string uncompressed) &&
-            !this.TryReadTextChunkMetadata(baseMetadata, name, uncompressed))
+        if (!this.TryInflateMetadata(compressedData, MaxInflatedMetadataBytes, null, out ArraySegment<byte> textBytes) ||
+            this.TryReadLegacyXmp(baseMetadata, keywordBytes, name, textBytes))
         {
-            metadata.TextData.Add(new PngTextData(name, uncompressed, string.Empty, string.Empty));
+            return;
+        }
+
+        string value = PngConstants.Encoding.GetString(textBytes.Array, textBytes.Offset, textBytes.Count);
+
+        if (!this.TryReadTextChunkMetadata(baseMetadata, name, value))
+        {
+            metadata.TextData.Add(new PngTextData(name, value, string.Empty, string.Empty));
         }
     }
 
@@ -1420,6 +1433,91 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
     }
 
     /// <summary>
+    /// Reads XMP from a text chunk other than the standard iTXt chunk, unless the image already has XMP.
+    /// </summary>
+    /// <param name="metadata">The <see cref="ImageMetadata"/> to store the XMP in.</param>
+    /// <param name="keywordBytes">The keyword of the chunk.</param>
+    /// <param name="keyword">The decoded keyword of the chunk.</param>
+    /// <param name="text">The text of the chunk, inflated.</param>
+    /// <returns>
+    /// True if the keyword is one for XMP, also if the text holds no readable XMP. The chunk must then not be
+    /// kept as text, or the encoder would write XMP that the caller cannot see in the profile.
+    /// </returns>
+    private bool TryReadLegacyXmp(ImageMetadata metadata, ReadOnlySpan<byte> keywordBytes, string keyword, ReadOnlySpan<byte> text)
+    {
+        if (keyword.Equals("Raw profile type xmp", StringComparison.OrdinalIgnoreCase))
+        {
+            text = ReadRawProfile(text);
+        }
+        else if (!this.IsXmpTextData(keywordBytes))
+        {
+            return false;
+        }
+
+        if (metadata.XmpProfile is null && !text.IsEmpty)
+        {
+            metadata.XmpProfile = new XmpProfile(text.ToArray());
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Reads the text of a "Raw profile type" chunk: a line with the name of the profile, a line with its length,
+    /// and its bytes as hexadecimal digits with white space between them.
+    /// </summary>
+    /// <param name="text">The text of the chunk.</param>
+    /// <returns>
+    /// The bytes before the first character that is not a hexadecimal digit. The stated length is ignored, as in
+    /// ExifTool, so that a wrong one does not hide the profile.
+    /// </returns>
+    private static ReadOnlySpan<byte> ReadRawProfile(ReadOnlySpan<byte> text)
+    {
+        while (!text.IsEmpty && char.IsWhiteSpace((char)text[0]))
+        {
+            text = text.Slice(1);
+        }
+
+        for (int line = 0; line < 2; line++)
+        {
+            int lineEnd = text.IndexOf((byte)'\n');
+            if (lineEnd < 0)
+            {
+                return default;
+            }
+
+            text = text.Slice(lineEnd + 1);
+        }
+
+        byte[] profile = new byte[text.Length / 2];
+        int length = 0;
+        Span<char> digits = stackalloc char[2];
+        int digitCount = 0;
+        foreach (byte value in text)
+        {
+            char c = (char)value;
+            if (char.IsWhiteSpace(c))
+            {
+                continue;
+            }
+
+            if (!Uri.IsHexDigit(c))
+            {
+                break;
+            }
+
+            digits[digitCount++] = c;
+            if (digitCount == digits.Length)
+            {
+                length += HexConverter.HexStringToBytes(digits, profile.AsSpan(length));
+                digitCount = 0;
+            }
+        }
+
+        return profile.AsSpan(0, length);
+    }
+
+    /// <summary>
     /// Compares two ReadOnlySpan&lt;char&gt;s in a case-insensitive method.
     /// This is only needed because older frameworks are missing the extension method.
     /// </summary>
@@ -1548,7 +1646,7 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         {
             metadata.XmpProfile = new XmpProfile(textBytes.ToArray());
         }
-        else
+        else if (!this.TryReadLegacyXmp(metadata, keywordBytes, keyword, textBytes))
         {
             string value = PngConstants.TranslatedEncoding.GetString(textBytes);
             pngMetadata.TextData.Add(new PngTextData(keyword, value, language, translatedKeyword));
@@ -1617,25 +1715,6 @@ internal sealed class PngDecoderCore : IImageDecoderInternals
         }
 
         profileBytes = uncompressed.ToArray();
-        return true;
-    }
-
-    /// <summary>
-    /// Decompresses a byte array with zlib compressed text data.
-    /// </summary>
-    /// <param name="compressedData">Compressed text data bytes.</param>
-    /// <param name="encoding">The string encoding to use.</param>
-    /// <param name="value">The uncompressed value.</param>
-    /// <returns>The <see cref="bool"/>.</returns>
-    private bool TryUncompressTextData(ReadOnlySpan<byte> compressedData, Encoding encoding, out string value)
-    {
-        if (!this.TryInflateMetadata(compressedData, MaxInflatedMetadataBytes, null, out ArraySegment<byte> uncompressed))
-        {
-            value = null;
-            return false;
-        }
-
-        value = encoding.GetString(uncompressed.Array, uncompressed.Offset, uncompressed.Count);
         return true;
     }
 
