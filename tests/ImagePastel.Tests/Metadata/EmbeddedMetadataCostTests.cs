@@ -165,6 +165,41 @@ public class EmbeddedMetadataCostTests
         Assert.InRange(reads.Count, 1, 40 * ValuesPerTag);
     }
 
+    // Each tag used to be looked up by a scan of the entries collected before it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SaveAsTiff_ManyDifferentTags_ReadsEachTagAFixedNumberOfTimes(bool onFrame)
+    {
+        const int Tags = 1_000;
+        var reads = new TagReadCounter();
+        List<IExifValue> values = Enumerable.Range(0xE000, Tags)
+            .Select(tag => (IExifValue)new CountedValue(new UnkownExifTag((ExifTagValue)tag), (ushort)1, reads))
+            .ToList();
+        using var image = new Image<L8>(1, 1);
+        SetExif(image, new ExifProfile(values, []), onFrame);
+
+        using Image saved = SaveAsTiffAndLoad(image);
+
+        Assert.Equal(Tags, saved.Frames.RootFrame.Metadata.ExifProfile.Values.Count(value => (ushort)value.Tag >= 0xE000));
+        Assert.InRange(reads.Count, 1, 100 * Tags);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SaveAsTiff_RepeatedTag_WritesTheFirstValue(bool onFrame)
+    {
+        using var image = new Image<L8>(1, 1);
+        SetExif(image, new ExifProfile(ExifBlock((Make, Ascii, 'A'), (UnknownTag, Short, 1), (Make, Ascii, 'B'), (UnknownTag, Short, 2))), onFrame);
+
+        using Image saved = SaveAsTiffAndLoad(image);
+
+        Assert.Equal(
+            ["Make Ascii A", "49152 Short 1"],
+            Describe(saved.Frames.RootFrame.Metadata.ExifProfile.Values.Where(value => (ushort)value.Tag is Make or UnknownTag)));
+    }
+
     // A "Raw profile type exif" text chunk adds the tags the profile lacks, and keeps the values it holds.
     [Fact]
     public void Identify_RawProfileTextAfterExifChunk_KeepsExistingValues()
@@ -308,6 +343,26 @@ public class EmbeddedMetadataCostTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         IImageInfo info = Image.Identify(file);
         return (info, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private static void SetExif(Image image, ExifProfile profile, bool onFrame)
+    {
+        if (onFrame)
+        {
+            image.Frames.RootFrame.Metadata.ExifProfile = profile;
+        }
+        else
+        {
+            image.Metadata.ExifProfile = profile;
+        }
+    }
+
+    private static Image SaveAsTiffAndLoad(Image image)
+    {
+        using var stream = new MemoryStream();
+        image.SaveAsTiff(stream);
+        stream.Position = 0;
+        return Image.Load(stream);
     }
 
     private static ExifProfile CountedProfile(ExifTag<ushort> tag, ushort value, int count, TagReadCounter reads)

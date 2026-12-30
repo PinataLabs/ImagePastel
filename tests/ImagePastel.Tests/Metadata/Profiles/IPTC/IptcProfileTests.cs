@@ -527,6 +527,26 @@ public class IptcProfileTests
         ContainsIptcValue(profile.Values.ToList(), IptcTag.Byline, "test");
     }
 
+    [Theory]
+    [InlineData(null, "K1,K2,K3")]
+    [InlineData("B1", "K1,K2,B2,K3")]
+    public void IptcProfile_Remove_KeepsTheOtherValuesInOrder(string value, string expected)
+    {
+        var profile = new IptcProfile();
+        profile.SetValue(IptcTag.Keywords, "K1");
+        profile.SetValue(IptcTag.Byline, "B1");
+        profile.SetValue(IptcTag.Keywords, "K2");
+        profile.SetValue(IptcTag.Byline, "B2");
+        profile.SetValue(IptcTag.Byline, "B1");
+        profile.SetValue(IptcTag.Keywords, "K3");
+
+        bool Remove() => value is null ? profile.RemoveValue(IptcTag.Byline) : profile.RemoveValue(IptcTag.Byline, value);
+
+        Assert.True(Remove());
+        Assert.Equal(expected, string.Join(",", profile.Values.Select(v => v.Value)));
+        Assert.False(Remove());
+    }
+
     [Fact]
     public void IptcProfile_GetValue_RetrievesAllEntries()
     {
