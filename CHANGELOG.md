@@ -151,6 +151,8 @@
 
 - **Every TIFF saved with LZW loads again.** For some images, the encoder wrote the end marker of the last strip with the wrong width. `Image.Load` then threw `InvalidImageContentException`, although the pixels in the file were right. The encoder now writes the correct width, and files that earlier versions saved in this way load too ([#620](https://github.com/PinataLabs/ImagePastel/issues/620)).
 
+- **Compressed XMP in a PNG is read into `XmpProfile`.** The decoder read only uncompressed XMP into the profile and put compressed XMP in `PngMetadata.TextData`. The XMP was lost when you saved the image in another format, and it stayed in a saved PNG after you set `XmpProfile` to `null`. Compressed XMP now gives the same `XmpProfile` as uncompressed XMP and is no longer in `TextData`. If a file has more than one XMP chunk, compressed or not, the last one is used ([#625](https://github.com/PinataLabs/ImagePastel/issues/625)).
+
 ## v3.1.0 - 2026-12-25
 
 ### ✨ New Features
