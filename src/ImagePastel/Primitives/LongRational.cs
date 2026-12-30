@@ -129,9 +129,16 @@ internal readonly struct LongRational : IEquatable<LongRational>
     /// <summary>
     /// Create a new instance of the <see cref="LongRational"/> struct from a double value.
     /// </summary>
+    /// <remarks>
+    /// The result is the fraction with the smallest denominator that is within the tolerance of the value.
+    /// If that fraction exceeds a limit, the result is the nearest fraction within the limits.
+    /// A value within the tolerance of zero gives 0/0.
+    /// </remarks>
     /// <param name="value">The <see cref="double"/> to create the instance from.</param>
     /// <param name="bestPrecision">Whether to use the best possible precision when parsing the value.</param>
-    public static LongRational FromDouble(double value, bool bestPrecision)
+    /// <param name="maxNumerator">The largest magnitude of the numerator, at most 2^32.</param>
+    /// <param name="maxDenominator">The largest denominator, at most 2^32.</param>
+    public static LongRational FromDouble(double value, bool bestPrecision, long maxNumerator, long maxDenominator)
     {
         if (double.IsNaN(value))
         {
@@ -148,35 +155,84 @@ internal readonly struct LongRational : IEquatable<LongRational>
             return new LongRational(-1, 0);
         }
 
-        long numerator = 1;
-        long denominator = 1;
-
         double val = Math.Abs(value);
-        double df = numerator / (double)denominator;
         double epsilon = bestPrecision ? double.Epsilon : .000001;
 
-        while (Math.Abs(df - val) > epsilon)
+        if (val <= epsilon)
         {
-            if (df < val)
+            return new LongRational(0, 0);
+        }
+
+        LongRational result = FindFraction(val, epsilon, maxNumerator, maxDenominator);
+        return value < 0.0 ? new LongRational(-result.Numerator, result.Denominator) : result;
+    }
+
+    /// <summary>
+    /// Searches the Stern-Brocot tree, which has every positive fraction in lowest terms and reaches
+    /// the one with the smallest denominator in an interval first.
+    /// </summary>
+    private static LongRational FindFraction(double value, double epsilon, long maxNumerator, long maxDenominator)
+    {
+        // The value is always between these two. 1/0 is infinity.
+        LongRational lower = new(0, 1);
+        LongRational upper = new(1, 0);
+        bool moveLower = true;
+
+        while (true)
+        {
+            LongRational from = moveLower ? lower : upper;
+            LongRational toward = moveLower ? upper : lower;
+            long maxSteps = Math.Min(
+                toward.Numerator == 0 ? long.MaxValue : (maxNumerator - from.Numerator) / toward.Numerator,
+                toward.Denominator == 0 ? long.MaxValue : (maxDenominator - from.Denominator) / toward.Denominator);
+
+            // Going down the tree one node at a time takes as many steps as the value is large, so find
+            // the last node on this side of the value with a binary search.
+            long steps = 0;
+            long end = maxSteps;
+            while (steps < end)
             {
-                numerator++;
+                long middle = steps + ((end - steps + 1) / 2);
+                double difference = Step(from, toward, middle).ToDouble() - value;
+                if (moveLower ? difference < -epsilon : difference > epsilon)
+                {
+                    steps = middle;
+                }
+                else
+                {
+                    end = middle - 1;
+                }
+            }
+
+            LongRational last = Step(from, toward, steps);
+            if (moveLower)
+            {
+                lower = last;
             }
             else
             {
-                denominator++;
-                numerator = (int)(val * denominator);
+                upper = last;
             }
 
-            df = numerator / (double)denominator;
-        }
+            if (steps == maxSteps)
+            {
+                return value - lower.ToDouble() <= upper.ToDouble() - value ? lower : upper;
+            }
 
-        if (value < 0.0)
-        {
-            numerator *= -1;
-        }
+            LongRational next = Step(last, toward, 1);
+            if (Math.Abs(next.ToDouble() - value) <= epsilon)
+            {
+                return next;
+            }
 
-        return new LongRational(numerator, denominator).Simplify();
+            moveLower = !moveLower;
+        }
     }
+
+    private static LongRational Step(LongRational from, LongRational toward, long count)
+        => new(from.Numerator + (count * toward.Numerator), from.Denominator + (count * toward.Denominator));
+
+    private double ToDouble() => this.Numerator / (double)this.Denominator;
 
     /// <summary>
     /// Finds the greatest common divisor of two <see cref="long"/> values.

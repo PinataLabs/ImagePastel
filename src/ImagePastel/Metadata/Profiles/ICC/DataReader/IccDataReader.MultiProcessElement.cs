@@ -14,6 +14,7 @@ internal sealed partial class IccDataReader
     /// <returns>The read <see cref="IccMultiProcessElement"/></returns>
     public IccMultiProcessElement ReadMultiProcessElement()
     {
+        this.Charge(ElementCost);
         IccMultiProcessElementSignature signature = (IccMultiProcessElementSignature)this.ReadUInt32();
         ushort inChannelCount = this.ReadUInt16();
         ushort outChannelCount = this.ReadUInt16();
@@ -48,6 +49,7 @@ internal sealed partial class IccDataReader
     /// <returns>The read <see cref="IccCurveSetProcessElement"/></returns>
     public IccCurveSetProcessElement ReadCurveSetProcessElement(int inChannelCount, int outChannelCount)
     {
+        this.CheckElementCount((ulong)inChannelCount, 16, "mpet"); // a segment count and one segment
         var curves = new IccOneDimensionalCurve[inChannelCount];
         for (int i = 0; i < inChannelCount; i++)
         {
@@ -66,6 +68,7 @@ internal sealed partial class IccDataReader
     /// <returns>The read <see cref="IccMatrixProcessElement"/></returns>
     public IccMatrixProcessElement ReadMatrixProcessElement(int inChannelCount, int outChannelCount)
     {
+        this.CheckElementCount(((ulong)inChannelCount + 1) * (ulong)outChannelCount, 4, "mpet"); // 32-bit floats
         return new IccMatrixProcessElement(
             this.ReadMatrix(inChannelCount, outChannelCount, true),
             this.ReadMatrix(outChannelCount, true));

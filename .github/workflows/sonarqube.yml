@@ -36,11 +36,15 @@ jobs:
     runs-on: ubuntu-latest
     # A CI run that was cancelled or skipped uploaded no coverage. One whose tests
     # failed still did, so the analysis runs with what coverage there is.
+    # The event does not name a pull request that is closed by now, and SonarQube
+    # would report its analysis as one of main.
     if: >-
       (github.event.workflow_run.conclusion == 'success' ||
        github.event.workflow_run.conclusion == 'failure') &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.actor.login != 'dependabot[bot]'
+      github.event.workflow_run.actor.login != 'dependabot[bot]' &&
+      (github.event.workflow_run.event != 'pull_request' ||
+       github.event.workflow_run.pull_requests[0].number)
     permissions:
       contents: read
       # Downloads the coverage artifact from the CI run.
@@ -67,6 +71,30 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
+      # CI tests a pull request as merged into main, so the head commit alone does not
+      # match the coverage. The pull request controls commit.txt: accept only a merge
+      # of this run's head commit into main.
+      - name: Check out the tested merge commit
+        if: ${{ github.event.workflow_run.event == 'pull_request' }}
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          # Otherwise git downloads the changed LFS files, which counts against the quota.
+          GIT_LFS_SKIP_SMUDGE: 1
+        run: |
+          tested=$(cat artifacts/coverage/commit.txt)
+          if [[ ! "$tested" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::commit.txt in the coverage artifact is not a commit ID."
+            exit 1
+          fi
+          git fetch --no-tags origin "$tested"
+          parents=$(git log -1 --format=%P "$tested")
+          base=${parents%% *}
+          if [[ "$parents" != "$base $HEAD_SHA" ]] || ! git merge-base --is-ancestor "$base" refs/remotes/origin/main; then
+            echo "::error::$tested is not a merge of $HEAD_SHA into main."
+            exit 1
+          fi
+          git checkout --detach "$tested"
+
       - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
@@ -91,17 +119,19 @@ jobs:
       # The Python scripts under tests/Images make test input files. No test runs
       # them, so, like the images they make, they are left out of coverage.
       # Under workflow_run the scanner cannot detect a pull request by itself.
+      # Nor can it find the head commit: it would attach the results to the latest commit of main.
       - name: Begin analysis
         env:
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           PR_HEAD: ${{ github.event.workflow_run.pull_requests[0].head.ref }}
           PR_BASE: ${{ github.event.workflow_run.pull_requests[0].base.ref }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           if [ -z "$SONAR_TOKEN" ]; then
             echo "::error::The SONAR_TOKEN secret is not set."
             exit 1
           fi
-          args=()
+          args=("/d:sonar.scm.revision=$HEAD_SHA")
           if [ -n "$PR_NUMBER" ]; then
             args+=(
               "/d:sonar.pullrequest.key=$PR_NUMBER"

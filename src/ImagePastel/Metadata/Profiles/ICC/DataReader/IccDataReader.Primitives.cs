@@ -102,6 +102,7 @@ internal sealed partial class IccDataReader
         }
 
         Guard.MustBeGreaterThan(length, 0, nameof(length));
+        this.Charge((uint)length);
         string value = Encoding.ASCII.GetString(this.data, this.AddIndex(length), length);
 
         // remove data after (potential) null terminator
@@ -127,6 +128,7 @@ internal sealed partial class IccDataReader
         }
 
         Guard.MustBeGreaterThan(length, 0, nameof(length));
+        this.Charge((uint)length);
 
         return Encoding.BigEndianUnicode.GetString(this.data, this.AddIndex(length), length);
     }

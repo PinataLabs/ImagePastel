@@ -18,6 +18,7 @@ internal sealed partial class IccDataReader
     {
         ushort segmentCount = this.ReadUInt16();
         this.AddIndex(2);   // 2 bytes reserved
+        this.CheckElementCount(segmentCount, 12, "mpet"); // the type, 4 reserved bytes and a sample count
         var breakPoints = new float[segmentCount - 1];
         for (int i = 0; i < breakPoints.Length; i++)
         {
@@ -40,6 +41,7 @@ internal sealed partial class IccDataReader
     /// <returns>The read curve</returns>
     public IccResponseCurve ReadResponseCurve(int channelCount)
     {
+        this.Charge(ElementCost);
         var type = (IccCurveMeasurementEncodings)this.ReadUInt32();
         this.CheckElementCount((ulong)channelCount, 16, "rcs2"); // a measurement count and an XYZ value per channel
         var measurement = new uint[channelCount];
