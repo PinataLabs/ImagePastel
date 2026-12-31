@@ -159,8 +159,9 @@ License notice for rawtoaces-data
 
 The camera colour matrices in src/ImagePastel/Formats/Canon/CanonColorMatrixTable.Data.cs, and the training
 patch tables in tests/Images/Input/Cr2/ColourMatrices and tests/Images/Input/Cr3/ColourMatrices, are
-fitted by build/cr2-colour-matrices.py from the camera spectral sensitivities and the 190 training reflectances of rawtoaces-data (commit
-e9b8503cf8a0641f40e5345d9757bde60c15f423). Only the fitted numbers are committed, not the data.
+fitted by build/cr2-colour-matrices.py from the camera spectral sensitivities and the 190 training
+reflectances of rawtoaces-data (commit e9b8503cf8a0641f40e5345d9757bde60c15f423). Only the fitted
+numbers are committed, not the data.
 Licensed under the Apache License, Version 2.0.
 https://github.com/AcademySoftwareFoundation/rawtoaces-data
 
