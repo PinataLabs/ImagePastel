@@ -13,27 +13,20 @@ Only the tools' output is used. The LibRaw archive also holds its source, so onl
 """
 
 import argparse
-import array
 import hashlib
 import json
 import os
 import shutil
 import statistics
 import struct
-import subprocess
 import sys
 import tempfile
-import zipfile
-from collections import namedtuple
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from corpus_tools import EXIFTOOL_VERSION, download, ensure_exiftool, exif_record, run, sha256_of  # noqa: E402
-
-LIBRAW_VERSION = "0.22.3"
-LIBRAW_URL = f"https://www.libraw.org/data/LibRaw-{LIBRAW_VERSION}-Win64.zip"
-# libraw.org publishes no checksum; this is the hash of the archive as first downloaded.
-LIBRAW_SHA256 = "4e2213a0b10e32199a30b9114a61376cdb40f94df861262b4a6dca659701276b"
+from corpus_tools import (  # noqa: E402, F401 - cr2-sraw.py uses read_netpbm of this module
+    EXIFTOOL_VERSION, LIBRAW_VERSION, download, ensure_exiftool, ensure_libraw, exif_record, mosaic_sha256, raw_mosaic,
+    read_netpbm, run, sha256_of)
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "Images" / "Input" / "Cr2"
@@ -65,23 +58,9 @@ def ensure_sample(sample):
 
 
 def ensure_tools(tools_dir):
-    tools_dir.mkdir(parents=True, exist_ok=True)
-
-    libraw_dir = tools_dir / f"libraw-{LIBRAW_VERSION}"
-    if not libraw_dir.exists():
-        archive = tools_dir / f"LibRaw-{LIBRAW_VERSION}-Win64.zip"
-        if not archive.exists() or sha256_of(archive) != LIBRAW_SHA256:
-            download(LIBRAW_URL, archive, LIBRAW_SHA256, USER_AGENT)
-        with zipfile.ZipFile(archive) as zip_file:
-            for member in zip_file.namelist():
-                if "/bin/" in member and not member.endswith("/"):
-                    target = libraw_dir / member.split("/bin/", 1)[1]
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(zip_file.read(member))
-
+    libraw_dir = ensure_libraw(tools_dir, USER_AGENT)
     exiftool = ensure_exiftool(tools_dir, USER_AGENT)
-    unprocessed_raw = libraw_dir / "unprocessed_raw.exe"
-    return exiftool, unprocessed_raw, libraw_dir / "dcraw_emu.exe"
+    return exiftool, libraw_dir / "unprocessed_raw.exe", libraw_dir / "dcraw_emu.exe"
 
 
 def read_header(path):
@@ -155,61 +134,6 @@ def header_facts(path):
     }
 
 
-RawMosaic = namedtuple("RawMosaic", "width height samples values")
-
-
-def raw_mosaic(unprocessed_raw, path, work):
-    copy = work / "input.cr2"
-    shutil.copy(path, copy)
-    result = subprocess.run([str(unprocessed_raw), str(copy)], capture_output=True, text=True, cwd=work)
-    output = result.stdout + result.stderr
-    copy.unlink()
-
-    values = {}
-    for line in result.stdout.splitlines():
-        if line.startswith("Image size:"):
-            width, height = line.split(":")[1].strip().split("x")
-            values["activeWidth"], values["activeHeight"] = int(width), int(height)
-        elif line.startswith("Margins:"):
-            top, left = (int(part.split("=")[1]) for part in line.split(":")[1].split(","))
-            values["top"], values["left"] = top, left
-
-    # The tool prints the area before it refuses an sRAW or mRAW file, so the area is known for those too.
-    if "left" not in values or "activeWidth" not in values:
-        raise SystemExit(f"{Path(unprocessed_raw).name} printed no image area for {path} (exit code {result.returncode}):\n{output.strip()}")
-
-    pgm = work / "input.cr2.pgm"
-    if not pgm.exists():
-        return RawMosaic(None, None, None, values), output
-
-    width, height, samples = read_netpbm(pgm, b"P5", channels=1)
-    pgm.unlink()
-    return RawMosaic(width, height, samples, values), output
-
-
-def read_netpbm(path, expected_magic, channels):
-    data = path.read_bytes()
-    tokens, position = [], 0
-    while len(tokens) < 4:
-        while data[position:position + 1].isspace():
-            position += 1
-        end = position
-        while not data[end:end + 1].isspace():
-            end += 1
-        tokens.append(data[position:end])
-        position = end
-    position += 1
-    magic, width, height, maximum = tokens[0], int(tokens[1]), int(tokens[2]), int(tokens[3])
-    if magic != expected_magic or maximum != 65535:
-        raise SystemExit(f"unexpected header {tokens} in {path.name}")
-    # PGM and PPM store 16-bit samples most significant byte first.
-    samples = array.array("H")
-    samples.frombytes(data[position:position + width * height * channels * 2])
-    if sys.byteorder == "little":
-        samples.byteswap()
-    return width, height, samples
-
-
 def auto_maximum_scale(dcraw_emu, path, work):
     """How much brighter LibRaw makes the file by lowering its maximum to the file's own highest sample.
 
@@ -253,9 +177,6 @@ def mosaic_record(result):
     if result.samples is None:
         return None
     width, height, samples, values = result.width, result.height, result.samples, result.values
-    little = array.array("H", samples)
-    if sys.byteorder == "big":
-        little.byteswap()
     active = [values["left"], values["top"], values["activeWidth"], values["activeHeight"]]
     return {
         "width": width,
@@ -263,7 +184,7 @@ def mosaic_record(result):
         "activeArea": area_record(values),
         "maximum": max(samples),
         "minimum": min(samples),
-        "sha256": hashlib.sha256(little.tobytes()).hexdigest(),
+        "sha256": mosaic_sha256(samples),
         "spots": [
             {"x": x, "y": y, "value": samples[y * width + x]}
             for x, y in spot_positions(width, height, active)

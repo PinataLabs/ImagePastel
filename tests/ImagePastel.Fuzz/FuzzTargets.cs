@@ -14,9 +14,11 @@ using PinataLabs.ImagePastel.Formats.Ico;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jpeg2000;
 using PinataLabs.ImagePastel.Formats.Raw;
+using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Formats.Cr3;
 
 namespace PinataLabs.ImagePastel.Fuzz;
 
@@ -40,6 +42,9 @@ internal static class FuzzTargets
 
     private const long MaxSamples = 1L << 22;
     private const long MaxMemoryBytes = 256L * 1024 * 1024;
+
+    // CrxWriter is far slower than the decoder.
+    private const int MaxCr3RoundTripSamples = 1 << 14;
 
     public static bool IsKnown(string target) => Array.IndexOf(All, target) >= 0;
 
@@ -192,6 +197,8 @@ internal static class FuzzTargets
             CheckCr3Metadata(developed);
         }
 
+        string mosaic = DecodeCr3Mosaic(file, developed, isMovieOrBurst);
+
         // An HDR PQ file identifies with the preview target as with the default one, because its HEVC preview is not
         // read, and a JPEG has fewer bits for each pixel than a developed image.
         bool isHevc = identified is not null
@@ -206,7 +213,7 @@ internal static class FuzzTargets
         }
         catch (Exception exception) when (IsContentRejection(exception) || ((isMovieOrBurst || isHevc) && exception is NotSupportedException))
         {
-            return $"identified {Describe(developed)}; preview rejected: {exception.GetType().Name}";
+            return $"identified {Describe(developed)}; {mosaic}; preview rejected: {exception.GetType().Name}";
         }
 
         using (image)
@@ -219,7 +226,66 @@ internal static class FuzzTargets
 
             CheckSameMetadata(identified.Metadata, image.Metadata);
             CheckReload(image);
-            return $"identified {Describe(developed)}; preview {Loaded(image)}";
+            return $"identified {Describe(developed)}; {mosaic}; preview {Loaded(image)}";
+        }
+    }
+
+    // #684. The planes decode one after the other, so that the coverage of an input is the same each time.
+    private static string DecodeCr3Mosaic(byte[] file, IImageInfo info, bool isMovieOrBurst)
+    {
+        Configuration configuration = Bounded.For(file).Clone();
+        configuration.MaxDegreeOfParallelism = 1;
+        RawMosaic mosaic;
+        try
+        {
+            using BufferedReadStream stream = new(configuration, new MemoryStream(file));
+            mosaic = new Cr3DecoderCore(configuration, Cr3DecodeTarget.Developed, ignoreMetadata: false).DecodeMosaic(stream, CancellationToken.None);
+        }
+        catch (Exception exception) when (IsContentRejection(exception) || (exception is NotSupportedException && (info is not null || isMovieOrBurst)))
+        {
+            return $"mosaic rejected: {exception.GetType().Name}";
+        }
+
+        using (mosaic)
+        {
+            if (info is null)
+            {
+                throw new FuzzAssertionException("The mosaic decodes, but the file does not identify.");
+            }
+
+            Cr3Metadata metadata = info.Metadata.GetCr3Metadata();
+            Buffer2D<ushort> samples = mosaic.Samples;
+            if (samples.Size() != metadata.SensorSize || metadata.RawKind != Cr3RawKind.Raw)
+            {
+                throw new FuzzAssertionException($"The {samples.Size()} mosaic is from a {metadata.RawKind} image of {metadata.SensorSize}.");
+            }
+
+            for (int y = 0; y < samples.Height; y++)
+            {
+                if (samples.DangerousGetRowSpan(y).IndexOfAnyExceptInRange<ushort>(0, 16383) >= 0)
+                {
+                    throw new FuzzAssertionException($"Row {y} of the mosaic has a sample above 14 bits.");
+                }
+            }
+
+            if ((long)samples.Width * samples.Height <= MaxCr3RoundTripSamples)
+            {
+                CheckCr3RoundTrip(configuration, samples);
+            }
+
+            return $"mosaic {samples.Width}x{samples.Height}";
+        }
+    }
+
+    private static void CheckCr3RoundTrip(Configuration configuration, Buffer2D<ushort> samples)
+    {
+        ushort[] expected = samples.DangerousGetSingleSpan().ToArray();
+        byte[] coded = CrxWriter.Write(expected, samples.Width);
+        Cr3RawImage image = new(samples.Size(), samples.Size(), 14, CfaPattern.Rggb, 0, true, CrxWriter.HeadersLength(1), new Cr3Range(0, coded.Length));
+        using Buffer2D<ushort> actual = CrxDecoder.Decode(configuration, new MemoryStream(coded), image, CancellationToken.None);
+        if (!actual.DangerousGetSingleSpan().SequenceEqual(expected))
+        {
+            throw new FuzzAssertionException($"The {samples.Size()} mosaic changes in a round trip.");
         }
     }
 

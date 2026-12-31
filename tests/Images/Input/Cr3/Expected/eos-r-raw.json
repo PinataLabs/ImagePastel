@@ -1,7 +1,8 @@
 {
   "id": "eos-r-raw",
   "tools": {
-    "exiftool": "13.67"
+    "exiftool": "13.67",
+    "libraw": "0.22.3"
   },
   "activeArea": {
     "left": 164,
@@ -191,6 +192,13 @@
         ]
       }
     ]
+  },
+  "mosaic": {
+    "width": 4352,
+    "height": 2850,
+    "minimum": 495,
+    "maximum": 12042,
+    "sha256": "ca1b175d20bc9c3aec5d095cc5e748bbe07c7e72b9be1356332ac42343217a72"
   },
   "previews": {
     "fullSize": {

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Regenerates the expected values for the CR3 sample corpus from scratch.
 
-Reads tests/Images/Input/Cr3/source.json, fetches the pinned ExifTool and the fetched-tier samples (each
-checked against its pinned SHA-256), and rewrites tests/Images/Input/Cr3/Expected/<id>.json from ExifTool's
-output and this script's own dump of the file's boxes. Run it on Windows. CI never runs it or the tool.
+Reads tests/Images/Input/Cr3/source.json, fetches the pinned ExifTool and LibRaw and the fetched-tier samples
+(each checked against its pinned SHA-256), and rewrites tests/Images/Input/Cr3/Expected/<id>.json from the
+output of both tools and this script's own dump of the file's boxes. Run it on Windows: the pinned LibRaw build
+is the vendor's Win64 zip. CI never runs it or the tools. Of LibRaw, only the output of its program is used.
 
     python build/cr3-corpus.py [--tools-dir DIR] [--only ID ...] [--check-boxes]
 
@@ -26,7 +27,9 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from corpus_tools import EXIFTOOL_VERSION, download, ensure_exiftool, exif_record, run, sha256_of  # noqa: E402
+from corpus_tools import (  # noqa: E402
+    EXIFTOOL_VERSION, LIBRAW_VERSION, download, ensure_exiftool, ensure_libraw, exif_record, mosaic_sha256, raw_mosaic,
+    run, sha256_of)
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "Images" / "Input" / "Cr3"
@@ -338,14 +341,32 @@ def add_exiftool_extractions(exiftool, path, previews):
         record["exiftool"] = {"tag": tag, **record_of(extracted)}
 
 
-def build_expected(sample, path, exiftool):
+def mosaic_record(unprocessed_raw, path, dumped):
+    """The mosaic of a lossless file, the first image of a Dual Pixel file. The tool applies no black level or crop."""
+    cmp1 = raw_tracks(dumped)[0]["cmp1"]
+    if cmp1["waveletLevels"]:
+        return None
+    with tempfile.TemporaryDirectory() as work:
+        mosaic, output = raw_mosaic(unprocessed_raw, path, Path(work))
+    if (mosaic.width, mosaic.height) != (cmp1["width"], cmp1["height"]):
+        raise SystemExit(f"{path}: LibRaw's mosaic is {mosaic.width}x{mosaic.height}\n{output}")
+    return {
+        "width": mosaic.width,
+        "height": mosaic.height,
+        "minimum": min(mosaic.samples),
+        "maximum": max(mosaic.samples),
+        "sha256": mosaic_sha256(mosaic.samples),
+    }
+
+
+def build_expected(sample, path, exiftool, unprocessed_raw):
     dumped = dump(path.read_bytes())
     add_exiftool_extractions(exiftool, path, dumped["previews"])
     values = numeric_exif_values(exiftool, path)
     sensor = values["sensorInfo"]
     return {
         "id": sample["id"],
-        "tools": {"exiftool": EXIFTOOL_VERSION},
+        "tools": {"exiftool": EXIFTOOL_VERSION, "libraw": LIBRAW_VERSION},
         "activeArea": {
             "left": sensor["left"],
             "top": sensor["top"],
@@ -354,6 +375,7 @@ def build_expected(sample, path, exiftool):
         },
         "values": values,
         "boxes": dumped["boxes"],
+        "mosaic": mosaic_record(unprocessed_raw, path, dumped),
         "previews": dumped["previews"],
         "exif": printed_exif(exiftool, path),
     }
@@ -389,10 +411,11 @@ def main():
         return
 
     exiftool = ensure_exiftool(args.tools_dir, USER_AGENT)
+    unprocessed_raw = ensure_libraw(args.tools_dir, USER_AGENT) / "unprocessed_raw.exe"
     expected_dir = CORPUS / "Expected"
     expected_dir.mkdir(exist_ok=True)
     for sample in samples:
-        record = build_expected(sample, ensure_sample(sample), exiftool)
+        record = build_expected(sample, ensure_sample(sample), exiftool, unprocessed_raw)
         text = json.dumps(record, indent=2, ensure_ascii=False) + "\n"
         with open(expected_dir / f"{sample['id']}.json", "w", encoding="utf-8", newline="\n") as stream:
             stream.write(text)

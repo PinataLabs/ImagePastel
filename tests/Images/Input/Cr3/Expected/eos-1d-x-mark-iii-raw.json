@@ -1,7 +1,8 @@
 {
   "id": "eos-1d-x-mark-iii-raw",
   "tools": {
-    "exiftool": "13.67"
+    "exiftool": "13.67",
+    "libraw": "0.22.3"
   },
   "activeArea": {
     "left": 84,
@@ -191,6 +192,13 @@
         ]
       }
     ]
+  },
+  "mosaic": {
+    "width": 5568,
+    "height": 3708,
+    "minimum": 500,
+    "maximum": 10079,
+    "sha256": "2fb4b6e3a10b2957dfa60a3bf40fd5c17c6720be23a13a6a2af751bdb07465e0"
   },
   "previews": {
     "fullSize": {

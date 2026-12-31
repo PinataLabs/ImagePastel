@@ -1,6 +1,6 @@
 # CR3 sample corpus
 
-Canon CR3 files and the values that CR3 tests compare against. No reference tool runs in tests or in CI: the tests read the JSON under `Expected/`, which `build/cr3-corpus.py` wrote from a pinned ExifTool and from its own dump of each file's boxes.
+Canon CR3 files and the values that CR3 tests compare against. No reference tool runs in tests or in CI: the tests read the JSON under `Expected/`, which `build/cr3-corpus.py` wrote from a pinned ExifTool, a pinned LibRaw and its own dump of each file's boxes. Of LibRaw, the script runs one prebuilt program and uses its output. The archive's source files are not extracted.
 
 `source.json` is the manifest. It lists all 17 samples, committed or fetched, with their camera, variant, tier, URL, SHA-256, licence, author and notes.
 
@@ -53,12 +53,13 @@ The catalogue notes leave out or could mislead on these points:
 
 | Key | Value | Source |
 |---|---|---|
-| `tools` | ExifTool version that wrote the file | |
+| `tools` | ExifTool and LibRaw versions that wrote the file | |
 | `activeArea` | `left`, `top`, `width`, `height` of `SensorInfo`'s borders, which are inclusive | ExifTool |
 | `values` | Make, model, orientation, main exposure fields, `SensorInfo`, `ColorData` version, as-shot white balance in RGGB order, black levels, normal and specular white levels. Numbers, as `exiftool -n` gives them | ExifTool |
 | `boxes` | Major brand, `CNCV`, each track with its codec, sample offset and length, `CMP1` and `IAD1`, the XMP box's length and hash, the `CMT` box lengths, and the `CTMD` records | Box dump |
 | `previews` | `fullSize` (first track), `preview` (`PRVW`) and `thumbnail` (`THMB`): codec, size, length and SHA-256 | Box dump |
 | `previews.*.exiftool` | The bytes of `JpgFromRaw`, `PreviewImage` or `ThumbnailImage`; null for HEVC, which ExifTool does not extract as a picture | ExifTool |
+| `mosaic` | Width, height, smallest and largest sample, and the SHA-256 of the first full-size raw image. The hash is over the samples of the whole sensor, masked borders included, as 16-bit little-endian values, row by row. Null for C-RAW, which the library does not decode | LibRaw's `unprocessed_raw` |
 | `exif` | `exiftool -j -a -ee -G3:1`, without the `System` and `ExifTool` groups and the QuickTime dates, which depend on the machine | ExifTool |
 
 The script checks that each `exiftool` extraction starts with the bytes the box's length field names. For `fullSize` they are identical. For `PRVW` and `THMB`, ExifTool also returns the few bytes that follow the JPEG inside the box, so `preview` and `thumbnail` have two hashes.
@@ -71,6 +72,6 @@ python build/cr3-corpus.py --check-boxes    # variants and raw image table, no t
 python build/cr3-corpus.py --only eos-r-raw # one sample
 ```
 
-Run it on Windows, with Python 3 and `git lfs pull` done. It downloads ExifTool to `%TEMP%\cr3-tools` (or `--tools-dir`, or `CR3_TOOLS_DIR`) and the fetched samples into the cache. The version and archive hash are in `build/corpus_tools.py`, which the CR2 script shares.
+Run it on Windows, with Python 3 and `git lfs pull` done. It downloads ExifTool and LibRaw to `%TEMP%\cr3-tools` (or `--tools-dir`, or `CR3_TOOLS_DIR`) and the fetched samples into the cache. The versions and archive hashes are in `build/corpus_tools.py`, which the CR2 script shares.
 
 When a slice adds or changes a sample, edit `source.json`, rerun the script and commit the new JSON.

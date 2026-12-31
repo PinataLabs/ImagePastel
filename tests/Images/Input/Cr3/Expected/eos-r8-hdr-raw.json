@@ -1,7 +1,8 @@
 {
   "id": "eos-r8-hdr-raw",
   "tools": {
-    "exiftool": "13.67"
+    "exiftool": "13.67",
+    "libraw": "0.22.3"
   },
   "activeArea": {
     "left": 168,
@@ -191,6 +192,13 @@
         ]
       }
     ]
+  },
+  "mosaic": {
+    "width": 6188,
+    "height": 4120,
+    "minimum": 500,
+    "maximum": 3894,
+    "sha256": "b6cb561cc7439ec0644d108631df04e630d0cacc99ec09e0e9b2e1c37de8003c"
   },
   "previews": {
     "fullSize": {

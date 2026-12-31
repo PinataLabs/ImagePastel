@@ -1,7 +1,8 @@
 {
   "id": "eos-1d-x-mark-iii-craw",
   "tools": {
-    "exiftool": "13.67"
+    "exiftool": "13.67",
+    "libraw": "0.22.3"
   },
   "activeArea": {
     "left": 84,
@@ -192,6 +193,7 @@
       }
     ]
   },
+  "mosaic": null,
   "previews": {
     "fullSize": {
       "codec": "jpeg",

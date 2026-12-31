@@ -10,7 +10,10 @@ using System.Text;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Cr3;
 using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Raw;
+using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.PixelFormats;
+using PinataLabs.ImagePastel.Tests.Formats.Cr3;
 
 namespace PinataLabs.ImagePastel.Fuzz;
 
@@ -79,6 +82,52 @@ internal static class Cr3SeedGenerator
         foreach ((string name, short version, int count) in ColorDataVariants)
         {
             Save(corpus, name, Serialize(Shrink(template, (version, count))));
+        }
+
+        foreach (string sample in samples)
+        {
+            WriteMosaicSeeds(corpus, sample);
+        }
+
+        SaveMosaic(corpus, "flat", (x, y) => 8192);
+        SaveMosaic(corpus, "stripes", (x, y) => y % 8 < 4 ? 512 : 16383);
+        SaveMosaic(corpus, "specks", (x, y) => (x * 7) + (y * 13) is var place && place % 61 == 0 ? 600 : 512);
+        SaveMosaic(corpus, "extremes", (x, y) => (((x * 5) ^ (y * 3)) & 4) == 0 ? 0 : 16383);
+    }
+
+    // Crops of a lossless sample, coded again: the edge of the masked columns, and the middle of the picture. They
+    // start at even places, so each photosite keeps its color.
+    private static void WriteMosaicSeeds(string corpus, string sample)
+    {
+        using BufferedReadStream stream = new(Configuration.Default, File.OpenRead(sample));
+        Cr3DecoderCore decoder = new(Configuration.Default, Cr3DecodeTarget.Developed, ignoreMetadata: true);
+        try
+        {
+            using RawMosaic mosaic = decoder.DecodeMosaic(stream, CancellationToken.None);
+            string name = Path.GetFileNameWithoutExtension(sample);
+            Rectangle active = mosaic.ActiveArea;
+            Save("edge", (active.X / 2 * 2) - 16, active.Y / 2 * 2);
+            Save("middle", mosaic.Samples.Width / 4 * 2, mosaic.Samples.Height / 4 * 2);
+
+            void Save(string place, int left, int top) => SaveMosaic(corpus, $"{name}-{place}", (x, y) => mosaic.Samples[left + x, top + y]);
+        }
+        catch (NotSupportedException)
+        {
+            // A C-RAW sample.
+        }
+    }
+
+    private static void SaveMosaic(string corpus, string name, Func<int, int, int> sample)
+    {
+        ushort[] samples = new ushort[Cr3TestFile.SensorWidth * Cr3TestFile.SensorHeight];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            samples[i] = (ushort)sample(i % Cr3TestFile.SensorWidth, i / Cr3TestFile.SensorWidth);
+        }
+
+        for (int tileCount = 1; tileCount <= 2; tileCount++)
+        {
+            Save(corpus, $"mosaic-{name}-{tileCount}", Cr3TestFile.CreateLossless(samples, tileCount).ToArray());
         }
     }
 

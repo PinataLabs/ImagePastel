@@ -8,6 +8,8 @@ No LibRaw, rawspeed, dcraw, other copyleft raw decoder or SixLabors/ImageSharp s
 
 ## Verdict
 
+> **Later result.** The rules of the lossless form are now known, from the documents below and from the samples. [`crx.md`](crx.md) lists them with their sources, and replaces what this note says about the lossless codec in this verdict and in section 1. The parts about C-RAW stand.
+
 **Container, metadata and embedded previews: yes.** Permitted sources and the files themselves cover them.
 
 **The raw image codec (CRX): not from published permitted sources alone.** They give the structure (headers, a 5/3 wavelet, adaptive Golomb-Rice coding with a run mode, per-segment quantisation). They do not give the discrete values and rules that bit-exact decoding needs: the escape code, the adaptation constants, the edge handling, the quantiser step table. **[V]** for what the documents I read contain; patents I could not fetch are listed under [Patents](#2-patents).
@@ -342,7 +344,7 @@ Format and codec
 - US 10,776,956: https://patents.google.com/patent/US10776956B2/en
 - US 10,638,162: https://patents.google.com/patent/US10638162B2/en
 - ExifTool Canon tags: https://exiftool.org/TagNames/Canon.html
-- ITU-T T.87: https://www.itu.int/rec/T-REC-T.87 (not fetched); T.800 as used by ADR 0006
+- ITU-T T.87: https://www.itu.int/rec/T-REC-T.87 (not fetched for this note; read later for [`crx.md`](crx.md)); T.800 as used by ADR 0006
 
 Data and tools
 
