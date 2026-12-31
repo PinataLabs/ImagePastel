@@ -197,14 +197,17 @@ public class TiffDecoderEntryTypeTests
     public void Decode_YCbCrConversionEntriesOfOtherNumericTypes_GivesThePixelsOfRationals()
     {
         ulong[] range = { 15, 235, 128, 240, 128, 240 };
+        ulong[] fullRange = { 0, 255, 128, 255, 128, 255 };
         const ulong one = 1UL << 32;
 
         using Image<Rgb24> expected = Load(ExifDataType.Rational, range.Select(v => v | one).ToArray(), ExifDataType.Rational, new[] { 1 | (2 * one), 1 | (4 * one), 1 | (4 * one) });
         using Image<Rgb24> actual = Load(ExifDataType.Long, range, ExifDataType.SingleFloat, new ulong[] { 0x3F000000, 0x3E800000, 0x3E800000 });
-        using Image<Rgb24> defaults = Load(ExifDataType.Long, new ulong[] { 0, 255, 128, 255, 128, 255 }, ExifDataType.Rational, new[] { 299 | (1000 * one), 587 | (1000 * one), 114 | (1000 * one) });
+        using Image<Rgb24> defaults = Load(ExifDataType.Long, fullRange, ExifDataType.Rational, new[] { 299 | (1000 * one), 587 | (1000 * one), 114 | (1000 * one) });
+        using Image<Rgb24> signedHundredths = Load(ExifDataType.SignedRational, fullRange.Select(v => (v * 100) | (100 * one)).ToArray(), ExifDataType.Rational, new[] { 299 | (1000 * one), 587 | (1000 * one), 114 | (1000 * one) });
 
         Assert.Equal(expected[3, 1], actual[3, 1]);
         Assert.NotEqual(defaults[3, 1], actual[3, 1]);
+        Assert.Equal(defaults[3, 1], signedHundredths[3, 1]);
 
         static Image<Rgb24> Load(ExifDataType rangeType, ulong[] range, ExifDataType coefficientType, ulong[] coefficients) => Image.Load<Rgb24>(Build(
             false,

@@ -75,6 +75,29 @@ public class SignedRationalTests
     }
 
     [Theory]
+    [InlineData(100, 1)]
+    [InlineData(-100, 1)]
+    [InlineData(-1, 1)]
+    [InlineData(1, 1)]
+    [InlineData(0, 0)]
+    public void NumeratorZero_IsZeroUnlessTheDenominatorIsZero(int denominator, int expectedDenominator)
+    {
+        var rational = new SignedRational(0, denominator);
+
+        Assert.Equal(0, rational.Numerator);
+        Assert.Equal(expectedDenominator, rational.Denominator);
+    }
+
+    [Fact]
+    public void NegativeZero_IsZero()
+    {
+        var zero = new SignedRational(0, 1, false);
+
+        Assert.Equal(zero, new SignedRational(-0d));
+        Assert.Equal(zero, new SignedRational(-0d, true));
+    }
+
+    [Theory]
     [InlineData(-96, false, -96, 1)]
     [InlineData(-1 / 3d, false, -1, 3)]
     [InlineData(-1 / 8000d, true, -1, 8000)]
@@ -82,7 +105,10 @@ public class SignedRationalTests
     [InlineData(-21474836.47, false, -2147483647, 100)]
     [InlineData(int.MaxValue, false, int.MaxValue, 1)]
     [InlineData(int.MinValue, false, int.MinValue, 1)]
-    [InlineData(-0d, false, 0, 0)]
+    [InlineData(0, false, 0, 1)]
+    [InlineData(-1e-7, false, 0, 1)]
+    [InlineData(double.NaN, false, 0, 0)]
+    [InlineData(double.NegativeInfinity, false, -1, 0)]
     public void FromDouble_GivesTheSmallestDenominatorWithinTheTolerance(double value, bool bestPrecision, int numerator, int denominator)
         => Assert.Equal(new SignedRational(numerator, denominator, false), SignedRational.FromDouble(value, bestPrecision));
 

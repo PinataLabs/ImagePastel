@@ -132,7 +132,7 @@ internal readonly struct LongRational : IEquatable<LongRational>
     /// <remarks>
     /// The result is the fraction with the smallest denominator that is within the tolerance of the value.
     /// If that fraction exceeds a limit, the result is the nearest fraction within the limits.
-    /// A value within the tolerance of zero gives 0/0.
+    /// A value within the tolerance of zero gives 0/1.
     /// </remarks>
     /// <param name="value">The <see cref="double"/> to create the instance from.</param>
     /// <param name="bestPrecision">Whether to use the best possible precision when parsing the value.</param>
@@ -160,7 +160,7 @@ internal readonly struct LongRational : IEquatable<LongRational>
 
         if (val <= epsilon)
         {
-            return new LongRational(0, 0);
+            return new LongRational(0, 1);
         }
 
         LongRational result = FindFraction(val, epsilon, maxNumerator, maxDenominator);
@@ -261,7 +261,7 @@ internal readonly struct LongRational : IEquatable<LongRational>
 
         if (this.Numerator == 0)
         {
-            return new LongRational(0, 0);
+            return new LongRational(0, 1);
         }
 
         if (this.Numerator == this.Denominator)
