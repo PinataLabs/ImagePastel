@@ -245,6 +245,7 @@
     ]
   },
   "mosaic": null,
+  "libRawDevelopment": null,
   "previews": {
     "fullSize": {
       "codec": "jpeg",

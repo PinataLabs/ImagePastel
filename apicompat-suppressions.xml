@@ -347,4 +347,10 @@
     <DiagnosticId>CP0001</DiagnosticId>
     <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3WhiteBalanceSource</Target>
   </Suppression>
+
+  <!-- Addition: development of lossless CR3 files, #692. -->
+  <Suppression>
+    <DiagnosticId>CP0001</DiagnosticId>
+    <Target>T:PinataLabs.ImagePastel.Formats.Cr3.Cr3ColorMatrixSource</Target>
+  </Suppression>
 </Suppressions>

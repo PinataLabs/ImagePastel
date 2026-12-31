@@ -9,8 +9,10 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 public enum Cr3DecodeTarget
 {
     /// <summary>
-    /// The photo developed from the raw image. It is the default. It is not supported yet: decoding throws
-    /// <see cref="System.NotSupportedException"/>.
+    /// The photo developed from the raw image, as <see cref="Cr3Decoder.Development"/> says. It is the default. It has
+    /// the size of the camera's own image, and it is <see cref="PixelFormats.Rgb48"/> unless another pixel type is
+    /// asked for.
+    /// A lossy C-RAW file cannot be developed: decoding throws <see cref="System.NotSupportedException"/>.
     /// </summary>
     Developed,
 

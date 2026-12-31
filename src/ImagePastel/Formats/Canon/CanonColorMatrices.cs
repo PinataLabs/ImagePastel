@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Text;
 using PinataLabs.ImagePastel.Formats.Raw;
 
@@ -139,6 +140,22 @@ internal sealed class CanonColorMatrices
 
         source = CanonColorMatrixSource.Average;
         return this.Average;
+    }
+
+    /// <summary>
+    /// Gives development the matrix for a model and the white balance of the file.
+    /// </summary>
+    /// <param name="model">The Exif Model, or null when the file has none.</param>
+    /// <param name="asShotWhiteBalance">The as-shot white balance as red, green and blue multipliers, or null when the file has none.</param>
+    /// <param name="source">Which matrix the model got.</param>
+    /// <returns>The parameters for <see cref="RawDeveloper"/>.</returns>
+    public RawDevelopmentParameters CreateParameters(string model, Vector3? asShotWhiteBalance, out CanonColorMatrixSource source)
+    {
+        RawColorMatrix matrix = this.Resolve(model, out source);
+        RawWhiteBalanceMultipliers? multipliers = asShotWhiteBalance is { } asShot
+            ? new RawWhiteBalanceMultipliers(asShot.X, asShot.Y, asShot.Z)
+            : null;
+        return new RawDevelopmentParameters(matrix, multipliers);
     }
 
     private static Dictionary<string, (string Model, CanonColorMatrixSource Source)> BuildNames(

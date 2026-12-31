@@ -93,8 +93,11 @@ public class Cr3PreviewTests
         Assert.Contains("HEVC", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Cr3DecodeTarget.EmbeddedPreview", exception.Message, StringComparison.Ordinal);
 
-        stream.Position = 0;
-        AssertHevcWithoutAdvice(Assert.Throws<NotSupportedException>(() => new Cr3Decoder().Decode(configuration, stream, CancellationToken)));
+        if (sample.Variant.Kind == Cr3Kind.CRaw)
+        {
+            stream.Position = 0;
+            AssertHevcWithoutAdvice(Assert.Throws<NotSupportedException>(() => new Cr3Decoder().Decode(configuration, stream, CancellationToken)));
+        }
 
         stream.Position = 0;
         IImageInfo info = decoder.Identify(configuration, stream, CancellationToken);
@@ -103,9 +106,11 @@ public class Cr3PreviewTests
     }
 
     [Fact]
-    public void Decode_DefaultTarget_ThrowsNotSupportedNamingTheTarget()
+    public void Decode_DefaultTargetOnACRawFile_ThrowsNotSupportedNamingItAndThePreviewTarget()
     {
-        byte[] bytes = Build(Jpeg());
+        Cr3TestFile file = Cr3TestFile.CreateCRaw();
+        file.SetPreview(Jpeg());
+        byte[] bytes = file.ToArray();
         var decoder = new Cr3Decoder();
 
         Assert.Equal(Cr3DecodeTarget.Developed, decoder.Target);
@@ -116,6 +121,7 @@ public class Cr3PreviewTests
         })
         {
             NotSupportedException exception = Assert.Throws<NotSupportedException>(decode);
+            Assert.Contains("C-RAW", exception.Message, StringComparison.Ordinal);
             Assert.Contains("Cr3Decoder.Target", exception.Message, StringComparison.Ordinal);
             Assert.Contains("Cr3DecodeTarget.EmbeddedPreview", exception.Message, StringComparison.Ordinal);
         }
@@ -153,9 +159,9 @@ public class Cr3PreviewTests
     }
 
     [Fact]
-    public void Decode_DefaultTargetOnAnHevcPreview_DoesNotAdviseThePreview()
+    public void Decode_DefaultTargetOnACRawFileWithAnHevcPreview_DoesNotAdviseThePreview()
     {
-        var file = Cr3TestFile.Create();
+        Cr3TestFile file = Cr3TestFile.CreateCRaw();
         file.PictureTrack.Child("mdia").Child("minf").Child("stbl").Child("stsd").Child("CRAW").Child("JPEG").Type = "HEVC";
         byte[] bytes = file.ToArray();
 
@@ -193,6 +199,7 @@ public class Cr3PreviewTests
             Cr3TestFile.Table(file.PictureTrack, "stsd").Child("CRAW").Child("JPEG").Type = "HEVC";
         }
 
+        file.SetRawData(CrxWriter.Write(Cr3TestFile.CreateSamples(), Cr3TestFile.SensorWidth, 1));
         file.SetPreview(Jpeg());
         byte[] bytes = file.ToArray();
         var decoder = new Cr3Decoder { Target = Target(preview), IgnoreMetadata = ignoreMetadata };
@@ -211,7 +218,7 @@ public class Cr3PreviewTests
         else
         {
             Assert.Null(identify);
-            Assert.Equal(!preview || hevc ? typeof(NotSupportedException) : null, decode?.GetType());
+            Assert.Equal(preview && hevc ? typeof(NotSupportedException) : null, decode?.GetType());
         }
     }
 
@@ -329,11 +336,11 @@ public class Cr3PreviewTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Decode_EitherTarget_DoesNotReadTheRawImage(bool preview)
+    public void Decode_PreviewOrRefusedCRaw_DoesNotReadTheRawImage(bool preview)
     {
         const int RawLength = 8 << 20;
         byte[] jpeg = Jpeg();
-        var file = Cr3TestFile.Create();
+        Cr3TestFile file = Cr3TestFile.CreateCRaw();
         byte[] data = new byte[RawLength + jpeg.Length];
         jpeg.CopyTo(data, 0);
         file.SetPreview(data);
@@ -368,6 +375,7 @@ public class Cr3PreviewTests
 
     private static void AssertHevcWithoutAdvice(NotSupportedException exception)
     {
+        Assert.Contains("C-RAW", exception.Message, StringComparison.Ordinal);
         Assert.Contains("HEVC", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Identify", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("EmbeddedPreview", exception.Message, StringComparison.Ordinal);

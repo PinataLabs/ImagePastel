@@ -40,6 +40,8 @@ internal static class Cr3Corpus
 
     public static TheoryData<string> Ids(Cr3Tier? tier = null) => new(Samples.Where(s => tier is null || s.Tier == tier).Select(s => s.Id));
 
+    public static TheoryData<string> Ids(Cr3Kind kind, Cr3Tier? tier = null) => new(Samples.Where(s => s.Variant.Kind == kind && (tier is null || s.Tier == tier)).Select(s => s.Id));
+
     public static Cr3Sample Get(string id) => Samples.Single(s => s.Id == id);
 
     public static Cr3Expected LoadExpected(Cr3Sample sample) =>

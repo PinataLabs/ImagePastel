@@ -39,6 +39,8 @@ public class Cr3MetadataTests
             AsShotWhiteBalance = new Vector3(2, 1, 3),
             WhiteBalanceSource = Cr3WhiteBalanceSource.AsShot,
             BlackLevels = new Vector4(7, 8, 9, 10),
+            WhiteLevel = 11,
+            ColorMatrixSource = Cr3ColorMatrixSource.Model,
         };
         var copy = new Cr3Metadata();
         copy.CopyFrom(original);
@@ -102,7 +104,7 @@ public class Cr3MetadataTests
         Assert.Equal(expected.Boxes.Xmp.Sha256, Convert.ToHexStringLower(SHA256.HashData(xmp)));
     }
 
-    // Cr3Metadata has no white level until it is settled which of the two development uses.
+    // Development uses neither of them: docs/cr3/development.md.
     [Theory]
     [MemberData(nameof(AllIds))]
     public async Task ColorData_Sample_HasTheWhiteLevelsExiftoolReports(string id)

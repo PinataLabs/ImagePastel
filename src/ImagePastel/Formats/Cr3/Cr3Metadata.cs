@@ -7,8 +7,8 @@ using PinataLabs.ImagePastel.Formats.Raw;
 namespace PinataLabs.ImagePastel.Formats.Cr3;
 
 /// <summary>
-/// What a CR3 file says about its raw image. <c>Identify</c> and the embedded preview target fill it, whether or
-/// not the decoder ignores the Exif and XMP profiles. Only <see cref="BlackLevels"/> can be null.
+/// What a CR3 file says about its raw image. The decoder fills it whether or not it ignores the Exif and XMP
+/// profiles. Only <see cref="BlackLevels"/> and <see cref="WhiteLevel"/> can be null.
 /// </summary>
 /// <remarks>
 /// The white balance and black levels come from the camera's ColorData, which has several versions. Sample files
@@ -63,12 +63,31 @@ public sealed class Cr3Metadata : IDeepCloneable
 
     /// <summary>
     /// Gets or sets the black level at each place of the repeating 2x2 block of <see cref="CfaPattern"/>, in raw
-    /// counts: X is the top left, Y the top right, Z the bottom left and W the bottom right. It is null when the
-    /// file has none that can be read. The file does not name the channel of each of its four levels. The places
-    /// of red and of the green in the blue rows are supported by sample files; the green in the red rows and blue
-    /// could be the other way round.
+    /// counts: X is the top left, Y the top right, Z the bottom left and W the bottom right. When the file
+    /// has none that can be read, the decoder measures them on the sensor's covered border. That needs the raw image
+    /// data, so they are then null after <c>Identify</c> and with the embedded preview target. The file does not
+    /// name the channel of each of its four levels. The places of red and of the green in the blue rows are
+    /// supported by sample files; the green in the red rows and blue could be the other way round.
     /// </summary>
     public Vector4? BlackLevels { get; set; }
+
+    /// <summary>
+    /// Gets or sets the white level, in raw counts: the value at which the sensor saturates. The decoder measures it
+    /// from clipped highlights in the image, and uses the largest value <see cref="BitsPerSample"/> allows when the
+    /// image has none. Development makes this level white, so an image with clipped highlights can come out brighter
+    /// than one without from the same camera. It is null when the decoder did not read the raw image data: after
+    /// <c>Identify</c>, and with the embedded preview target. The levels that the file records are not used, because
+    /// photos have samples above them.
+    /// </summary>
+    public int? WhiteLevel { get; set; }
+
+    /// <summary>
+    /// Gets or sets which colour matrix converts the camera's colours for the developed image. <c>Identify</c> with
+    /// <see cref="Cr3DecodeTarget.Developed"/> reports the matrix for the camera. It is
+    /// <see cref="Cr3ColorMatrixSource.None"/> with the embedded preview target, and when the output colour space is
+    /// <see cref="Formats.Raw.RawOutputColorSpace.CameraRgb"/>.
+    /// </summary>
+    public Cr3ColorMatrixSource ColorMatrixSource { get; set; }
 
     /// <inheritdoc/>
     public IDeepCloneable DeepClone() => new Cr3Metadata(this);
@@ -83,5 +102,7 @@ public sealed class Cr3Metadata : IDeepCloneable
         this.AsShotWhiteBalance = other.AsShotWhiteBalance;
         this.WhiteBalanceSource = other.WhiteBalanceSource;
         this.BlackLevels = other.BlackLevels;
+        this.WhiteLevel = other.WhiteLevel;
+        this.ColorMatrixSource = other.ColorMatrixSource;
     }
 }

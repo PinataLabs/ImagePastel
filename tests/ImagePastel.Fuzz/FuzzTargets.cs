@@ -171,7 +171,7 @@ internal static class FuzzTargets
         }
     }
 
-    // #579. Developing is not supported: the two targets differ in what Identify returns, and only the preview decodes.
+    // #579, #692.
     private static string DecodeCr3(byte[] file)
     {
         bool isMovieOrBurst = IsCr3MovieOrBurst(file);
@@ -182,8 +182,6 @@ internal static class FuzzTargets
         Cr3Decoder ignoring = new() { IgnoreMetadata = true };
         IImageInfo ignored = IdentifyCr3(file, ignoring, isMovieOrBurst);
 
-        CheckDevelopRefused(file, developer, developed, isMovieOrBurst);
-        CheckDevelopRefused(file, ignoring, ignored, isMovieOrBurst);
         if (developed is null)
         {
             // The preview target reads the same boxes and metadata, and then the preview.
@@ -197,7 +195,17 @@ internal static class FuzzTargets
             CheckCr3Metadata(developed);
         }
 
-        string mosaic = DecodeCr3Mosaic(file, developed, isMovieOrBurst);
+        string mosaic = DecodeCr3Mosaic(file, ignored, isMovieOrBurst, out Exception mosaicRejection);
+        string photo = DevelopCr3(file, developer, developed, isMovieOrBurst, mosaicRejection);
+        ignoring.Development = new RawDevelopmentOptions { Demosaic = RawDemosaicQuality.Fast };
+        string fastPhoto = DevelopCr3(file, ignoring, ignored, isMovieOrBurst, mosaicRejection);
+
+        // The two demosaicers do not need the same memory.
+        string outOfMemory = nameof(InvalidMemoryOperationException);
+        if (developed is not null && photo != fastPhoto && !photo.EndsWith(outOfMemory, StringComparison.Ordinal) && !fastPhoto.EndsWith(outOfMemory, StringComparison.Ordinal))
+        {
+            throw new FuzzAssertionException($"The photo is {photo}, but {fastPhoto} with fast demosaicing and no metadata.");
+        }
 
         // An HDR PQ file identifies with the preview target as with the default one, because its HEVC preview is not
         // read, and a JPEG has fewer bits for each pixel than a developed image.
@@ -213,7 +221,7 @@ internal static class FuzzTargets
         }
         catch (Exception exception) when (IsContentRejection(exception) || ((isMovieOrBurst || isHevc) && exception is NotSupportedException))
         {
-            return $"identified {Describe(developed)}; {mosaic}; preview rejected: {exception.GetType().Name}";
+            return $"identified {Describe(developed)}; {mosaic}; {photo}; preview rejected: {exception.GetType().Name}";
         }
 
         using (image)
@@ -226,26 +234,27 @@ internal static class FuzzTargets
 
             CheckSameMetadata(identified.Metadata, image.Metadata);
             CheckReload(image);
-            return $"identified {Describe(developed)}; {mosaic}; preview {Loaded(image)}";
+            return $"identified {Describe(developed)}; {mosaic}; {photo}; preview {Loaded(image)}";
         }
     }
 
-    // #684. The planes decode one after the other, so that the coverage of an input is the same each time.
-    private static string DecodeCr3Mosaic(byte[] file, IImageInfo info, bool isMovieOrBurst)
+    // #684.
+    private static string DecodeCr3Mosaic(byte[] file, IImageInfo info, bool isMovieOrBurst, out Exception rejection)
     {
-        Configuration configuration = Bounded.For(file).Clone();
-        configuration.MaxDegreeOfParallelism = 1;
+        Configuration configuration = OneThread(file);
         RawMosaic mosaic;
         try
         {
             using BufferedReadStream stream = new(configuration, new MemoryStream(file));
-            mosaic = new Cr3DecoderCore(configuration, Cr3DecodeTarget.Developed, ignoreMetadata: false).DecodeMosaic(stream, CancellationToken.None);
+            mosaic = new Cr3DecoderCore(configuration, Cr3DecodeTarget.Developed, ignoreMetadata: true).DecodeMosaic(stream, CancellationToken.None);
         }
         catch (Exception exception) when (IsContentRejection(exception) || (exception is NotSupportedException && (info is not null || isMovieOrBurst)))
         {
+            rejection = exception;
             return $"mosaic rejected: {exception.GetType().Name}";
         }
 
+        rejection = null;
         using (mosaic)
         {
             if (info is null)
@@ -289,24 +298,49 @@ internal static class FuzzTargets
         }
     }
 
-    // Developing is refused for a file that Identify accepts with the same options. A file that Identify calls invalid
-    // is rejected for that instead. Only a CRM movie or a burst is "not supported" without being read to the end.
-    private static void CheckDevelopRefused(byte[] file, Cr3Decoder developer, IImageInfo info, bool isMovieOrBurst)
+    // Developing reads the file as DecodeMosaic does, so it cannot accept what that rejects.
+    private static string DevelopCr3(byte[] file, Cr3Decoder decoder, IImageInfo info, bool isMovieOrBurst, Exception mosaicRejection)
     {
+        bool isUnsupported = info is null
+            ? isMovieOrBurst
+            : mosaicRejection is NotSupportedException || info.Metadata.GetCr3Metadata().RawKind == Cr3RawKind.CRaw;
+        Image photo;
         try
         {
-            using Image photo = developer.Decode(Bounded.For(file), new MemoryStream(file), CancellationToken.None);
+            photo = decoder.Decode(OneThread(file), new MemoryStream(file), CancellationToken.None);
         }
-        catch (NotSupportedException) when (info is not null || isMovieOrBurst)
+        catch (Exception exception) when (IsContentRejection(exception) || (isUnsupported && exception is NotSupportedException))
         {
-            return;
-        }
-        catch (Exception exception) when (info is null && IsContentRejection(exception))
-        {
-            return;
+            return $"photo rejected: {exception.GetType().Name}";
         }
 
-        throw new FuzzAssertionException("The Developed target decodes, but developing is not supported.");
+        using (photo)
+        {
+            if (mosaicRejection is not null)
+            {
+                throw new FuzzAssertionException($"The file develops, but its mosaic is rejected: {mosaicRejection.Message}");
+            }
+
+            CheckIdentified(photo, info);
+            Cr3Metadata metadata = photo.Metadata.GetCr3Metadata();
+            if (metadata.WhiteLevel is not (> 0 and <= 16383) || metadata.BlackLevels is null)
+            {
+                throw new FuzzAssertionException($"The photo has the white level {metadata.WhiteLevel} and the black levels {metadata.BlackLevels}.");
+            }
+
+            // Identify does not measure the black levels that ColorData lacks.
+            info.Metadata.GetCr3Metadata().BlackLevels ??= metadata.BlackLevels;
+            CheckSameMetadata(info.Metadata, photo.Metadata);
+            return $"developed {photo.Width}x{photo.Height}";
+        }
+    }
+
+    // The coverage of an input is the same each time.
+    private static Configuration OneThread(byte[] file)
+    {
+        Configuration configuration = Bounded.For(file).Clone();
+        configuration.MaxDegreeOfParallelism = 1;
+        return configuration;
     }
 
     private static IImageInfo IdentifyCr3(byte[] file, Cr3Decoder decoder, bool isMovieOrBurst)
@@ -380,6 +414,7 @@ internal static class FuzzTargets
             || e.AsShotWhiteBalance != a.AsShotWhiteBalance
             || e.WhiteBalanceSource != a.WhiteBalanceSource
             || e.BlackLevels != a.BlackLevels
+            || e.ColorMatrixSource != a.ColorMatrixSource
             || expected.ExifProfile?.Values.Count != actual.ExifProfile?.Values.Count
             || !(expected.XmpProfile?.ToByteArray() ?? []).AsSpan().SequenceEqual(actual.XmpProfile?.ToByteArray() ?? []))
         {

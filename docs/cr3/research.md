@@ -173,7 +173,7 @@ Cameras: the catalogue has CR3 files for the EOS R, RP, R3, R5, R5 II, R6, R6 II
 | Sensor size, active area | `CMT3` tag `0x00E0` `SensorInfo` **[V]** | Same tag and layout. The RP sample's borders give 3888x2592, the size of its JPEG | `CanonSensorInfo` parses it as is |
 | White balance | `ColorData` (`0x4001`) inside **`CTMD` record type 8**, not in `CMT3` **[V]** on five bodies | CR2 has it in the MakerNote | Parser must reach `CTMD`; `Cr2ColorData` knows no CR3 version |
 | Black level | `ColorData` `PerChannelBlackLevel` **[V]** | CR2 measures the masked border | `Cr2BlackLevel` could also work: the masked columns exist |
-| White level | `ColorData` `NormalWhiteLevel`, `SpecularWhiteLevel` **[V]** | CR2 detects it from the samples | `RawWhiteLevel` |
+| White level | `ColorData` `NormalWhiteLevel`, `SpecularWhiteLevel` **[V]** | CR2 detects it from the samples, and so does CR3 ([`development.md`](development.md)) | `RawWhiteLevel` |
 | Masked and decoder-valid areas | `IAD1` in `CDI1` | New. `IAD1`'s "active area" is larger than `SensorInfo`'s. In `GLOSSARY.md` terms, the **active area** stays `SensorInfo` | New |
 | Orientation | `CMT1` tag `0x0112` **[V]** | Same tag, other container | TIFF reader |
 | Model (for the colour matrix) | `CMT1` tag `0x0110` | Same | `Cr2ColorMatrices` |
@@ -187,7 +187,7 @@ Cameras: the catalogue has CR3 files for the EOS R, RP, R3, R5, R5 II, R6, R6 II
 | ColorData11 | 34, 48 (R3, R7, R10, R50, R6 II) | 105 | 363 | 640 / 641 | 34, 48 |
 | ColorData12 | 64 to 67 (R1, R5 II, R50 V, R6 III, R8 II) | 105 | 383 | 660 / 661 | 64, 65, 66 |
 
-The checked files gave black levels of 509 to 513, except 2047 on the EOS R3 file, and white balance levels with green 1024 **[V]**. Versions 19, 34 and 66 were checked on raw.pixls.us files 8470 (EOS M200), 5051 (EOS R3) and 8964 (EOS R6 Mark III), which are not in the corpus. No file has confirmed version 67. The R5 II, R6 III and V1 files also have a `CTMD` record of type 14, so skip unknown record types by their length **[V]**. Which white level development should use per model needs a check against reference output.
+The checked files gave black levels of 509 to 513, except 2047 on the EOS R3 file, and white balance levels with green 1024 **[V]**. Versions 19, 34 and 66 were checked on raw.pixls.us files 8470 (EOS M200), 5051 (EOS R3) and 8964 (EOS R6 Mark III), which are not in the corpus. No file has confirmed version 67. The R5 II, R6 III and V1 files also have a `CTMD` record of type 14, so skip unknown record types by their length **[V]**. Development uses neither white level: [`development.md`](development.md) has the check against reference output.
 
 ## 6. Colour matrices
 

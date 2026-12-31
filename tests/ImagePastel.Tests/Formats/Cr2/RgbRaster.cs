@@ -58,6 +58,22 @@ internal sealed class RgbRaster
         return Image.LoadPixelData<Rgb48>(pixels, this.Width, this.Height);
     }
 
+    public RgbRaster Crop(Point corner, int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(corner.X);
+        ArgumentOutOfRangeException.ThrowIfNegative(corner.Y);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(corner.X + width, this.Width);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(corner.Y + height, this.Height);
+
+        var samples = new ushort[width * height * 3];
+        for (int y = 0; y < height; y++)
+        {
+            Array.Copy(this.Samples, (((corner.Y + y) * this.Width) + corner.X) * 3, samples, y * width * 3, width * 3);
+        }
+
+        return new RgbRaster(width, height, samples);
+    }
+
     public RgbRaster BoxDownscaleWholeBlocks(int factor)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(factor, 1);

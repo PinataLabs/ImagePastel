@@ -16,8 +16,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
-import statistics
 import struct
 import sys
 import tempfile
@@ -25,8 +23,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from corpus_tools import (  # noqa: E402, F401 - cr2-sraw.py uses read_netpbm of this module
-    EXIFTOOL_VERSION, LIBRAW_VERSION, download, ensure_exiftool, ensure_libraw, exif_record, mosaic_sha256, raw_mosaic,
-    read_netpbm, run, sha256_of)
+    EXIFTOOL_VERSION, LIBRAW_VERSION, area_record, auto_maximum_scale, download, ensure_exiftool, ensure_libraw,
+    exif_record, mosaic_sha256, raw_mosaic, read_netpbm, run, sha256_of)
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "Images" / "Input" / "Cr2"
@@ -134,25 +132,6 @@ def header_facts(path):
     }
 
 
-def auto_maximum_scale(dcraw_emu, path, work):
-    """How much brighter LibRaw makes the file by lowering its maximum to the file's own highest sample.
-
-    LibRaw does this by default when that sample is above adjust_maximum_thr (0.75) of the maximum
-    (https://www.libraw.org/docs/API-datastruct.html). "-c 0" turns it off. Both runs are linear (-4), so
-    the ratio is one constant, taken as the median over samples that are neither dark nor clipped.
-    """
-    copy = work / "input.cr2"
-    shutil.copy(path, copy)
-    images = []
-    for name, options in (("default.ppm", []), ("off.ppm", ["-c", "0"])):
-        run([dcraw_emu, "-w", "-h", "-t", "0", "-4", *options, "-Z", work / name, copy], cwd=work)
-        images.append(read_netpbm(work / name, b"P6", channels=3)[2])
-        (work / name).unlink()
-    copy.unlink()
-    ratios = [a / b for a, b in zip(*images) if 4000 < a < 60000 and b > 0]
-    return round(statistics.median(ratios), 4)
-
-
 def spot_positions(width, height, active):
     left, top, active_width, active_height = active
     candidates = [
@@ -167,10 +146,6 @@ def spot_positions(width, height, active):
         if 0 <= x < width and 0 <= y < height and (x, y) not in seen:
             seen.append((x, y))
     return seen
-
-
-def area_record(values):
-    return {"left": values["left"], "top": values["top"], "width": values["activeWidth"], "height": values["activeHeight"]}
 
 
 def mosaic_record(result):

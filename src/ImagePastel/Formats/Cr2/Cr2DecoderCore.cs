@@ -229,7 +229,7 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
         cr2.SensorSize = container.SensorInfo.SensorSize;
         cr2.ActiveArea = container.SensorInfo.ActiveArea;
         cr2.CfaPattern = container.CfaPattern;
-        cr2.BlackLevels = blackLevel is { } black ? new Vector4(black.TopLeft, black.TopRight, black.BottomLeft, black.BottomRight) : null;
+        cr2.BlackLevels = blackLevel?.ToVector4();
         cr2.BitsPerSample = container.FrameHeader.Precision;
         cr2.WhiteLevel = whiteLevel;
         cr2.AsShotWhiteBalance = container.AsShotWhiteBalance;
