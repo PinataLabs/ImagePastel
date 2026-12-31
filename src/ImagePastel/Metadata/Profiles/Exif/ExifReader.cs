@@ -48,6 +48,13 @@ internal class ExifReader : BaseExifReader
         {
             this.ReadDirectory(values, ifdOffset);
             thumbnailOffset = this.ReadUInt32();
+
+            // An XMP packet stays queued, because a second one is read if the queue is empty.
+            if (!this.ReadOnlyXmp)
+            {
+                this.ReadBigValuesBeforeSubIfds(values);
+            }
+
             this.ReadSubIfd(values, null);
         }
         catch (InvalidImageContentException)
