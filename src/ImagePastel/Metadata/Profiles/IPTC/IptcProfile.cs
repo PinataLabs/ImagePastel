@@ -82,8 +82,9 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     }
 
     /// <summary>
-    /// Gets the byte data of the IPTC profile.
+    /// Gets the byte data of the IPTC profile, or null if the profile was made without data.
     /// </summary>
+    /// <remarks>Changes to the values are included only after a call to <see cref="UpdateData"/>.</remarks>
     public byte[] Data { get; private set; }
 
     /// <summary>
