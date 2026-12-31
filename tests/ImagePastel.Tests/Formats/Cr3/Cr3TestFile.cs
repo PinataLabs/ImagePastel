@@ -58,6 +58,17 @@ internal sealed class Cr3TestFile
         SetSample(this.PictureTrack, (ulong)(end - preview.Length), (uint)preview.Length);
     }
 
+    /// <summary>
+    /// Puts a coded raw image before the last box, which keeps the picture's sample at the end of the file.
+    /// </summary>
+    public void SetRawData(byte[] data)
+    {
+        var box = new Box("mdat", data);
+        this.Top.Insert(this.Top.Count - 1, box);
+        int after = 8 + this.Top[^1].Fields.Length;
+        SetSample(this.RawTrack, (ulong)(this.ToArray().Length - after - data.Length), (uint)data.Length);
+    }
+
     public static Cr3TestFile Create(int sensorWidth = SensorWidth, int sensorHeight = SensorHeight, int activeLeft = 4, int activeTop = 4)
     {
         var canon = new Box(
@@ -177,6 +188,12 @@ internal sealed class Cr3TestFile
         fields[24] = (byte)bits;
         fields[25] = (byte)((planes << 4) | layout);
         fields[26] = (byte)((encodingType << 4) | levels);
+        BinaryPrimitives.WriteInt32BigEndian(fields.AsSpan(28), CrxWriter.HeadersLength(Math.Max(1, width / Math.Max(1, tileWidth))));
+        for (int plane = 0; plane < 4; plane++)
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(36 + (4 * plane)), 0x01010000);
+        }
+
         return fields;
     }
 
