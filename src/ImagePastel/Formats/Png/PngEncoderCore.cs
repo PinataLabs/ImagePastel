@@ -799,10 +799,7 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
                 $"The text chunk of the IPTC profile needs at least {minLength} bytes, which is over the limit {this.memoryAllocator.SingleBufferAllocationLimitBytes}.");
         }
 
-        // UpdateData replaces the data of the profile, so it is called on a copy.
-        IptcProfile profile = meta.IptcProfile.DeepClone();
-        profile.UpdateData();
-        byte[] text = PngLegacyProfiles.CreateRawProfile("iptc", profile.Data);
+        byte[] text = PngLegacyProfiles.CreateRawProfile("iptc", meta.IptcProfile.ToByteArray());
 
         // The decoder drops compressed text that inflates to more than its limit.
         bool compress = text.Length > this.options.TextCompressionThreshold && text.Length <= PngDecoderCore.MaxInflatedMetadataBytes;
