@@ -22,6 +22,7 @@ Development uses the level that the samples show, as for CR2: the value where th
 - **The metadata levels are not where the sensor saturates.** Samples go past them. In the SX70 sample about 2200 photosites are at 12500 or above, and some reach 16383. In the R5 Mark II sample about 500 are at its specular level or above, and 325 of the active area's are at 16383.
 - **LibRaw brightens the R5 sample to its own highest sample**, 12879, by a factor of 1.2834. The CR2 tests undo such a factor, and so do these. Its errors for the other two levels were measured before that was undone, so they do not compare and are left out.
 - No sample has a pile-up below 16383. The search for one is checked on CR2 files and synthetic data only.
+- The search covers only the top quarter of the range above black, from about 12415 for a black level of 512. If a camera clips lower than that, 16383 is used and clipped highlights turn magenta. The metadata levels of the M50 are lower than that, but its samples, like those of the EOS M200, reach 16383. No file that clips so low is known.
 
 ## Black levels
 
