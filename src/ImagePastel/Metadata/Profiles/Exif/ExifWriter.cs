@@ -212,14 +212,19 @@ internal sealed class ExifWriter
             return result;
         }
 
+        // Whether the first value of each tag fits in its entry.
+        var fitsInEntry = new Dictionary<ExifTag, bool>();
         foreach (IExifValue value in this.values)
         {
-            if (!HasValue(value))
+            if (!HasValue(value) || ExifTags.GetPart(value.Tag) != part)
             {
                 continue;
             }
 
-            if (ExifTags.GetPart(value.Tag) == part)
+            // The reader takes a value inside its entry before a longer one of the same directory. Such a repeated
+            // value would replace the first one, so it is left out.
+            bool fits = GetLength(value) <= 4;
+            if (fitsInEntry.TryAdd(value.Tag, fits) || !fits || fitsInEntry[value.Tag])
             {
                 result.Add(value);
             }
