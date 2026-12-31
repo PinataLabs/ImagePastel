@@ -194,6 +194,7 @@
     ]
   },
   "mosaic": null,
+  "libRawDevelopment": null,
   "previews": {
     "fullSize": {
       "codec": "hevc",

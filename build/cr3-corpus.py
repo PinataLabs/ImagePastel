@@ -4,7 +4,7 @@
 Reads tests/Images/Input/Cr3/source.json, fetches the pinned ExifTool and LibRaw and the fetched-tier samples
 (each checked against its pinned SHA-256), and rewrites tests/Images/Input/Cr3/Expected/<id>.json from the
 output of both tools and this script's own dump of the file's boxes. Run it on Windows: the pinned LibRaw build
-is the vendor's Win64 zip. CI never runs it or the tools. Of LibRaw, only the output of its program is used.
+is the vendor's Win64 zip. CI never runs it or the tools. Of LibRaw, only the output of its programs is used.
 
     python build/cr3-corpus.py [--tools-dir DIR] [--only ID ...] [--check-boxes]
 
@@ -28,8 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from corpus_tools import (  # noqa: E402
-    EXIFTOOL_VERSION, LIBRAW_VERSION, download, ensure_exiftool, ensure_libraw, exif_record, mosaic_sha256, raw_mosaic,
-    run, sha256_of)
+    EXIFTOOL_VERSION, LIBRAW_VERSION, area_record, auto_maximum_scale, download, ensure_exiftool, ensure_libraw,
+    exif_record, mosaic_sha256, raw_mosaic, run, sha256_of)
 
 ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / "tests" / "Images" / "Input" / "Cr3"
@@ -341,13 +341,15 @@ def add_exiftool_extractions(exiftool, path, previews):
         record["exiftool"] = {"tag": tag, **record_of(extracted)}
 
 
-def mosaic_record(unprocessed_raw, path, dumped):
-    """The mosaic of a lossless file, the first image of a Dual Pixel file. The tool applies no black level or crop."""
+def libraw_records(libraw_dir, path, dumped):
+    """The mosaic of a lossless file, and what the comparison with LibRaw's developed image needs. Both are of the
+    first image of a Dual Pixel file. The mosaic has no black level subtracted and no crop."""
     cmp1 = raw_tracks(dumped)[0]["cmp1"]
     if cmp1["waveletLevels"]:
-        return None
+        return None, None
     with tempfile.TemporaryDirectory() as work:
-        mosaic, output = raw_mosaic(unprocessed_raw, path, Path(work))
+        mosaic, output = raw_mosaic(libraw_dir / "unprocessed_raw.exe", path, Path(work))
+        scale = auto_maximum_scale(libraw_dir / "dcraw_emu.exe", path, Path(work))
     if (mosaic.width, mosaic.height) != (cmp1["width"], cmp1["height"]):
         raise SystemExit(f"{path}: LibRaw's mosaic is {mosaic.width}x{mosaic.height}\n{output}")
     return {
@@ -356,14 +358,15 @@ def mosaic_record(unprocessed_raw, path, dumped):
         "minimum": min(mosaic.samples),
         "maximum": max(mosaic.samples),
         "sha256": mosaic_sha256(mosaic.samples),
-    }
+    }, {"area": area_record(mosaic.values), "autoMaximumScale": scale}
 
 
-def build_expected(sample, path, exiftool, unprocessed_raw):
+def build_expected(sample, path, exiftool, libraw_dir):
     dumped = dump(path.read_bytes())
     add_exiftool_extractions(exiftool, path, dumped["previews"])
     values = numeric_exif_values(exiftool, path)
     sensor = values["sensorInfo"]
+    mosaic, developed = libraw_records(libraw_dir, path, dumped)
     return {
         "id": sample["id"],
         "tools": {"exiftool": EXIFTOOL_VERSION, "libraw": LIBRAW_VERSION},
@@ -375,7 +378,8 @@ def build_expected(sample, path, exiftool, unprocessed_raw):
         },
         "values": values,
         "boxes": dumped["boxes"],
-        "mosaic": mosaic_record(unprocessed_raw, path, dumped),
+        "mosaic": mosaic,
+        "libRawDevelopment": developed,
         "previews": dumped["previews"],
         "exif": printed_exif(exiftool, path),
     }
@@ -411,11 +415,11 @@ def main():
         return
 
     exiftool = ensure_exiftool(args.tools_dir, USER_AGENT)
-    unprocessed_raw = ensure_libraw(args.tools_dir, USER_AGENT) / "unprocessed_raw.exe"
+    libraw_dir = ensure_libraw(args.tools_dir, USER_AGENT)
     expected_dir = CORPUS / "Expected"
     expected_dir.mkdir(exist_ok=True)
     for sample in samples:
-        record = build_expected(sample, ensure_sample(sample), exiftool, unprocessed_raw)
+        record = build_expected(sample, ensure_sample(sample), exiftool, libraw_dir)
         text = json.dumps(record, indent=2, ensure_ascii=False) + "\n"
         with open(expected_dir / f"{sample['id']}.json", "w", encoding="utf-8", newline="\n") as stream:
             stream.write(text)

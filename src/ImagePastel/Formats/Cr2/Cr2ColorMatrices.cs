@@ -1,6 +1,7 @@
 // Copyright (c) PinataLabs.
 // Licensed under the Apache License, Version 2.0.
 
+using System.Numerics;
 using PinataLabs.ImagePastel.Formats.Canon;
 using PinataLabs.ImagePastel.Formats.Raw;
 
@@ -22,17 +23,14 @@ internal static class Cr2ColorMatrices
     {
         Guard.NotNull(metadata, nameof(metadata));
 
-        RawColorMatrix matrix = CanonColorMatrices.Cr2.Resolve(model, out CanonColorMatrixSource source);
+        Vector3? asShot = metadata.WhiteBalanceSource == Cr2WhiteBalanceSource.AsShot ? metadata.AsShotWhiteBalance : null;
+        RawDevelopmentParameters parameters = CanonColorMatrices.Cr2.CreateParameters(model, asShot, out CanonColorMatrixSource source);
         metadata.ColorMatrixSource = source switch
         {
             CanonColorMatrixSource.Model => Cr2ColorMatrixSource.Model,
             CanonColorMatrixSource.SensorSibling => Cr2ColorMatrixSource.SensorSibling,
             _ => Cr2ColorMatrixSource.CanonAverage,
         };
-
-        RawWhiteBalanceMultipliers? asShot = metadata.WhiteBalanceSource == Cr2WhiteBalanceSource.AsShot
-            ? new RawWhiteBalanceMultipliers(metadata.AsShotWhiteBalance.X, metadata.AsShotWhiteBalance.Y, metadata.AsShotWhiteBalance.Z)
-            : null;
-        return new RawDevelopmentParameters(matrix, asShot);
+        return parameters;
     }
 }

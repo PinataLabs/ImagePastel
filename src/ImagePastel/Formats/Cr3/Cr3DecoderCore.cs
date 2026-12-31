@@ -11,6 +11,7 @@ using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata;
+using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 using PinataLabs.ImagePastel.PixelFormats;
 
@@ -23,11 +24,11 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
 {
     private const int DevelopedBitsPerPixel = 48;
 
-    private const string DevelopedMessage =
-        "Developing a CR3 raw image is not supported yet. Set Cr3Decoder.Target to Cr3DecodeTarget.EmbeddedPreview for the camera's JPEG. An HDR PQ file has no JPEG: its preview is HEVC, which is not supported.";
+    private const string CRawMessage =
+        "This CR3 file is a C-RAW file. Developing its lossy raw image is not supported, only lossless RAW is. Set Cr3Decoder.Target to Cr3DecodeTarget.EmbeddedPreview for the camera's JPEG.";
 
-    private const string DevelopedHevcMessage =
-        "Developing a CR3 raw image is not supported yet, and this HDR PQ file's embedded preview is HEVC, which is not supported either. Identify still reads the file and its metadata.";
+    private const string CRawHevcMessage =
+        "This CR3 file is a C-RAW file. Developing its lossy raw image is not supported, only lossless RAW is. It is also an HDR PQ file, whose embedded preview is HEVC, which is not supported either. Identify still reads the file and its metadata.";
 
     private const string HevcMessage =
         "Cr3DecodeTarget.EmbeddedPreview cannot read this CR3 file: it is an HDR PQ file, whose embedded preview is HEVC, and HEVC is not supported. Identify still reads its metadata.";
@@ -39,11 +40,14 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
 
     private readonly bool ignoreMetadata;
 
-    public Cr3DecoderCore(Configuration configuration, Cr3DecodeTarget target, bool ignoreMetadata)
+    private readonly RawDevelopmentOptions development;
+
+    public Cr3DecoderCore(Configuration configuration, Cr3DecodeTarget target, bool ignoreMetadata, RawDevelopmentOptions development = null)
     {
         this.Configuration = configuration ?? Configuration.Default;
         this.target = target;
         this.ignoreMetadata = ignoreMetadata;
+        this.development = development ?? new RawDevelopmentOptions();
     }
 
     /// <inheritdoc/>
@@ -57,13 +61,15 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         (Cr3Container container, ImageMetadata metadata) = this.ReadFile(stream, cancellationToken);
-        bool jpegPreview = container.Picture.Codec == Cr3PictureCodec.Jpeg;
-        if (this.target != Cr3DecodeTarget.EmbeddedPreview)
-        {
-            throw new NotSupportedException(jpegPreview ? DevelopedMessage : DevelopedHevcMessage);
-        }
+        return this.target == Cr3DecodeTarget.EmbeddedPreview
+            ? this.DecodePreview<TPixel>(container, metadata, stream, cancellationToken)
+            : this.DecodeDeveloped<TPixel>(container, metadata, stream, cancellationToken);
+    }
 
-        if (!jpegPreview)
+    private Image<TPixel> DecodePreview<TPixel>(Cr3Container container, ImageMetadata metadata, Stream stream, CancellationToken cancellationToken)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        if (container.Picture.Codec != Cr3PictureCodec.Jpeg)
         {
             throw new NotSupportedException(HevcMessage);
         }
@@ -71,10 +77,52 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
         using IMemoryOwner<byte> jpeg = container.ReadPicture(stream, this.Configuration.MemoryAllocator);
         Image<TPixel> image = CanonPreviewJpeg.Decode<TPixel>(this.Configuration, jpeg.Memory, "CR3", cancellationToken);
         this.Dimensions = new Size(image.Width, image.Height);
-        image.Metadata.ExifProfile = metadata.ExifProfile;
-        image.Metadata.XmpProfile = metadata.XmpProfile;
-        image.Metadata.GetCr3Metadata().CopyFrom(metadata.GetCr3Metadata());
+        CopyMetadata(metadata, image.Metadata);
         return image;
+    }
+
+    private Image<TPixel> DecodeDeveloped<TPixel>(Cr3Container container, ImageMetadata metadata, Stream stream, CancellationToken cancellationToken)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        if (container.RawImage.Kind == Cr3RawKind.CRaw)
+        {
+            throw new NotSupportedException(container.Picture.Codec == Cr3PictureCodec.Jpeg ? CRawMessage : CRawHevcMessage);
+        }
+
+        Cr3Metadata cr3 = metadata.GetCr3Metadata();
+        RawDevelopmentParameters parameters = this.ChooseColorMatrix(container, metadata, stream);
+        using RawMosaic mosaic = this.DecodeMosaic(container, cr3, stream, cancellationToken);
+        cr3.BlackLevels = mosaic.BlackLevel.ToVector4();
+        cr3.WhiteLevel = mosaic.WhiteLevel;
+
+        Image<TPixel> image = RawDeveloper.Develop<TPixel>(mosaic, parameters, this.development, this.Configuration, cancellationToken);
+        this.Dimensions = mosaic.ActiveArea.Size;
+        CopyMetadata(metadata, image.Metadata);
+        return image;
+    }
+
+    // A developed image already has its ICC profile, and a preview what its JPEG says, so the file's metadata is added.
+    private static void CopyMetadata(ImageMetadata source, ImageMetadata destination)
+    {
+        destination.ExifProfile = source.ExifProfile;
+        destination.XmpProfile = source.XmpProfile;
+        destination.GetCr3Metadata().CopyFrom(source.GetCr3Metadata());
+    }
+
+    private RawDevelopmentParameters ChooseColorMatrix(Cr3Container container, ImageMetadata metadata, Stream stream)
+    {
+        Cr3Metadata cr3 = metadata.GetCr3Metadata();
+        string model = this.ignoreMetadata ? Cr3Exif.ReadModel(stream, container) : metadata.ExifProfile?.GetValue(ExifTag.Model)?.Value;
+        Vector3? asShot = cr3.WhiteBalanceSource == Cr3WhiteBalanceSource.AsShot ? cr3.AsShotWhiteBalance : null;
+        RawDevelopmentParameters parameters = CanonColorMatrices.Cr3.CreateParameters(model, asShot, out CanonColorMatrixSource source);
+        cr3.ColorMatrixSource = source switch
+        {
+            _ when this.development.OutputColorSpace == RawOutputColorSpace.CameraRgb => Cr3ColorMatrixSource.None,
+            CanonColorMatrixSource.Model => Cr3ColorMatrixSource.Model,
+            CanonColorMatrixSource.SensorSibling => Cr3ColorMatrixSource.SensorSibling,
+            _ => Cr3ColorMatrixSource.CanonAverage,
+        };
+        return parameters;
     }
 
     /// <inheritdoc/>
@@ -94,6 +142,11 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
         {
             this.Dimensions = container.SensorInfo.ActiveArea.Size;
             pixelType = new PixelTypeInfo(DevelopedBitsPerPixel);
+        }
+
+        if (this.target != Cr3DecodeTarget.EmbeddedPreview)
+        {
+            this.ChooseColorMatrix(container, metadata, stream);
         }
 
         return new ImageInfo(pixelType, this.Dimensions.Width, this.Dimensions.Height, metadata);
@@ -181,11 +234,9 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
     }
 
     // ExifTool's tag names give four black levels and no order. They are read as red, green of the red rows,
-    // green of the blue rows, blue, the order of the white balance levels (WB_RGGBLevels). Averages of the masked
-    // columns in LibRaw 0.22.3's unprocessed_raw mosaics support part of that: on the EOS M50 sample red is the
-    // lowest there and in the first stored value, and on the EOS R sample (510.8, 510.3, 510.9, 510.1 against
-    // 511, 510, 511, 510) the green of the blue rows is in the third. The second and fourth, green of the red
-    // rows and blue, are not told apart by any sample; their order is an assumption.
+    // green of the blue rows, blue, the order of the white balance levels (WB_RGGBLevels). The masked columns of the
+    // samples settle the first and the third. No file tells the second and the fourth apart, so their order is an
+    // assumption (docs/cr3/development.md).
     private static Vector4 PlaceByColor(Vector4 levels, CfaPattern pattern)
     {
         Span<float> placed = stackalloc float[CfaPosition.Count];

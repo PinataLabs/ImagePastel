@@ -103,6 +103,24 @@ internal sealed class Cr3TestFile
     }
 
     /// <summary>
+    /// Makes noise for the 64x48 sensor. The masked columns at the left hold a level of their own at each place of
+    /// the CFA block.
+    /// </summary>
+    public static ushort[] CreateSamples()
+    {
+        var random = new Random(684);
+        ushort[] samples = new ushort[SensorWidth * SensorHeight];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            int x = i % SensorWidth;
+            int y = i / SensorWidth;
+            samples[i] = (ushort)(x < 4 ? 511 + ((y & 1) * 2) + (x & 1) : random.Next(512, 9000));
+        }
+
+        return samples;
+    }
+
+    /// <summary>
     /// Makes a file whose raw track holds these samples of the 64x48 sensor.
     /// </summary>
     public static Cr3TestFile CreateLossless(ushort[] samples, int tileCount = 1, int activeLeft = 4)
@@ -110,6 +128,34 @@ internal sealed class Cr3TestFile
         Cr3TestFile file = Create(activeLeft: activeLeft);
         file.RawHeader.Fields = Cmp1(SensorWidth, SensorHeight, SensorWidth / tileCount, SensorHeight);
         file.SetRawData(CrxWriter.Write(samples, SensorWidth, tileCount));
+        return file;
+    }
+
+    /// <summary>
+    /// Makes a file whose raw track says it is a C-RAW image. Its data is not one.
+    /// </summary>
+    public static Cr3TestFile CreateCRaw()
+    {
+        Cr3TestFile file = Create();
+        file.RawHeader.Fields = Cmp1(SensorWidth, SensorHeight, SensorWidth, SensorHeight, levels: 3);
+        return file;
+    }
+
+    /// <summary>
+    /// Makes a Dual Pixel file: a second raw track of the same size follows the first.
+    /// </summary>
+    public static Cr3TestFile CreateDualPixel(ushort[] first, ushort[] second)
+    {
+        Cr3TestFile file = CreateLossless(first);
+        Box firstTrack = file.RawTrack;
+        Cr3TestFile other = CreateLossless(second);
+        file.Movie.Boxes.Add(other.RawTrack);
+        file.Top.Insert(file.Top.Count - 1, new Box("mdat", other.Top[^2].Fields));
+        int length = other.Top[^2].Fields.Length;
+        int last = 8 + file.Top[^1].Fields.Length;
+        int end = file.ToArray().Length - last - length;
+        SetSample(other.RawTrack, (ulong)end, (uint)length);
+        SetSample(firstTrack, (ulong)(end - 8 - file.Top[^3].Fields.Length), (uint)file.Top[^3].Fields.Length);
         return file;
     }
 

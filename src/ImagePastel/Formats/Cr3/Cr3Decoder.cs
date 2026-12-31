@@ -4,24 +4,40 @@
 using System;
 using System.IO;
 using System.Threading;
+using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.PixelFormats;
 
 namespace PinataLabs.ImagePastel.Formats.Cr3;
 
 /// <summary>
-/// Image decoder for Canon CR3 camera raw files. It identifies them and, when <see cref="Target"/> asks for it,
-/// decodes the camera's embedded preview. It cannot develop the raw image yet, so <c>Image.Load</c> throws
-/// <see cref="NotSupportedException"/> unless it is given a decoder whose <see cref="Target"/> is
-/// <see cref="Cr3DecodeTarget.EmbeddedPreview"/>. That target throws it too for an HDR PQ file, whose preview
-/// is HEVC. No image is rotated: the camera's orientation is in the Exif profile.
+/// Image decoder for Canon CR3 camera raw files. By default it returns the photo developed from a lossless raw
+/// image, see <see cref="Target"/>. A lossy C-RAW image cannot be developed, but its embedded preview can be read.
+/// No image is rotated: the camera's orientation is in the Exif profile.
 /// </summary>
+/// <remarks>
+/// <para>
+/// These cameras have their own colour matrix: EOS R, RP, R5, R5 Mark II, R6, R6 Mark II, R10 and 200D II (250D,
+/// Rebel SL3, Kiss X10). The EOS R8, R50 and R5 C use that of a camera with the same sensor. Every other camera uses
+/// an average over the first eight, so its colours are less accurate. <see cref="Cr3Metadata.ColorMatrixSource"/>
+/// says which.
+/// </para>
+/// <para>
+/// A Dual Pixel RAW file gives its first image, the normal picture. An HDR PQ RAW file develops as any other raw file
+/// does: the image is in the output colour space of <see cref="Development"/>, without the PQ curve.
+/// </para>
+/// </remarks>
 public sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
 {
     /// <summary>
-    /// Gets or sets what the decoder returns. The default is <see cref="Cr3DecodeTarget.Developed"/>, which is not
-    /// supported yet.
+    /// Gets or sets what the decoder returns. The default is <see cref="Cr3DecodeTarget.Developed"/>.
     /// </summary>
     public Cr3DecodeTarget Target { get; set; } = Cr3DecodeTarget.Developed;
+
+    /// <summary>
+    /// Gets or sets how the raw image is developed. Only the <see cref="Cr3DecodeTarget.Developed"/> target uses it.
+    /// Null means the default options.
+    /// </summary>
+    public RawDevelopmentOptions Development { get; set; } = new();
 
     /// <summary>
     /// Gets or sets a value indicating whether the Exif and XMP profiles are left out of the image's metadata.
@@ -35,18 +51,23 @@ public sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
     /// exception is <see cref="Memory.InvalidMemoryOperationException"/>.
     /// </exception>
     /// <exception cref="Memory.InvalidMemoryOperationException">
-    /// The sensor has more than 2^28 photosites, or the preview's coded bytes exceed an allocation limit.
+    /// The sensor has more than 2^28 photosites, or the raw image or the preview's coded bytes exceed an allocation
+    /// limit.
     /// </exception>
     /// <exception cref="NotSupportedException">
-    /// <see cref="Target"/> is <see cref="Cr3DecodeTarget.Developed"/>. Or the file is an HDR PQ file, whose
-    /// preview is HEVC, or a Canon RAW movie, a RAW burst or a frame taken from one.
+    /// <see cref="Target"/> is <see cref="Cr3DecodeTarget.Developed"/>, and the raw image is C-RAW or in another form
+    /// that is not known. Or <see cref="Target"/> is <see cref="Cr3DecodeTarget.EmbeddedPreview"/>, and the file is an
+    /// HDR PQ file, whose preview is HEVC. Or the file is a Canon RAW movie, a RAW burst or a frame taken from one.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <see cref="Development"/> asks for a custom white balance that cannot be used.
     /// </exception>
     public Image<TPixel> Decode<TPixel>(Configuration configuration, Stream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
         Guard.NotNull(stream, nameof(stream));
 
-        var decoder = new Cr3DecoderCore(configuration, this.Target, this.IgnoreMetadata);
+        var decoder = new Cr3DecoderCore(configuration, this.Target, this.IgnoreMetadata, this.Development);
         return decoder.DecodeKeepingMemoryLimitException<TPixel>(decoder.Configuration, stream, cancellationToken);
     }
 
@@ -72,7 +93,7 @@ public sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
     {
         Guard.NotNull(stream, nameof(stream));
 
-        var decoder = new Cr3DecoderCore(configuration, this.Target, this.IgnoreMetadata);
+        var decoder = new Cr3DecoderCore(configuration, this.Target, this.IgnoreMetadata, this.Development);
         return decoder.IdentifyKeepingMemoryLimitException(decoder.Configuration, stream, cancellationToken);
     }
 }

@@ -1,6 +1,6 @@
 # CR3 sample corpus
 
-Canon CR3 files and the values that CR3 tests compare against. No reference tool runs in tests or in CI: the tests read the JSON under `Expected/`, which `build/cr3-corpus.py` wrote from a pinned ExifTool, a pinned LibRaw and its own dump of each file's boxes. Of LibRaw, the script runs one prebuilt program and uses its output. The archive's source files are not extracted.
+Canon CR3 files and the values that CR3 tests compare against. No reference tool runs in tests or in CI: the tests read the JSON under `Expected/`, which `build/cr3-corpus.py` wrote from a pinned ExifTool, a pinned LibRaw and its own dump of each file's boxes. Of LibRaw, the script runs two prebuilt programs and uses their output. The archive's source files are not extracted.
 
 `source.json` is the manifest. It lists all 17 samples, committed or fetched, with their camera, variant, tier, URL, SHA-256, licence, author and notes.
 
@@ -60,9 +60,14 @@ The catalogue notes leave out or could mislead on these points:
 | `previews` | `fullSize` (first track), `preview` (`PRVW`) and `thumbnail` (`THMB`): codec, size, length and SHA-256 | Box dump |
 | `previews.*.exiftool` | The bytes of `JpgFromRaw`, `PreviewImage` or `ThumbnailImage`; null for HEVC, which ExifTool does not extract as a picture | ExifTool |
 | `mosaic` | Width, height, smallest and largest sample, and the SHA-256 of the first full-size raw image. The hash is over the samples of the whole sensor, masked borders included, as 16-bit little-endian values, row by row. Null for C-RAW, which the library does not decode | LibRaw's `unprocessed_raw` |
+| `libRawDevelopment` | `area`: `left`, `top`, `width` and `height` of LibRaw's developed image in the sensor. `autoMaximumScale`: the factor by which LibRaw brightens the image to its own highest sample, 1 when it does not. Null for C-RAW | LibRaw's `unprocessed_raw` and `dcraw_emu` |
 | `exif` | `exiftool -j -a -ee -G3:1`, without the `System` and `ExifTool` groups and the QuickTime dates, which depend on the machine | ExifTool |
 
 The script checks that each `exiftool` extraction starts with the bytes the box's length field names. For `fullSize` they are identical. For `PRVW` and `THMB`, ExifTool also returns the few bytes that follow the JPEG inside the box, so `preview` and `thumbnail` have two hashes.
+
+## Our own output
+
+`developed-means.json` has the average color of each block of our developed images with the default options, in a grid 12 blocks wide: red, green and blue, 16 bits each, row by row. `Cr3DevelopedImageTests` compares against it. After a change that alters development on purpose, set `CR3_CORPUS=1` and `CR3_REGENERATE_MEANS=1`, run those tests, and commit the file with the reason.
 
 ## Regenerating
 

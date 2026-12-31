@@ -200,6 +200,15 @@
     "maximum": 3894,
     "sha256": "b6cb561cc7439ec0644d108631df04e630d0cacc99ec09e0e9b2e1c37de8003c"
   },
+  "libRawDevelopment": {
+    "area": {
+      "left": 154,
+      "top": 96,
+      "width": 6022,
+      "height": 4024
+    },
+    "autoMaximumScale": 1.0
+  },
   "previews": {
     "fullSize": {
       "codec": "hevc",

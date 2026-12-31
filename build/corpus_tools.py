@@ -2,6 +2,7 @@ import array
 import hashlib
 import json
 import shutil
+import statistics
 import subprocess
 import sys
 import urllib.request
@@ -154,3 +155,27 @@ def mosaic_sha256(samples):
     if sys.byteorder == "big":
         little.byteswap()
     return hashlib.sha256(little.tobytes()).hexdigest()
+
+
+def area_record(values):
+    """The area of LibRaw's image in the whole sensor, from the values of raw_mosaic."""
+    return {"left": values["left"], "top": values["top"], "width": values["activeWidth"], "height": values["activeHeight"]}
+
+
+def auto_maximum_scale(dcraw_emu, path, work):
+    """How much brighter LibRaw makes the file by lowering its maximum to the file's own highest sample.
+
+    LibRaw does this by default when that sample is above adjust_maximum_thr (0.75) of the maximum
+    (https://www.libraw.org/docs/API-datastruct.html). "-c 0" turns it off. Both runs are linear (-4), so
+    the ratio is one constant, taken as the median over samples that are neither dark nor clipped.
+    """
+    copy = work / f"input{Path(path).suffix}"
+    shutil.copy(path, copy)
+    images = []
+    for name, options in (("default.ppm", []), ("off.ppm", ["-c", "0"])):
+        run([dcraw_emu, "-w", "-h", "-t", "0", "-4", *options, "-Z", work / name, copy], cwd=work)
+        images.append(read_netpbm(work / name, b"P6", channels=3)[2])
+        (work / name).unlink()
+    copy.unlink()
+    ratios = [a / b for a, b in zip(*images) if 4000 < a < 60000 and b > 0]
+    return round(statistics.median(ratios), 4)

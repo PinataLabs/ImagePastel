@@ -1,6 +1,8 @@
 // Copyright (c) PinataLabs.
 // Licensed under the Apache License, Version 2.0.
 
+using System.Numerics;
+
 namespace PinataLabs.ImagePastel.Formats.Raw;
 
 /// <summary>
@@ -38,4 +40,11 @@ internal readonly struct CfaBlackLevel
             2 => this.BottomLeft,
             _ => this.BottomRight,
         };
+
+    /// <summary>
+    /// Gets the levels in the order in which the metadata of the raw formats gives them: X is the top left, Y the
+    /// top right, Z the bottom left and W the bottom right.
+    /// </summary>
+    /// <returns>The levels.</returns>
+    public Vector4 ToVector4() => new(this.TopLeft, this.TopRight, this.BottomLeft, this.BottomRight);
 }

@@ -24,13 +24,13 @@ public class Cr3MosaicTests
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> CommittedRawIds => Ids(Cr3Kind.Raw, Cr3Tier.Committed);
+    public static TheoryData<string> CommittedRawIds => Cr3Corpus.Ids(Cr3Kind.Raw, Cr3Tier.Committed);
 
-    public static TheoryData<string> FetchedRawIds => Ids(Cr3Kind.Raw, Cr3Tier.Fetched);
+    public static TheoryData<string> FetchedRawIds => Cr3Corpus.Ids(Cr3Kind.Raw, Cr3Tier.Fetched);
 
-    public static TheoryData<string> CommittedCRawIds => Ids(Cr3Kind.CRaw, Cr3Tier.Committed);
+    public static TheoryData<string> CommittedCRawIds => Cr3Corpus.Ids(Cr3Kind.CRaw, Cr3Tier.Committed);
 
-    public static TheoryData<string> FetchedCRawIds => Ids(Cr3Kind.CRaw, Cr3Tier.Fetched);
+    public static TheoryData<string> FetchedCRawIds => Cr3Corpus.Ids(Cr3Kind.CRaw, Cr3Tier.Fetched);
 
     [Theory]
     [MemberData(nameof(CommittedRawIds))]
@@ -53,7 +53,7 @@ public class Cr3MosaicTests
     [InlineData(2)]
     public void DecodeMosaic_SyntheticFile_GivesTheSamplesAndWhatDevelopmentNeeds(int tileCount)
     {
-        ushort[] samples = Samples();
+        ushort[] samples = Cr3TestFile.CreateSamples();
 
         using RawMosaic mosaic = Decode(Cr3TestFile.CreateLossless(samples, tileCount));
 
@@ -68,7 +68,7 @@ public class Cr3MosaicTests
     [Fact]
     public void DecodeMosaic_ActiveAreaOnAnOddColumn_ShiftsThePatternAndTheLevels()
     {
-        Cr3TestFile file = Cr3TestFile.CreateLossless(Samples(), activeLeft: 5);
+        Cr3TestFile file = Cr3TestFile.CreateLossless(Cr3TestFile.CreateSamples(), activeLeft: 5);
 
         using RawMosaic mosaic = Decode(file);
 
@@ -79,7 +79,7 @@ public class Cr3MosaicTests
     [Fact]
     public void DecodeMosaic_WithoutKnownColorData_MeasuresTheBlackLevelInTheMaskedColumns()
     {
-        Cr3TestFile file = Cr3TestFile.CreateLossless(Samples());
+        Cr3TestFile file = Cr3TestFile.CreateLossless(Cr3TestFile.CreateSamples());
         file.TimedTrack.Child("mdia").Child("minf").Child("stbl").Child("stsd").Boxes.Single().Type = "free";
 
         using RawMosaic mosaic = Decode(file);
@@ -90,17 +90,8 @@ public class Cr3MosaicTests
     [Fact]
     public void DecodeMosaic_DualPixelFile_GivesTheFirstImage()
     {
-        ushort[] first = Samples();
-        Cr3TestFile file = Cr3TestFile.CreateLossless(first);
-        Cr3TestFile.Box firstTrack = file.RawTrack;
-        Cr3TestFile other = Cr3TestFile.CreateLossless(first.Select(v => (ushort)(v ^ 1)).ToArray());
-        file.Movie.Boxes.Add(other.RawTrack);
-        file.Top.Insert(file.Top.Count - 1, new Cr3TestFile.Box("mdat", other.Top[^2].Fields));
-        int fileLength = file.ToArray().Length;
-        int length = other.Top[^2].Fields.Length;
-        int last = 8 + file.Top[^1].Fields.Length;
-        Cr3TestFile.SetSample(other.RawTrack, (ulong)(fileLength - last - length), (uint)length);
-        Cr3TestFile.SetSample(firstTrack, (ulong)(fileLength - last - length - 8 - file.Top[^3].Fields.Length), (uint)file.Top[^3].Fields.Length);
+        ushort[] first = Cr3TestFile.CreateSamples();
+        Cr3TestFile file = Cr3TestFile.CreateDualPixel(first, first.Select(v => (ushort)(v ^ 1)).ToArray());
 
         using RawMosaic mosaic = Decode(file);
 
@@ -123,7 +114,7 @@ public class Cr3MosaicTests
     [InlineData("odd tiles", 19, Cr3TestFile.SensorWidth - 1)]
     public void DecodeMosaic_FormThatNoLosslessSampleHas_IsNotSupportedButIdentifies(string form, int offset, byte value)
     {
-        Cr3TestFile file = Cr3TestFile.CreateLossless(Samples());
+        Cr3TestFile file = Cr3TestFile.CreateLossless(Cr3TestFile.CreateSamples());
         file.RawHeader.Fields[offset] = value;
 
         Exception exception = Record.Exception(() => Decode(file));
@@ -137,41 +128,19 @@ public class Cr3MosaicTests
     [InlineData(29)]
     public void DecodeMosaic_WrongLengthOfHeaders_Throws(int offset)
     {
-        Cr3TestFile file = Cr3TestFile.CreateLossless(Samples());
+        Cr3TestFile file = Cr3TestFile.CreateLossless(Cr3TestFile.CreateSamples());
         file.RawHeader.Fields[offset] ^= 8;
 
         Assert.Throws<InvalidImageContentException>(() => Decode(file));
     }
 
-    [Fact]
-    public void Load_LosslessFile_IsStillNotSupported()
-        => Assert.Throws<NotSupportedException>(() => Image.Load(new MemoryStream(Cr3TestFile.CreateLossless(Samples()).ToArray())));
-
     private static float[] Levels(CfaBlackLevel black) => [black.TopLeft, black.TopRight, black.BottomLeft, black.BottomRight];
-
-    // The masked columns at the left hold a level of their own at each place of the CFA block.
-    private static ushort[] Samples()
-    {
-        var random = new Random(684);
-        ushort[] samples = new ushort[Cr3TestFile.SensorWidth * Cr3TestFile.SensorHeight];
-        for (int i = 0; i < samples.Length; i++)
-        {
-            int x = i % Cr3TestFile.SensorWidth;
-            int y = i / Cr3TestFile.SensorWidth;
-            samples[i] = (ushort)(x < 4 ? 511 + ((y & 1) * 2) + (x & 1) : random.Next(512, 9000));
-        }
-
-        return samples;
-    }
 
     private static RawMosaic Decode(Cr3TestFile file)
     {
         using var stream = new BufferedReadStream(Configuration.Default, new MemoryStream(file.ToArray()));
         return Decode(stream);
     }
-
-    private static TheoryData<string> Ids(Cr3Kind kind, Cr3Tier tier)
-        => new(Cr3Corpus.Samples.Where(s => s.Variant.Kind == kind && s.Tier == tier).Select(s => s.Id));
 
     private static async Task AssertMatchesReferenceAsync(string id)
     {

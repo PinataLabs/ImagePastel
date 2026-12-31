@@ -13,6 +13,7 @@ internal sealed record Cr3Expected(
     Cr3Values Values,
     Cr3Boxes Boxes,
     Cr3Mosaic Mosaic,
+    Cr3LibRawDevelopment LibRawDevelopment,
     Cr3Previews Previews,
     JsonElement Exif);
 
@@ -90,6 +91,12 @@ internal sealed record Cr3CtmdRecord(int Type, int Length, IReadOnlyList<string>
 /// null for a C-RAW file. <c>Sha256</c> is of the samples as 16-bit little-endian values.
 /// </summary>
 internal sealed record Cr3Mosaic(int Width, int Height, int Minimum, int Maximum, string Sha256);
+
+/// <summary>
+/// The area of LibRaw's developed image in the sensor, and the factor by which LibRaw brightens the image to its
+/// highest sample. It is null for a C-RAW file.
+/// </summary>
+internal sealed record Cr3LibRawDevelopment(Cr3ActiveArea Area, double AutoMaximumScale);
 
 internal sealed record Cr3Previews(Cr3Preview FullSize, Cr3Preview Preview, Cr3Preview Thumbnail);
 

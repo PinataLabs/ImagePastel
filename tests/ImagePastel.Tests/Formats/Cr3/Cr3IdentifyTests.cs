@@ -108,17 +108,6 @@ public class Cr3IdentifyTests
     }
 
     [Fact]
-    public void Load_DefaultConfiguration_ThrowsNotSupportedNamingTheTarget()
-    {
-        byte[] bytes = Cr3TestFile.Create().ToArray();
-
-        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Image.Load(bytes));
-
-        Assert.Contains("Cr3Decoder.Target", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("Cr3DecodeTarget.EmbeddedPreview", exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Load_DecoderThatAsksForThePreview_GivesTheEmbeddedJpeg()
     {
         using var jpeg = new MemoryStream();

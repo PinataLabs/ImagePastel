@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using PinataLabs.ImagePastel.Formats.Canon;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 
@@ -69,5 +70,31 @@ internal static class Cr3Exif
         }
 
         return new ExifProfile(values, invalidTags);
+    }
+
+    /// <summary>
+    /// Reads only the camera model, for a caller that ignores the profile.
+    /// </summary>
+    /// <param name="stream">The stream of the file.</param>
+    /// <param name="container">The container.</param>
+    /// <returns>The Exif Model, or null when the CMT1 block is missing, broken or has none.</returns>
+    public static string ReadModel(Stream stream, Cr3Container container)
+    {
+        if (container.Ifd0Block is not { } range)
+        {
+            return null;
+        }
+
+        try
+        {
+            byte[] bytes = range.ReadBytes(stream, CanonTiffBlock.MaxLength);
+            CanonTiffBlock.Check(bytes);
+            return new ExifReader(bytes).ReadValues().FirstOrDefault(v => v.Tag == ExifTag.Model)?.GetValue() as string;
+        }
+        catch (InvalidImageContentException)
+        {
+            // The caller ignores the Exif, so a broken block does not make the file invalid.
+            return null;
+        }
     }
 }

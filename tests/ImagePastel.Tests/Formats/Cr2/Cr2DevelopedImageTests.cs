@@ -70,9 +70,9 @@ public class Cr2DevelopedImageTests
 
         const int window = 256;
         var centre = new Point((ours.Width - window) / 2, (ours.Height - window) / 2);
-        RgbRaster part = Crop(ours, centre, window, window);
+        RgbRaster part = ours.Crop(centre, window, window);
         double MeanAt(int dx, int dy)
-            => DeltaEResult.Compare(Crop(magick, new Point(centre.X + offset.X + dx, centre.Y + offset.Y + dy), window, window), part, downscale: 1).Mean;
+            => DeltaEResult.Compare(magick.Crop(new Point(centre.X + offset.X + dx, centre.Y + offset.Y + dy), window, window), part, downscale: 1).Mean;
 
         double aligned = MeanAt(0, 0);
         Assert.All(
@@ -106,7 +106,7 @@ public class Cr2DevelopedImageTests
         string path = await Cr2Corpus.GetFileAsync(sample, CancellationToken);
         using Image<Rgb48> image = Develop(path, development);
         RgbRaster magick = DecodeReference(sample, path);
-        RgbRaster reference = Crop(magick, OffsetInMagick(sample, image), image.Width, image.Height);
+        RgbRaster reference = magick.Crop(OffsetInMagick(sample, image), image.Width, image.Height);
         return (RgbRaster.FromImage(image), reference);
     }
 
@@ -125,19 +125,5 @@ public class Cr2DevelopedImageTests
         Cr2ActiveArea libraw = Cr2Corpus.LoadExpected(sample).DevelopedArea;
         Rectangle ours = image.Metadata.GetCr2Metadata().ActiveArea;
         return new Point(ours.X - libraw.Left, ours.Y - libraw.Top);
-    }
-
-    private static RgbRaster Crop(RgbRaster source, Point corner, int width, int height)
-    {
-        Assert.InRange(corner.X, 0, source.Width - width);
-        Assert.InRange(corner.Y, 0, source.Height - height);
-
-        var samples = new ushort[width * height * 3];
-        for (int y = 0; y < height; y++)
-        {
-            Array.Copy(source.Samples, (((corner.Y + y) * source.Width) + corner.X) * 3, samples, y * width * 3, width * 3);
-        }
-
-        return new RgbRaster(width, height, samples);
     }
 }
