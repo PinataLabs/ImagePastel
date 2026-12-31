@@ -102,6 +102,17 @@ internal sealed class Cr3TestFile
         return file;
     }
 
+    /// <summary>
+    /// Makes a file whose raw track holds these samples of the 64x48 sensor.
+    /// </summary>
+    public static Cr3TestFile CreateLossless(ushort[] samples, int tileCount = 1, int activeLeft = 4)
+    {
+        Cr3TestFile file = Create(activeLeft: activeLeft);
+        file.RawHeader.Fields = Cmp1(SensorWidth, SensorHeight, SensorWidth / tileCount, SensorHeight);
+        file.SetRawData(CrxWriter.Write(samples, SensorWidth, tileCount));
+        return file;
+    }
+
     public void SetTimedSample(params byte[][] records)
     {
         byte[] sample = records.SelectMany(r => r).ToArray();

@@ -16,6 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../ImagePastel.Tests/Formats/Cr3/Cr3TestFile.cs" Link="Cr3TestFile.cs" />
+    <Compile Include="../ImagePastel.Tests/Formats/Cr3/CrxWriter.cs" Link="CrxWriter.cs" />
     <Compile Include="../ImagePastel.Tests/Formats/Ico/IconBuilder.cs" Link="IconBuilder.cs" />
   </ItemGroup>
 
