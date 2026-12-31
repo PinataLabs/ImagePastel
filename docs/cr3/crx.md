@@ -14,7 +14,7 @@ No source of a decoder was read. A rule comes from one of three places, and each
 
 The reference mosaics are the output of `unprocessed_raw` from LibRaw 0.22.3, run as a program. `build/cr3-corpus.py` makes them and writes their SHA-256 to `tests/Images/Input/Cr3/Expected`.
 
-To check a rule from samples, change it in the code and run `Cr3MosaicTests`. The hash of `eos-r6-raw`, which is in the repository, then no longer matches. Entry 21 has no constant in the code, and entries 25 to 27 need the samples and files that they name.
+To check a rule from samples, change it in the code and run `Cr3MosaicTests`. The hash of `eos-r6-raw`, which is in the repository, then no longer matches. The value of c in entry 14 is an exception, because it has no effect. Entry 21 has no constant in the code, and entries 25 to 27 need the samples and files that they name.
 
 When the author of the first experiments saw "41 zeros, 21 bits" in the data (entries 10 and 11), the numbers were already familiar from memory, so `build/cr3-escape.py` repeats that experiment from the bits alone.
 
@@ -34,7 +34,7 @@ The image is the sample of the raw track: a chain of headers, then the coded pla
 
 | # | Rule | Value | Source |
 |---|---|---|---|
-| 1 | Header chain | For each tile a header `FF01`, then for each of its four planes a header `FF02` and one `FF03`. A header is a 16-bit marker, a 16-bit length of 8, the 32-bit length of the coded data, and a 32-bit field | Document: readme, "MDAT image data structure". Samples: the plane lengths add up to the tile length, and the headers and tiles to the track, in all files |
+| 1 | Header chain | For each tile a header `FF01`, then for each of its four planes a header `FF02` and one `FF03`. A header is a 16-bit marker, a 16-bit length of 8, the 32-bit length of the coded data, and a 32-bit field | Document: readme, "CRX codec structures". Samples: the plane lengths add up to the tile length, and the headers and tiles to the track, in all files |
 | 2 | The 32-bit fields | `FF01`: the tile number in the high 16 bits. `FF02`: the plane number in the top 4 bits, then `0x08000000`. `FF03`: the low 19 bits are the number of padding bytes at the end of the plane, and the bits above hold 4 | Document: readme, the same tables, for the counters and the padding. The readme gives the tile counter 4 bits. Samples: the second tile has `0x00010000`, and the other bits are the same in every lossless file. The last code of a plane ends in the last byte before the padding, in every plane |
 | 3 | Length of all headers | `0x70` for one tile and `0xD8` for two: 108 bytes a tile, padded with zeros to a multiple of 8 | Document: readme, "CMP1", which has the length at byte 28 of the payload. Samples: the padding |
 | 4 | Fields of `CMP1` that say which codec it is | Bytes 0 to 7 are `FF000030 01000000`, byte 27 is 0, bytes 32 to 35 are 0, and bytes 36 to 51 are four times `01010000`. No wavelet levels means one subband a plane | Document: readme, "CMP1", for the version, the levels and the names of some fields. Samples: the values are the same in every lossless file |
@@ -46,7 +46,7 @@ The image is the sample of the raw track: a chain of headers, then the coded pla
 
 | # | Rule | Value | Source |
 |---|---|---|---|
-| 8 | Sign | A difference d is coded as the symbol S = 2d for d >= 0, and S = -2d - 1 for d < 0 | Document: US 2016/0323602, paragraphs 0058 to 0060; US 10,609,393, paragraph 0053 |
+| 8 | Sign | A difference d is coded as the symbol S = 2d for d >= 0, and S = -2d - 1 for d < 0 | Document: US 2016/0323602, paragraphs 0058 to 0060. Equation (6) of US 10,609,393 is printed without the -1, but its text says that an odd symbol is a negative difference |
 | 9 | Golomb-Rice code | S >> K zeros, a one, then the low K bits of S | Document: US 2016/0323602, paragraphs 0061 and 0062 |
 | 10 | Escape: zeros | A code of 41 zeros and a one is an escape | Samples: see [below](#the-escape-code) |
 | 11 | Escape: value | 21 bits after the one, which hold S | Samples: see [below](#the-escape-code) |
@@ -85,10 +85,10 @@ The neighbours of a sample are a (left), b (above), c (above left) and d (above 
 |---|---|---|---|
 | 12 | Prediction | min(a, b) if c >= max(a, b); max(a, b) if c <= min(a, b); otherwise a + b - c | Document: T.87, A.4.1, code segment A.5; LOCO-I, equation (1). US 2016/0323602, paragraph 0053, names it for this codec |
 | 13 | First row | The row above it is the offset of entry 7 everywhere | Samples: so the prediction is a, and a first row can start with a run. Document: T.87, A.2.1, has a row of zeros there |
-| 14 | First column | a = c = b | Samples: 0, d and the end of the row above fail for a |
+| 14 | First column | a = c = b | Samples: 0, d and the end of the row above fail for a. Document: T.87, A.2.1, has a = b too. Arithmetic for c: with a = b, entry 12 gives b for every c, and entry 22 does not use c, so its value has no effect |
 | 15 | K at the start of a plane | 0 | Samples: K is 2 after the first escape, and entry 17 raises it by 2 at most |
 | 16 | K over rows | It carries over | Samples |
-| 17 | Next K, from an estimate e | K - 1 if e < 2^(K-1). Otherwise, by e >> K: 0 to 2 gives K, 3 to 5 gives K + 1, and 6 or more gives K + 2 | Samples: read from the bits as pairs of a K and the next K. Each threshold moved by one fails. Document: US 2016/0323602, paragraphs 0080 to 0083, has the steps of one, with thresholds not given. It has no step of two |
+| 17 | Next K, from an estimate e | K - 1 if e < 2^(K-1). Otherwise, by e >> K: 0 to 2 gives K, 3 to 5 gives K + 1, and 6 or more gives K + 2 | Samples: read from the bits as pairs of a K and the next K. Each threshold moved by one fails. Document: US 2016/0323602, paragraphs 0079 to 0083, has the steps of one: K moves towards the range that codes the symbol with the fewest bits. For S below 32768 and K up to 14 that rule gives the same thresholds as here. The step of two rests on the samples alone |
 | 18 | Estimate e | (S >> 1) + abs(d - b) | Samples: seven other forms fail. Among them is the mean of S and the symbol of d - b, as US 2016/0323602, paragraphs 0075 to 0077, has it |
 | 19 | Estimate in the first row | S | Samples |
 | 20 | Estimate in the last column | S | Samples: the estimate of entry 18 fails with b, a, c or 0 in place of the missing d |
