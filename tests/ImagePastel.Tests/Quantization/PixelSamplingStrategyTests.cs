@@ -2,6 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using PinataLabs.ImagePastel.Formats.Gif;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
 using PinataLabs.ImagePastel.Processing;
@@ -68,6 +72,104 @@ public class PixelSamplingStrategyTests
         // allow some inaccuracy:
         double visitRatio = visitedPixels / (double)maximumPixels;
         Assert.True(visitRatio <= 1.1, $"{visitedPixels}>{maximumPixels}");
+    }
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(-double.Epsilon)]
+    [InlineData(1.01)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NaN)]
+    public void DefaultPixelSamplingStrategy_RatioOutOfRange_Throws(double minimumScanRatio)
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new DefaultPixelSamplingStrategy(1000, minimumScanRatio));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void DefaultPixelSamplingStrategy_RatioAtTheLimits_IsAccepted(double minimumScanRatio)
+        => Assert.Equal(minimumScanRatio, new DefaultPixelSamplingStrategy(1000, minimumScanRatio).MinimumScanRatio);
+
+    [Theory]
+    [InlineData(100, 1000, 1, 1000, 0, 10)]
+    [InlineData(100, 1000, 1, 4999, 0, 49)]
+    [InlineData(100, 1000, 1, 1000, 1e-7, 10)]
+    [InlineData(100, 1000, 1, 1, 0, 1)]
+    [InlineData(100, 1, 1, 99, 0, 1)]
+    [InlineData(1, 100000, 1, 300, 0, 300)]
+    [InlineData(10, 100, 100, 500, 0, 50)]
+    [InlineData(10, 100, 100, 1000, 0, 100)]
+    public void DefaultPixelSamplingStrategy_RatioRoundsToZero_SpreadsTheRows(int width, int height, int noOfFrames, int maximumPixels, double minimumScanRatio, int expectedRows)
+    {
+        using Image<L8> image = CreateTestImage(width, height, noOfFrames);
+        var strategy = new DefaultPixelSamplingStrategy(maximumPixels, minimumScanRatio);
+
+        List<int> rows = GetVisitedRows(image, strategy);
+
+        Assert.Equal(expectedRows, rows.Count);
+
+        // No part of the image or its frames is left out.
+        int totalRows = height * noOfFrames;
+        int largestGap = rows.Append(totalRows).Zip(rows.Prepend(-1), (next, previous) => next - previous).Max();
+        Assert.InRange(largestGap, 1, 2 * totalRows / expectedRows);
+
+        // The rows are not all at the same height, also if the distance between them is a multiple of the height of a frame.
+        if (noOfFrames > 1)
+        {
+            Assert.InRange(rows.Select(row => row % height).Distinct().Count(), 40, height);
+        }
+    }
+
+    [Theory]
+    [InlineData(1000, 1, 50000, 0, 1, 2)]
+    [InlineData(1000, 1, 10000, 0, 1, 10)]
+    [InlineData(1000, 1, 1000, 0.25, 1, 4)]
+    [InlineData(100, 10, 1000, 0.01, 1, 100)]
+    [InlineData(1000, 3, 100000, 0, 33, 100)]
+    public void DefaultPixelSamplingStrategy_VisitsTheFirstRowsOfEachGroup(int height, int noOfFrames, int maximumPixels, double minimumScanRatio, int visited, int groupSize)
+    {
+        using Image<L8> image = CreateTestImage(100, height, noOfFrames);
+        var strategy = new DefaultPixelSamplingStrategy(maximumPixels, minimumScanRatio);
+
+        Assert.Equal(Enumerable.Range(0, height * noOfFrames).Where(row => row % groupSize < visited), GetVisitedRows(image, strategy));
+    }
+
+    [Theory]
+    [InlineData(typeof(OctreeQuantizer))]
+    [InlineData(typeof(WuQuantizer))]
+    public void DefaultPixelSamplingStrategy_RatioZero_GivesAUsablePalette(Type quantizerType)
+    {
+        Rgba32 red = Color.Red;
+        Rgba32 blue = Color.Blue;
+        using var image = new Image<Rgba32>(100, 1000, red);
+        using var second = new Image<Rgba32>(100, 1000, blue);
+        image.Frames.AddFrame(second.Frames.RootFrame);
+
+        var encoder = new GifEncoder
+        {
+            ColorTableMode = GifColorTableMode.Global,
+            Quantizer = (IQuantizer)Activator.CreateInstance(quantizerType),
+            GlobalPixelSamplingStrategy = new DefaultPixelSamplingStrategy(1000, 0),
+        };
+
+        using var stream = new MemoryStream();
+        image.SaveAsGif(stream, encoder);
+        stream.Position = 0;
+        using Image<Rgba32> actual = Image.Load<Rgba32>(stream);
+
+        Assert.Equal(red, actual.Frames[0][50, 500]);
+        Assert.Equal(blue, actual.Frames[1][50, 500]);
+    }
+
+    private static List<int> GetVisitedRows(Image<L8> image, IPixelSamplingStrategy strategy)
+    {
+        foreach (Buffer2DRegion<L8> region in strategy.EnumeratePixelRegions(image))
+        {
+            PaintWhite(region);
+        }
+
+        return Enumerable.Range(0, image.Height * image.Frames.Count)
+            .Where(row => image.Frames[row / image.Height][0, row % image.Height].PackedValue == 255)
+            .ToList();
     }
 
     private static void PaintWhite(Buffer2DRegion<L8> region)
