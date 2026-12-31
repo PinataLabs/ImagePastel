@@ -95,7 +95,8 @@ internal sealed partial class JxlColorEncodingHeader
     /// Departure (ADR 0001): this library has no CMS (#105). The curves are compared, not the whole profile
     /// through a CMS, so the snapped primaries do not have to give the same XYZ. A profile with lookup tables
     /// (<c>AToB</c>, <c>BToA</c>, <c>DToB</c> or <c>BToD</c>) is not recognised as matrix/TRC, because a CMS
-    /// would use the tables, which this library cannot compare. A <c>cicp</c> tag in a grey profile is
+    /// would use the tables, which this library cannot compare. Tables of multi-process elements do not count,
+    /// because the color engine of this library ignores them. A <c>cicp</c> tag in a grey profile is
     /// ignored: libjxl would give such a profile an RGB encoding. libjxl reads the rendering intent from the
     /// header bytes and also accepts it little-endian; <see cref="IccProfile.CheckIsValid"/> refuses such a
     /// profile, so it is not recognised (and the encoder refuses it before it gets here).
@@ -124,7 +125,7 @@ internal sealed partial class JxlColorEncodingHeader
 
         if (dataColorSpace is not (IccColorSpaceType.Rgb or IccColorSpaceType.Gray)
             || profile.Header.ProfileConnectionSpace != IccColorSpaceType.CieXyz
-            || HasLookupTables(profile))
+            || profile.HasLookupTables())
         {
             return false;
         }
@@ -149,20 +150,6 @@ internal sealed partial class JxlColorEncodingHeader
         }
 
         return c.TryAccept(out encoding);
-    }
-
-    // AToBn, BToAn, DToBn and BToDn: the first three bytes of the signature, whatever the intent digit.
-    private static bool HasLookupTables(IccProfile profile)
-    {
-        foreach (IccTagDataEntry entry in profile.Entries)
-        {
-            if (((uint)entry.TagSignature >> 8) is 0x413242 or 0x423241 or 0x443242 or 0x423244)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static IccTagDataEntry GetCurve(IccProfile profile, IccProfileTag signature)

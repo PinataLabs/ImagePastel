@@ -15,14 +15,23 @@ internal sealed class IccEAcsProcessElement : IccMultiProcessElement, IEquatable
     /// </summary>
     /// <param name="inChannelCount">Number of input channels</param>
     /// <param name="outChannelCount">Number of output channels</param>
-    public IccEAcsProcessElement(int inChannelCount, int outChannelCount)
+    /// <param name="expansionSignature">The signature of the future element that this element marks</param>
+    public IccEAcsProcessElement(int inChannelCount, int outChannelCount, uint expansionSignature)
         : base(IccMultiProcessElementSignature.EAcs, inChannelCount, outChannelCount)
-    {
-    }
+        => this.ExpansionSignature = expansionSignature;
+
+    /// <summary>
+    /// Gets the signature of the future element that this element marks
+    /// </summary>
+    public uint ExpansionSignature { get; }
+
+    /// <inheritdoc />
+    public override bool Equals(IccMultiProcessElement other)
+        => base.Equals(other) && other is IccEAcsProcessElement element && this.ExpansionSignature == element.ExpansionSignature;
 
     /// <inheritdoc />
     public bool Equals(IccEAcsProcessElement other)
     {
-        return base.Equals(other);
+        return this.Equals((IccMultiProcessElement)other);
     }
 }

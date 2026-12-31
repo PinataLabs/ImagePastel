@@ -39,15 +39,8 @@ internal static class IccSrgbCheck
             return false;
         }
 
-        foreach (IccTagDataEntry entry in profile.Entries)
-        {
-            if (IsLookupTableTag(entry.TagSignature))
-            {
-                return false;
-            }
-        }
-
-        return HasColorant(profile, IccProfileTag.RedMatrixColumn, Red)
+        return !profile.HasLookupTables()
+            && HasColorant(profile, IccProfileTag.RedMatrixColumn, Red)
             && HasColorant(profile, IccProfileTag.GreenMatrixColumn, Green)
             && HasColorant(profile, IccProfileTag.BlueMatrixColumn, Blue)
             && HasSrgbWhitePoint(profile)
@@ -55,10 +48,6 @@ internal static class IccSrgbCheck
             && HasSrgbCurve(profile, IccProfileTag.GreenTrc)
             && HasSrgbCurve(profile, IccProfileTag.BlueTrc);
     }
-
-    // AToBn, BToAn, DToBn and BToDn: the first three bytes of the signature, whatever the intent digit.
-    private static bool IsLookupTableTag(IccProfileTag signature)
-        => ((uint)signature >> 8) is 0x413242 or 0x423241 or 0x443242 or 0x423244;
 
     private static bool HasColorant(IccProfile profile, IccProfileTag signature, Vector3 expected)
         => profile.TryGetTag(signature, out IccXyzTagDataEntry entry)

@@ -272,6 +272,8 @@ internal static class IccTestDataCurves
     public static readonly byte[] OneDimensional_Formula1 = ArrayHelper.Concat(
         new byte[]
         {
+            0x63, 0x75, 0x72, 0x66,
+            0x00, 0x00, 0x00, 0x00,
             0x00, 0x03,
             0x00, 0x00,
         },
@@ -284,6 +286,8 @@ internal static class IccTestDataCurves
     public static readonly byte[] OneDimensional_Formula2 = ArrayHelper.Concat(
         new byte[]
         {
+            0x63, 0x75, 0x72, 0x66,
+            0x00, 0x00, 0x00, 0x00,
             0x00, 0x03,
             0x00, 0x00,
         },
@@ -296,6 +300,8 @@ internal static class IccTestDataCurves
     public static readonly byte[] OneDimensional_Sampled = ArrayHelper.Concat(
         new byte[]
         {
+            0x63, 0x75, 0x72, 0x66,
+            0x00, 0x00, 0x00, 0x00,
             0x00, 0x03,
             0x00, 0x00,
         },

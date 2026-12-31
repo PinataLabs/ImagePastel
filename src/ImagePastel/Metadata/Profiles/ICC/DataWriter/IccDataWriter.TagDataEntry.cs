@@ -592,7 +592,7 @@ internal sealed partial class IccDataWriter
     }
 
     /// <summary>
-    /// Writes a <see cref="IccMultiProcessElementsTagDataEntry"/>
+    /// Writes a <see cref="IccMultiProcessElementsTagDataEntry"/> (ICC.1:2022, 10.16.1, Table 55)
     /// </summary>
     /// <param name="value">The entry to write</param>
     /// <returns>The number of bytes written</returns>

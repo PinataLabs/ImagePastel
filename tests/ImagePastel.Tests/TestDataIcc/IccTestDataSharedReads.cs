@@ -103,21 +103,24 @@ internal static class IccTestDataSharedReads
         return b.Bytes(element).ToArray();
     }
 
-    public static byte[] SampledCurveSet(uint signature, int samples)
-        => new BigEndianBuilder()
-            .U32(signature).U16(1).U16(1)
-            .U16(1).U16(0)
+    // All channels share one curve.
+    public static byte[] SampledCurveSet(int samples, ushort channels = 1)
+    {
+        BigEndianBuilder b = new BigEndianBuilder().Ascii("cvst").U32(0).U16(channels).U16(channels);
+        SharedPositions(b, channels, 12 + (channels * 8));
+        return b.Ascii("curf").U32(0).U16(1).U16(0)
             .Ascii("samf").U32(0).U32((uint)samples).Zeros(samples * 4)
             .ToArray();
+    }
 
     public static byte[] FloatClut(byte gridPoints)
         => new BigEndianBuilder()
-            .Ascii("clut").U16(2).U16(1)
+            .Ascii("clut").U32(0).U16(2).U16(1)
             .Bytes(gridPoints, gridPoints).Zeros(14).Zeros(gridPoints * gridPoints * 4)
             .ToArray();
 
     public static byte[] MatrixElement(ushort channels)
-        => new BigEndianBuilder().Ascii("matf").U16(channels).U16(channels).Zeros(64).ToArray();
+        => new BigEndianBuilder().Ascii("matf").U32(0).U16(channels).U16(channels).Zeros(64).ToArray();
 
     // A lookup table without output channels takes no bytes, whatever its number of grid points.
     public static byte[] Lut16WithoutOutputs()

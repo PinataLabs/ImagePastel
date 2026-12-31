@@ -61,9 +61,9 @@ internal sealed partial class IccDataWriter
     public int WriteMatrix(in DenseMatrix<float> value, bool isSingle)
     {
         int count = 0;
-        for (int y = 0; y < value.Rows; y++)
+        for (int y = 0; y < value.Columns; y++)
         {
-            for (int x = 0; x < value.Columns; x++)
+            for (int x = 0; x < value.Rows; x++)
             {
                 if (isSingle)
                 {

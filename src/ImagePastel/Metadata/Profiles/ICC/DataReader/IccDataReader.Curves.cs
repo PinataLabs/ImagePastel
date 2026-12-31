@@ -11,13 +11,26 @@ namespace PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 internal sealed partial class IccDataReader
 {
     /// <summary>
-    /// Reads a <see cref="IccOneDimensionalCurve"/>
+    /// Reads a <see cref="IccOneDimensionalCurve"/> (ICC.1:2022, 10.16.2.2, Table 58)
     /// </summary>
     /// <returns>The read curve</returns>
     public IccOneDimensionalCurve ReadOneDimensionalCurve()
     {
+        this.Charge(ElementCost);
+        uint signature = this.ReadUInt32();
+        if (signature != IccOneDimensionalCurve.TypeSignature)
+        {
+            throw new InvalidIccProfileException($"Invalid segmented curve type of {signature}");
+        }
+
+        this.AddIndex(4);   // 4 bytes reserved
         ushort segmentCount = this.ReadUInt16();
         this.AddIndex(2);   // 2 bytes reserved
+        if (segmentCount == 0)
+        {
+            throw new InvalidIccProfileException("A segmented curve needs at least one segment");
+        }
+
         this.CheckElementCount(segmentCount, 12, "mpet"); // the type, 4 reserved bytes and a sample count
         var breakPoints = new float[segmentCount - 1];
         for (int i = 0; i < breakPoints.Length; i++)
@@ -140,12 +153,17 @@ internal sealed partial class IccDataReader
     }
 
     /// <summary>
-    /// Reads a <see cref="IccFormulaCurveElement"/>
+    /// Reads a <see cref="IccFormulaCurveElement"/> (ICC.1:2022, 10.16.2.2, Tables 59 and 60)
     /// </summary>
     /// <returns>The read segment</returns>
     public IccFormulaCurveElement ReadFormulaCurveElement()
     {
         var type = (IccFormulaCurveType)this.ReadUInt16();
+        if (type > IccFormulaCurveType.Type3)
+        {
+            throw new InvalidIccProfileException($"Invalid formula curve type of {type}");
+        }
+
         this.AddIndex(2);   // 2 bytes reserved
         float gamma, a, b, c, d, e;
         gamma = d = e = 0;
@@ -173,7 +191,7 @@ internal sealed partial class IccDataReader
     }
 
     /// <summary>
-    /// Reads a <see cref="IccSampledCurveElement"/>
+    /// Reads a <see cref="IccSampledCurveElement"/> (ICC.1:2022, 10.16.2.2, Table 61)
     /// </summary>
     /// <returns>The read segment</returns>
     public IccSampledCurveElement ReadSampledCurveElement()

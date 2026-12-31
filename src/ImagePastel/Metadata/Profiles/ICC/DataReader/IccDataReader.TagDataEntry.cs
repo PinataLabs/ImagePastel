@@ -536,32 +536,32 @@ internal sealed partial class IccDataReader
     }
 
     /// <summary>
-    /// Reads a <see cref="IccMultiProcessElementsTagDataEntry"/>
+    /// Reads a <see cref="IccMultiProcessElementsTagDataEntry"/> (ICC.1:2022, 10.16.1, Table 55)
     /// </summary>
     /// <returns>The read entry</returns>
     public IccMultiProcessElementsTagDataEntry ReadMultiProcessElementsTagDataEntry()
     {
         int start = this.currentIndex - 8;
 
-        this.ReadUInt16();
-        this.ReadUInt16();
+        ushort inChannelCount = this.ReadUInt16();
+        ushort outChannelCount = this.ReadUInt16();
         uint elementCount = this.ReadUInt32();
-        this.CheckElementCount(elementCount, 8, "mpet"); // position table entries
-
-        var positionTable = new IccPositionNumber[elementCount];
-        for (int i = 0; i < elementCount; i++)
-        {
-            positionTable[i] = this.ReadPositionNumber();
-        }
+        IccPositionNumber[] positionTable = this.ReadPositionTable(elementCount);
 
         var elements = new IccMultiProcessElement[elementCount];
         for (int i = 0; i < elementCount; i++)
         {
-            this.currentIndex = (int)positionTable[i].Offset + start;
+            this.SetPosition(start, positionTable[i]);
             elements[i] = this.ReadMultiProcessElement();
         }
 
-        return new IccMultiProcessElementsTagDataEntry(elements);
+        var entry = new IccMultiProcessElementsTagDataEntry(elements);
+        if (entry.InputChannelCount != inChannelCount || entry.OutputChannelCount != outChannelCount)
+        {
+            throw new InvalidIccProfileException("The channels of the process elements do not match those of their tag");
+        }
+
+        return entry;
     }
 
     /// <summary>

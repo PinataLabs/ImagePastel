@@ -35,6 +35,7 @@ public class IccReaderReadLimitTests
         "profile identifiers",
         "response curves",
         "process element curves",
+        "process element channels",
         "process element tables",
         "process element matrix",
         "table without output channels",
@@ -53,7 +54,8 @@ public class IccReaderReadLimitTests
             "response curves" => IccTestDataSharedReads.SharedResponseCurve(2000, 10_000),
             "process element curves" => IccTestDataSharedReads.SharedProcessElement(
                 2000,
-                IccTestDataSharedReads.SampledCurveSet((uint)IccMultiProcessElementSignature.CurveSet, 10_000)),
+                IccTestDataSharedReads.SampledCurveSet(10_000)),
+            "process element channels" => IccTestDataSharedReads.SharedProcessElement(1, IccTestDataSharedReads.SampledCurveSet(1000, 60_000)),
             "process element tables" => IccTestDataSharedReads.SharedProcessElement(1000, IccTestDataSharedReads.FloatClut(100)),
             "process element matrix" => IccTestDataSharedReads.SharedProcessElement(1, IccTestDataSharedReads.MatrixElement(8000)),
             "table without output channels" => IccTestDataSharedReads.Lut16WithoutOutputs(),
