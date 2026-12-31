@@ -195,7 +195,7 @@ The checked files gave black levels of 509 to 513, except 2047 on the EOS R3 fil
 
 Every other CR3 body (M50, M50 II, M6 II, M200, 90D, 850D, R3, R7, R8, R50, R50 V, R100, R1, R6 III, 1D X III, the PowerShots) takes `CanonAverage`, flagged, unless a cited sensor sibling is listed (`Cr2ColorMatrices.cs:36`, `:64`) **[V]**. Exif names differ by market (Kiss M, Rebel SL3), so aliases are needed.
 
-One catch: `CanonAverage` is the mean of **every** table entry (`Cr2ColorMatrixTable.cs:61`). Adding CR3 bodies changes how CR2 files without a matrix develop **[V]**. Either accept that and regenerate snapshots, or average the CR2 entries only.
+One catch: `CanonAverage` is the mean of **every** table entry (`Cr2ColorMatrixTable.cs:61`). Adding CR3 bodies changes how CR2 files without a matrix develop **[V]**. Either accept that and regenerate snapshots, or average the CR2 entries only. **Decided in [#690](https://github.com/PinataLabs/ImagePastel/issues/690):** each format has its own table and average, and CR2 output does not change. `build/cr2-colour-matrices.md` has the measurement.
 
 ## 7. Reuse
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fits the CR2 camera colour matrices from rawtoaces-data. See build/cr2-colour-matrices.md for the method.
+"""Fits the CR2 and CR3 camera colour matrices from rawtoaces-data. See build/cr2-colour-matrices.md for the method.
 
     python build/cr2-colour-matrices.py            # fetch the pinned inputs, rewrite the generated files
     python build/cr2-colour-matrices.py --check    # fetch, refit, fail if the committed files differ
@@ -26,7 +26,7 @@ CIE_CMF = ("CIE_xyz_1931_2deg.csv", "fa663e3535a7e0763a745993a1f0a192eb0275ac46a
 CIE_D65 = ("CIE_std_illum_D65.csv", "e76f210bffff3d552ef7113025da5f325d5dfec200dd4b878b1a2f3a507032cb")
 
 # canonical model -> (rawtoaces-data file, SHA-256). The canonical name is the Exif Model without "Canon ".
-CAMERAS = {
+CR2_CAMERAS = {
     "EOS 400D": ("Canon_Digital_Rebel_XTi_380_780_5.json", "ea37526e815170e836bc920f7967266cef384ef831dd11fc0c992aff59561783"),
     "EOS 5D": ("Canon_EOS_5D_380_780_5.json", "cbb73ad5103aeb9a5f182b56c14e665af3036de02ad8493207d94085bb067d1d"),
     "EOS 5D Mark II": ("Canon_EOS_5D_Mark_II_380_780_5.json", "3dd2394e07f00c3fff51de631394ff67b4b72463657f4383ac14855969b93c14"),
@@ -43,15 +43,27 @@ CAMERAS = {
     "PowerShot S90": ("Canon_PowerShot_S90_380_780_5.json", "30da0d87505d58f63df9f165fca4b4d76aefc9c77b3a07fc97a872a3d273c5fa"),
 }
 
+CR3_CAMERAS = {
+    "EOS R": ("Canon_EOS_R_380_780_5.json", "94069a205897ee46426e79816cca82cef641ed2ef5b4a5d1e94fbe89cacaa362"),
+    "EOS RP": ("Canon_EOS_RP_380_780_5.json", "ed3df43361ff0f6e32075f544b0c72ad180e00234fb8c02d12c323c6c932cf7c"),
+    "EOS R5": ("Canon_EOS_R5_380_780_5.json", "6d35746dc44a3e44f3cf7939e957c15bc3f3c62b07a674749b42c140fc00df29"),
+    "EOS R5m2": ("Canon_EOS_R5m2_380_780_5.json", "b58e96628aa2021eecb2bd3965dfe4fcc2af9a6543a35c739f0247f0687d705b"),
+    "EOS R6": ("Canon_EOS_R6_380_780_5.json", "8ff0f7329084addeafa433c832aec6e13c5125e7373cec34b4c7d42dfcb8eceb"),
+    "EOS R6m2": ("Canon_EOS_R6m2_380_780_5.json", "6819e47131dfdb1836f32970017aed7b7baa4889553936c23065dfabbb527d5d"),
+    "EOS R10": ("Canon_EOS_R10_380_780_5.json", "288a0398decdf65699c5c88a2dc48644dcd7389bb1d922969ac1e773ba18a282"),
+    "EOS 200D II": ("Canon_EOS_200D_II_380_780_5.json", "74eae917669a1791037861ab52ff43f7c22796d200964476cab1cfa21b3c6b7e"),
+}
+
 WAVELENGTHS = list(range(380, 781, 5))
 WHITE_X, WHITE_Y = 0.3127, 0.3290  # the D65 white R1's developer maps a neutral to
 WHITE = (WHITE_X / WHITE_Y, 1.0, (1 - WHITE_X - WHITE_Y) / WHITE_Y)
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "tests" / "Images" / "External" / "Cr2" / ".cache" / "colour-matrices"
-TABLE_PATH = ROOT / "src" / "ImagePastel" / "Formats" / "Cr2" / "Cr2ColorMatrixTable.Data.cs"
-PATCHES_PATH = ROOT / "tests" / "Images" / "Input" / "Cr2" / "ColourMatrices" / "training-patches.json"
-REPORT_PATH = ROOT / "tests" / "Images" / "Input" / "Cr2" / "ColourMatrices" / "fit-report.json"
+TABLE_PATH = ROOT / "src" / "ImagePastel" / "Formats" / "Canon" / "CanonColorMatrixTable.Data.cs"
+INPUT = ROOT / "tests" / "Images" / "Input"
+CR2_OUTPUT = INPUT / "Cr2" / "ColourMatrices"
+CR3_OUTPUT = INPUT / "Cr3" / "ColourMatrices"
 
 
 def fetch(url, name, sha256):
@@ -81,7 +93,13 @@ def read_spectral(path, columns):
     for wavelength in WAVELENGTHS:
         if wavelength not in table:
             sys.exit(f"{path.name}: no {wavelength} nm")
-    return table, document["header"]
+    return table
+
+
+def check_origin(path, creators):
+    creator = json.loads(path.read_text(encoding="utf-8"))["header"]["document_creator"]
+    if creator not in creators:
+        sys.exit(f"{path.name}: unexpected creator {creator}")
 
 
 def read_cie(path):
@@ -193,49 +211,87 @@ def delta_e_stats(matrix, unbalanced_rgb, targets):
 
 
 def run():
-    train_table, _ = read_spectral(fetch(RAWTOACES_URL + TRAINING[0], TRAINING[0], TRAINING[1]), None)
+    train_table = read_spectral(fetch(RAWTOACES_URL + TRAINING[0], TRAINING[0], TRAINING[1]), None)
     cmf = read_cie(fetch(CIE_URL + CIE_CMF[0], CIE_CMF[0], CIE_CMF[1]))
     d65 = read_cie(fetch(CIE_URL + CIE_D65[0], CIE_D65[0], CIE_D65[1]))
     targets = patch_xyz(cmf, d65, train_table)
 
-    models = {}
-    for model, (name, sha) in CAMERAS.items():
-        table, header = read_spectral(fetch(RAWTOACES_URL + "data/camera/" + name, name, sha), ["R", "G", "B"])
-        matrix, response, balanced, rgb = fit_camera(table, d65, train_table, targets)
-        models[model] = {"file": name, "matrix": matrix, "response": response, "balanced": balanced, "rgb": rgb,
-                         "creator": header.get("document_creator"), "delta_e": delta_e_stats(matrix, rgb, targets)}
-    return targets, models
+    def fit_all(cameras, creators):
+        models = {}
+        for model, (name, sha) in cameras.items():
+            path = fetch(RAWTOACES_URL + "data/camera/" + name, name, sha)
+            check_origin(path, creators)
+            matrix, response, balanced, rgb = fit_camera(read_spectral(path, ["R", "G", "B"]), d65, train_table, targets)
+            models[model] = {"file": name, "matrix": matrix, "response": response, "balanced": balanced, "rgb": rgb,
+                             "delta_e": delta_e_stats(matrix, rgb, targets)}
+        return models
+
+    return targets, fit_all(CR2_CAMERAS, {"wetadigital", "scitech"}), fit_all(CR3_CAMERAS, {"wetadigital"})
+
+
+def average(models):
+    """The mean white-balanced matrix and the mean D65 response, as CanonColorMatrices averages them."""
+    count = len(models)
+    balanced = [[sum(m["balanced"][i][c] for m in models) / count for c in range(3)] for i in range(3)]
+    return balanced, [sum(m["response"][c] for m in models) / count for c in range(3)]
+
+
+def average_errors(models, model, targets):
+    """The error on a model's patches of the average of other models: with the model's own white balance, and with none."""
+    balanced, response = average(models)
+    own = model["response"]
+    as_shot = [[c[i] / own[i] for i in range(3)] for c in model["rgb"]]
+    daylight = [[c[i] / response[i] for i in range(3)] for c in model["rgb"]]
+    return {"asShot": delta_e_stats(balanced, as_shot, targets), "daylight": delta_e_stats(balanced, daylight, targets)}
+
+
+def compare_averages(targets, cr2, cr3):
+    """Judges both candidates for a CR3 body without a matrix, on each CR3 body as if it had none."""
+    bodies = {model: {"cr2Average": average_errors(list(cr2.values()), m, targets),
+                      "otherCr3Average": average_errors([o for name, o in cr3.items() if name != model], m, targets)}
+              for model, m in cr3.items()}
+    overall = {candidate: {balance: {k: sum(b[candidate][balance][k] for b in bodies.values()) / len(bodies) for k in ("mean", "p95", "max")}
+                           for balance in ("asShot", "daylight")}
+               for candidate in ("cr2Average", "otherCr3Average")}
+    return {**bodies, "mean of the bodies": overall}
 
 
 def f32(value):
     return f"{value:.9g}"
 
 
-def write_table(models):
+def write_table(cr2, cr3):
     lines = [
         "// Copyright (c) PinataLabs.",
         "// Licensed under the Apache License, Version 2.0.",
         "",
         "using PinataLabs.ImagePastel.Formats.Raw;",
         "",
-        "namespace PinataLabs.ImagePastel.Formats.Cr2;",
+        "namespace PinataLabs.ImagePastel.Formats.Canon;",
         "",
-        "internal static partial class Cr2ColorMatrixTable",
+        "/// <summary>",
+        "/// The fitted matrices from camera RGB to XYZ under D65, with the response of a D65 neutral scaled to green = 1.",
+        "/// </summary>",
+        "/// <remarks>",
+        "/// Generated by build/cr2-colour-matrices.py from rawtoaces-data (Apache-2.0), commit " + RAWTOACES_COMMIT + ". Do not edit.",
+        "/// See build/cr2-colour-matrices.md.",
+        "/// </remarks>",
+        "internal static class CanonColorMatrixTable",
         "{",
-        "    /// <summary>",
-        "    /// The fitted matrices from camera RGB to XYZ under D65, with the response of a D65 neutral scaled to green = 1.",
-        "    /// </summary>",
-        "    /// <remarks>",
-        "    /// Generated by build/cr2-colour-matrices.py from rawtoaces-data (Apache-2.0), commit " + RAWTOACES_COMMIT + ". Do not edit.",
-        "    /// See build/cr2-colour-matrices.md.",
-        "    /// </remarks>",
-        "    private static readonly Entry[] Entries =",
-        "    {",
     ]
-    for model, m in models.items():
-        values = ", ".join(f32(v) + "f" for row in m["matrix"] for v in row)
-        lines.append(f'        new("{model}", new RawColorMatrix({values})),')
-    lines += ["    };", "}", ""]
+    for name, models in (("Cr2", cr2), ("Cr3", cr3)):
+        lines += [
+            "    /// <summary>",
+            f"    /// The models that write {name.upper()}, named as the Exif Model without the \"Canon \" prefix.",
+            "    /// </summary>",
+            f"    public static readonly (string Model, RawColorMatrix Matrix)[] {name} =",
+            "    {",
+        ]
+        for model, m in models.items():
+            values = ", ".join(f32(v) + "f" for row in m["matrix"] for v in row)
+            lines.append(f'        ("{model}", new RawColorMatrix({values})),')
+        lines += ["    };", ""]
+    lines[-1:] = ["}", ""]
     return "\n".join(lines)
 
 
@@ -257,15 +313,34 @@ def write_report(models):
     return json.dumps({model: {"file": m["file"], **{k: round(v, 4) for k, v in m["delta_e"].items()}} for model, m in models.items()}, indent=2) + "\n"
 
 
+def write_average_report(comparison):
+    rounded = {model: {candidate: {balance: {k: round(v, 4) for k, v in stats.items()} for balance, stats in errors.items()}
+                       for candidate, errors in candidates.items()} for model, candidates in comparison.items()}
+    return json.dumps(rounded, indent=2) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    targets, models = run()
-    outputs = {TABLE_PATH: write_table(models), PATCHES_PATH: write_patches(targets, models), REPORT_PATH: write_report(models)}
-    for model, m in models.items():
+    targets, cr2, cr3 = run()
+    comparison = compare_averages(targets, cr2, cr3)
+    outputs = {
+        TABLE_PATH: write_table(cr2, cr3),
+        CR2_OUTPUT / "training-patches.json": write_patches(targets, cr2),
+        CR2_OUTPUT / "fit-report.json": write_report(cr2),
+        CR3_OUTPUT / "training-patches.json": write_patches(targets, cr3),
+        CR3_OUTPUT / "fit-report.json": write_report(cr3),
+        CR3_OUTPUT / "average-report.json": write_average_report(comparison),
+    }
+    for model, m in {**cr2, **cr3}.items():
         d = m["delta_e"]
         print(f"{model:22} mean {d['mean']:.2f}  p95 {d['p95']:.2f}  max {d['max']:.2f}  response {[round(v, 4) for v in m['response']]}")
+    for balance in ("asShot", "daylight"):
+        for model, candidates in comparison.items():
+            print(f"{model:22} {balance:8} " + "  ".join(
+                f"{candidate} mean {e[balance]['mean']:.2f} p95 {e[balance]['p95']:.2f} max {e[balance]['max']:.2f}"
+                for candidate, e in candidates.items()))
     failed = False
     for path, text in outputs.items():
         if args.check:
