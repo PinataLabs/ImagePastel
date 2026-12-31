@@ -30,10 +30,17 @@ public class DefaultPixelSamplingStrategy : IPixelSamplingStrategy
     /// Initializes a new instance of the <see cref="DefaultPixelSamplingStrategy"/> class.
     /// </summary>
     /// <param name="maximumPixels">The maximum number of pixels to process.</param>
-    /// <param name="minimumScanRatio">always scan at least this portion of total pixels within the image.</param>
+    /// <param name="minimumScanRatio">
+    /// Always scan at least this portion of total pixels within the image, from 0 to 1. With 0, only <paramref name="maximumPixels"/>
+    /// limits the scan, but at least one row is always scanned.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maximumPixels"/> is not greater than 0, or <paramref name="minimumScanRatio"/> is less than 0, greater than 1 or NaN.
+    /// </exception>
     public DefaultPixelSamplingStrategy(int maximumPixels, double minimumScanRatio)
     {
         Guard.MustBeGreaterThan(maximumPixels, 0, nameof(maximumPixels));
+        Guard.MustBeBetweenOrEqualTo(minimumScanRatio, 0, 1, nameof(minimumScanRatio));
         this.MaximumPixels = maximumPixels;
         this.MinimumScanRatio = minimumScanRatio;
     }
@@ -83,22 +90,33 @@ public class DefaultPixelSamplingStrategy : IPixelSamplingStrategy
 
             var ratio = new Rational(r);
 
-            int denom = (int)ratio.Denominator;
-            int num = (int)ratio.Numerator;
-
-            for (int pos = 0; pos < totalNumberOfRows; pos++)
+            if (ratio.Numerator == 0)
             {
-                int subPos = pos % denom;
-                if (subPos < num)
+                // The ratio rounds to zero. Take one row from each of as many equal parts as the maximum allows.
+                long numberOfRows = Math.Max(1, maxNumberOfRows);
+                double partSize = totalNumberOfRows / (double)numberOfRows;
+                for (long i = 0; i < numberOfRows; i++)
+                {
+                    // Steps of the golden ratio vary the place within the part. A fixed place could give the same row of every frame.
+                    double place = (0.5 + (i * 0.6180339887498949)) % 1;
+                    yield return GetRow((long)((i * partSize) + (place * (partSize - 1))));
+                }
+
+                yield break;
+            }
+
+            for (long pos = 0; pos < totalNumberOfRows; pos++)
+            {
+                if (pos % ratio.Denominator < ratio.Numerator)
                 {
                     yield return GetRow(pos);
                 }
             }
 
-            Buffer2DRegion<TPixel> GetRow(int pos)
+            Buffer2DRegion<TPixel> GetRow(long pos)
             {
-                int frameIdx = pos / image.Height;
-                int y = pos % image.Height;
+                int frameIdx = (int)(pos / image.Height);
+                int y = (int)(pos % image.Height);
                 return image.Frames[frameIdx].PixelBuffer.GetRegion(0, y, image.Width, 1);
             }
         }
