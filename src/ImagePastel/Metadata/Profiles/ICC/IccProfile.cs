@@ -191,6 +191,29 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     }
 
     /// <summary>
+    /// Finds the lookup table with the given signature. A table of multi-process elements does not count: the color
+    /// engine does not support them, so it must use the other tags (ICC.1:2022, 8.10.2 and 10.16.1).
+    /// </summary>
+    /// <param name="signature">The signature of an <c>AToBn</c> or <c>BToAn</c> tag.</param>
+    /// <param name="table">The table, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if the profile has a table that the color engine may use.</returns>
+    internal bool TryGetLookupTable(IccProfileTag signature, out IccTagDataEntry table)
+    {
+        table = Array.Find(this.Entries, e => e.TagSignature == signature && e is not IccMultiProcessElementsTagDataEntry);
+        return table is not null;
+    }
+
+    /// <summary>
+    /// Gets whether the profile has an <c>AToBn</c>, <c>BToAn</c>, <c>DToBn</c> or <c>BToDn</c> tag, apart from tables of
+    /// multi-process elements, which the color engine does not use (see <see cref="TryGetLookupTable"/>).
+    /// </summary>
+    /// <returns><see langword="true"/> if the profile has such a table.</returns>
+    internal bool HasLookupTables()
+        => Array.Exists(
+            this.Entries,
+            e => ((uint)e.TagSignature >> 8) is 0x413242 or 0x423241 or 0x443242 or 0x423244 && e is not IccMultiProcessElementsTagDataEntry);
+
+    /// <summary>
     /// Checks whether the profile is equivalent to sRGB (IEC 61966-2-1): same primaries, white point
     /// and tone curve, within the tolerances below.
     /// </summary>
@@ -215,8 +238,9 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     /// changes none of them.
     /// </description></item>
     /// <item><description>
-    /// The profile has no <c>AToB</c>, <c>BToA</c>, <c>DToB</c> or <c>BToD</c> tags, because a color
-    /// engine would use those tables in place of the matrix and curves.
+    /// The profile has no <c>AToB</c> or <c>BToA</c> lookup tables, because a color engine would use those
+    /// tables in place of the matrix and curves. Tables of multi-process elements, for example in <c>DToB</c>
+    /// and <c>BToD</c> tags, are ignored, as <see cref="ColorManagement.IccColorTransform"/> ignores them.
     /// </description></item>
     /// </list>
     /// LUT-based profiles that describe sRGB, gray profiles and CMYK profiles are not equivalent.

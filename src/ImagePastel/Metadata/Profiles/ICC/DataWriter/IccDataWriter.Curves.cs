@@ -11,13 +11,15 @@ namespace PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 internal sealed partial class IccDataWriter
 {
     /// <summary>
-    /// Writes a <see cref="IccOneDimensionalCurve"/>
+    /// Writes a <see cref="IccOneDimensionalCurve"/> (ICC.1:2022, 10.16.2.2, Table 58)
     /// </summary>
     /// <param name="value">The curve to write</param>
     /// <returns>The number of bytes written</returns>
     public int WriteOneDimensionalCurve(IccOneDimensionalCurve value)
     {
-        int count = this.WriteUInt16((ushort)value.Segments.Length);
+        int count = this.WriteUInt32(IccOneDimensionalCurve.TypeSignature);
+        count += this.WriteEmpty(4);
+        count += this.WriteUInt16((ushort)value.Segments.Length);
         count += this.WriteEmpty(2);
 
         foreach (float point in value.BreakPoints)

@@ -494,7 +494,7 @@ internal static class IccTestDataTagDataEntry
         new IccMultiProcessElement[]
         {
             IccTestDataMultiProcessElements.MPE_ValCLUT,
-            IccTestDataMultiProcessElements.MPE_ValCLUT,
+            IccTestDataMultiProcessElements.MPE_ValMatrix,
         });
 
     public static readonly byte[] MultiProcessElements_Arr = ArrayHelper.Concat(
@@ -502,11 +502,11 @@ internal static class IccTestDataTagDataEntry
         IccTestDataPrimitives.UInt16_3,
         IccTestDataPrimitives.UInt32_2,
         new byte[] { 0x00, 0x00, 0x00, 0x20 },  // 32
-        new byte[] { 0x00, 0x00, 0x00, 0x84 },  // 132
-        new byte[] { 0x00, 0x00, 0x00, 0xA4 },  // 164
-        new byte[] { 0x00, 0x00, 0x00, 0x84 },  // 132
+        new byte[] { 0x00, 0x00, 0x00, 0x88 },  // 136
+        new byte[] { 0x00, 0x00, 0x00, 0xA8 },  // 168
+        new byte[] { 0x00, 0x00, 0x00, 0x3C },  // 60
         IccTestDataMultiProcessElements.MPE_CLUT,
-        IccTestDataMultiProcessElements.MPE_CLUT);
+        IccTestDataMultiProcessElements.MPE_Matrix);
 
     public static readonly object[][] MultiProcessElementsTagDataEntryTestData =
     {

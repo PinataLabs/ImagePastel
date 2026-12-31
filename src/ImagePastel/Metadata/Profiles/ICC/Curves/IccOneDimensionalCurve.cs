@@ -11,6 +11,11 @@ namespace PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 internal sealed class IccOneDimensionalCurve : IEquatable<IccOneDimensionalCurve>
 {
     /// <summary>
+    /// The type signature 'curf' (ICC.1:2022, 10.16.2.2, Table 58).
+    /// </summary>
+    public const uint TypeSignature = 0x63757266;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="IccOneDimensionalCurve"/> class.
     /// </summary>
     /// <param name="breakPoints">The break points of this curve</param>

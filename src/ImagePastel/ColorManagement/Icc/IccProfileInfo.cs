@@ -112,7 +112,7 @@ internal sealed class IccProfileInfo
     /// <param name="asSource">The direction: device to PCS when <see langword="true"/>.</param>
     /// <returns>Whether the tag is there.</returns>
     public bool IsClut(IccRenderingIntent intent, bool asSource)
-        => this.profile is not null && this.HasTag(IccProfileModel.LutTag(asSource, intent));
+        => this.profile is not null && this.profile.TryGetLookupTable(IccProfileModel.LutTag(asSource, intent), out _);
 
     /// <summary>
     /// Gets a value indicating whether the profile supports an intent in a direction: it has the

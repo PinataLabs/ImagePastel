@@ -11,8 +11,8 @@ namespace PinataLabs.ImagePastel.Tests.Metadata.Profiles.Icc;
 /// <summary>
 /// CLUTs whose declared dimensions do not match the data, read through <see cref="IccProfile.Entries"/>.
 /// The profiles hold one AToB0 tag of multiProcessElementsType with one CLUT element. The layouts are those
-/// this library's reader and writer use: the element's signature, its 16-bit input and output channel counts,
-/// a 16-byte grid-point field and then the 32-bit float values.
+/// of ICC.1:2022, 10.16.1 and 10.16.2.4: the element's signature, 4 reserved bytes, its 16-bit input and output
+/// channel counts, a 16-byte grid-point field and then the 32-bit float values.
 /// </summary>
 [Trait("Profile", "Icc")]
 public class IccReaderClutTests
@@ -74,7 +74,7 @@ public class IccReaderClutTests
     {
         // The tag: its type header, the channel counts, one position-table entry, then the element.
         const int elementOffset = 8 + 4 + 4 + 8;
-        int elementSize = 4 + 2 + 2 + gridPoints.Length + values.Length;
+        int elementSize = 4 + 4 + 2 + 2 + gridPoints.Length + values.Length;
         byte[] tag = new byte[elementOffset + elementSize];
         Span<byte> span = tag;
         BinaryPrimitives.WriteUInt32BigEndian(span, (uint)IccTypeSignature.MultiProcessElements);
@@ -86,10 +86,10 @@ public class IccReaderClutTests
 
         Span<byte> element = span[elementOffset..];
         BinaryPrimitives.WriteUInt32BigEndian(element, (uint)IccMultiProcessElementSignature.Clut);
-        BinaryPrimitives.WriteUInt16BigEndian(element[4..], inChannels);
-        BinaryPrimitives.WriteUInt16BigEndian(element[6..], outChannels);
-        gridPoints.CopyTo(element[8..]);
-        values.CopyTo(element[(8 + gridPoints.Length)..]);
+        BinaryPrimitives.WriteUInt16BigEndian(element[8..], inChannels);
+        BinaryPrimitives.WriteUInt16BigEndian(element[10..], outChannels);
+        gridPoints.CopyTo(element[12..]);
+        values.CopyTo(element[(12 + gridPoints.Length)..]);
 
         const int tagOffset = HeaderSize + TagTableSize;
         byte[] profile = new byte[tagOffset + tag.Length];

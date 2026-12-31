@@ -23,6 +23,12 @@ internal static class IccTestDataMultiProcessElements
     /// <para>Output Channel Count: 3</para>
     /// </summary>
     public static readonly byte[] CurvePE_Grad = ArrayHelper.Concat(
+        new byte[]
+        {
+            0x00, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x70,
+            0x00, 0x00, 0x00, 0x94, 0x00, 0x00, 0x00, 0x70,
+            0x00, 0x00, 0x01, 0x04, 0x00, 0x00, 0x00, 0x70,
+        },
         IccTestDataCurves.OneDimensional_Formula1,
         IccTestDataCurves.OneDimensional_Formula2,
         IccTestDataCurves.OneDimensional_Formula1);
@@ -73,13 +79,14 @@ internal static class IccTestDataMultiProcessElements
     public static readonly IccMultiProcessElement MPE_ValMatrix = MatrixPE_ValGrad;
     public static readonly IccMultiProcessElement MPE_ValCLUT = CLUTPE_ValGrad;
     public static readonly IccMultiProcessElement MPE_ValCurve = CurvePE_ValGrad;
-    public static readonly IccMultiProcessElement MPE_ValbACS = new IccBAcsProcessElement(3, 3);
-    public static readonly IccMultiProcessElement MPE_ValeACS = new IccEAcsProcessElement(3, 3);
+    public static readonly IccMultiProcessElement MPE_ValbACS = new IccBAcsProcessElement(3, 3, 0x74657374);
+    public static readonly IccMultiProcessElement MPE_ValeACS = new IccEAcsProcessElement(3, 3, 0x74657374);
 
     public static readonly byte[] MPE_Matrix = ArrayHelper.Concat(
         new byte[]
         {
             0x6D, 0x61, 0x74, 0x66,
+            0x00, 0x00, 0x00, 0x00,
             0x00, 0x03,
             0x00, 0x03,
         },
@@ -89,6 +96,7 @@ internal static class IccTestDataMultiProcessElements
         new byte[]
         {
             0x63, 0x6C, 0x75, 0x74,
+            0x00, 0x00, 0x00, 0x00,
             0x00, 0x02,
             0x00, 0x03,
         },
@@ -97,7 +105,8 @@ internal static class IccTestDataMultiProcessElements
     public static readonly byte[] MPE_Curve = ArrayHelper.Concat(
         new byte[]
         {
-            0x6D, 0x66, 0x6C, 0x74,
+            0x63, 0x76, 0x73, 0x74,
+            0x00, 0x00, 0x00, 0x00,
             0x00, 0x03,
             0x00, 0x03,
         },
@@ -106,17 +115,19 @@ internal static class IccTestDataMultiProcessElements
     public static readonly byte[] MPE_bACS =
     {
         0x62, 0x41, 0x43, 0x53,
+        0x00, 0x00, 0x00, 0x00,
         0x00, 0x03,
         0x00, 0x03,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x74, 0x65, 0x73, 0x74,
     };
 
     public static readonly byte[] MPE_eACS =
     {
         0x65, 0x41, 0x43, 0x53,
+        0x00, 0x00, 0x00, 0x00,
         0x00, 0x03,
         0x00, 0x03,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x74, 0x65, 0x73, 0x74,
     };
 
     public static readonly object[][] MultiProcessElementTestData =

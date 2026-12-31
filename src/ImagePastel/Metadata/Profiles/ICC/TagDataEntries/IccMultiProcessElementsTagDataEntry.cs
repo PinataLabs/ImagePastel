@@ -2,7 +2,6 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
-using System.Linq;
 
 namespace PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 
@@ -33,11 +32,14 @@ internal sealed class IccMultiProcessElementsTagDataEntry : IccTagDataEntry, IEq
         Guard.IsTrue(data.Length > 0, nameof(data), $"{nameof(data)} must have at least one element");
 
         this.InputChannelCount = data[0].InputChannelCount;
-        this.OutputChannelCount = data[0].OutputChannelCount;
+        this.OutputChannelCount = data[^1].OutputChannelCount;
         this.Data = data;
 
-        bool channelsNotSame = data.Any(t => t.InputChannelCount != this.InputChannelCount || t.OutputChannelCount != this.OutputChannelCount);
-        Guard.IsFalse(channelsNotSame, nameof(data), "The number of input and output channels are not the same for all elements");
+        // Each element works on the output of the element before it (ICC.1:2022, 10.16.2.1).
+        for (int i = 1; i < data.Length; i++)
+        {
+            Guard.IsTrue(data[i].InputChannelCount == data[i - 1].OutputChannelCount, nameof(data), "The input channels of an element must be the output channels of the element before it");
+        }
     }
 
     /// <summary>

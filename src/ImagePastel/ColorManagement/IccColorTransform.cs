@@ -33,6 +33,11 @@ namespace PinataLabs.ImagePastel.ColorManagement;
 /// trilinearly for the Lab side of a target's table.
 /// </para>
 /// <para>
+/// Tables of multi-process elements (<c>D2Bn</c> and <c>B2Dn</c> tags) are not supported. The profile is used
+/// through its other tags, as section 8.10.2 of ICC.1:2022 allows. Little CMS uses the <c>D2Bn</c> and
+/// <c>B2Dn</c> tags, so its colors for such a profile can differ.
+/// </para>
+/// <para>
 /// CMYK colors fill all four channels of a <see cref="Vector4"/>: cyan, magenta, yellow and black
 /// in X, Y, Z and W, each from 0 (no ink) to 1 (full ink). Converting from a CMYK profile gives
 /// opaque colors (W is 1); converting to one writes black over W.
@@ -49,8 +54,8 @@ public sealed class IccColorTransform
     /// <param name="target">The profile to convert to, or <see langword="null"/> for sRGB.</param>
     /// <exception cref="InvalidImageContentException">A profile is corrupt.</exception>
     /// <exception cref="NotSupportedException">
-    /// The engine does not support a profile (for example a device link profile, a profile of another
-    /// color space, or one with a <c>D2B0</c> multi-process element table).
+    /// The engine does not support a profile (for example a device link profile or a profile of another
+    /// color space).
     /// </exception>
     public IccColorTransform(IccProfile source, IccProfile target)
         : this(source, target, new IccColorTransformOptions())
@@ -69,8 +74,8 @@ public sealed class IccColorTransform
     /// </exception>
     /// <exception cref="InvalidImageContentException">A profile is corrupt.</exception>
     /// <exception cref="NotSupportedException">
-    /// The engine does not support a profile (for example a device link profile, a profile of another
-    /// color space, or one with a <c>D2Bn</c> or <c>B2Dn</c> multi-process element table for the intent).
+    /// The engine does not support a profile (for example a device link profile or a profile of another
+    /// color space).
     /// </exception>
     public IccColorTransform(IccProfile source, IccProfile target, IccColorTransformOptions options)
         : this(source, new IccTransformTarget(target), options)

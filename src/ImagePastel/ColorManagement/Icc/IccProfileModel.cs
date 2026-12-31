@@ -80,24 +80,16 @@ internal abstract class IccProfileModel
             throw new NotSupportedException($"The {role} ICC profile's color space is {dataColorSpace}; only RGB, gray and CMYK profiles are supported.");
         }
 
-        // As Little CMS does (_cmsReadInputLUT, _cmsReadOutputLUT): the intent's floating-point table
-        // (D2Bn or B2Dn) first, then its LUT-based table (A2Bn or B2An, where absolute colorimetric
-        // uses the relative colorimetric table), then the perceptual one, and the matrix/TRC tags
-        // (or the gray curve) when the profile has none of them.
-        uint floatLutTag = FloatLutTag(asSource, intent);
-        foreach (IccTagDataEntry entry in entries)
-        {
-            if ((uint)entry.TagSignature == floatLutTag)
-            {
-                throw new NotSupportedException($"The {role} ICC profile uses a multi-process element table ({FourCc(floatLutTag)}), which is not supported.");
-            }
-        }
-
+        // The order of ICC.1:2022, 8.10.2, which Little CMS follows too (_cmsReadInputLUT, _cmsReadOutputLUT): the
+        // intent's LUT-based table (A2Bn or B2An, where absolute colorimetric uses the relative colorimetric table),
+        // then the perceptual one, and the matrix/TRC tags (or the gray curve) when the profile has none of them.
+        // The intent's floating-point table (D2Bn or B2Dn) would come first, but 8.10.2 a) lets an engine that does
+        // not support it use the others. A2Bn and B2An tags with multi-process elements (version 5) are skipped too.
         IccProfileTag lutTag = LutTag(asSource, intent);
-        if (!profile.TryGetTag(lutTag, out IccTagDataEntry lut))
+        if (!profile.TryGetLookupTable(lutTag, out IccTagDataEntry lut))
         {
             lutTag = LutTag(asSource, IccRenderingIntent.Perceptual);
-            profile.TryGetTag(lutTag, out lut);
+            profile.TryGetLookupTable(lutTag, out lut);
         }
 
         if (lut is not null)
@@ -147,12 +139,4 @@ internal abstract class IccProfileModel
     /// <returns>The exception.</returns>
     protected static InvalidImageContentException Corrupt(string role, string reason)
         => new($"The {role} ICC profile is corrupt: {reason}.");
-
-    // D2B0 to D2B3, or B2D0 to B2D3, by intent. IccProfileTag.DToB1 to DToB3 carry the value of
-    // DToB0, so the signatures are computed.
-    private static uint FloatLutTag(bool asSource, IccRenderingIntent intent)
-        => (asSource ? 0x44324230u : 0x42324430u) + (uint)intent;
-
-    private static string FourCc(uint signature)
-        => new(new[] { (char)(signature >> 24), (char)((signature >> 16) & 0xFF), (char)((signature >> 8) & 0xFF), (char)(signature & 0xFF) });
 }

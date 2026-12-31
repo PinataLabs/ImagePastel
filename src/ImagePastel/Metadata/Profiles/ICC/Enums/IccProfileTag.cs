@@ -181,19 +181,19 @@ public enum IccProfileTag : uint
     /// D2B1 - This tag defines a color transform from Device to PCS. It supports float32Number-encoded
     /// input range, output range and transform, and provides a means to override the AToB1 tag
     /// </summary>
-    DToB1 = 0x44324230,
+    DToB1 = 0x44324231,
 
     /// <summary>
     /// D2B2 - This tag defines a color transform from Device to PCS. It supports float32Number-encoded
-    /// input range, output range and transform, and provides a means to override the AToB1 tag
+    /// input range, output range and transform, and provides a means to override the AToB2 tag
     /// </summary>
-    DToB2 = 0x44324230,
+    DToB2 = 0x44324232,
 
     /// <summary>
     /// D2B3 - This tag defines a color transform from Device to PCS. It supports float32Number-encoded
     /// input range, output range and transform, and provides a means to override the AToB1 tag
     /// </summary>
-    DToB3 = 0x44324230,
+    DToB3 = 0x44324233,
 
     /// <summary>
     /// gamt - This tag provides a table in which PCS values are the input and a single
