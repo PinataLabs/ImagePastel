@@ -237,7 +237,8 @@ internal static class DecoderColorProfileConversion
 
         // Decoded pixels are RGB or gray; a profile of another color space (CMYK) describes
         // samples that are gone, so a decoder must convert those before they become pixels.
-        if (source.DataColorSpace is not (IccColorSpaceType.Rgb or IccColorSpaceType.Gray))
+        // A profile can be too short to have a color space. TryBuild rejects it like any other corrupt profile.
+        if (source.CheckIsValid() && source.DataColorSpace is not (IccColorSpaceType.Rgb or IccColorSpaceType.Gray))
         {
             return null;
         }
