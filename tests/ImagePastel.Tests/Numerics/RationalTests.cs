@@ -71,6 +71,31 @@ public class RationalTests
         Assert.Equal(1U, rational.Denominator);
     }
 
+    [Fact]
+    public void NumeratorZero_IsZero()
+    {
+        var zero = new Rational(0, 1, false);
+
+        Assert.Equal(zero, new Rational(0, 100));
+        Assert.Equal(zero, new Rational(0u));
+        Assert.Equal("0", new Rational(0, 100).ToString());
+        Assert.Equal(zero, new Rational(0d));
+        Assert.Equal(zero, new Rational(-0d));
+        Assert.Equal(zero, new Rational(-0d, true));
+    }
+
+    [Fact]
+    public void DenominatorZero_IsNotZero()
+    {
+        var rational = new Rational(0, 0);
+        Assert.Equal(0U, rational.Numerator);
+        Assert.Equal(0U, rational.Denominator);
+
+        rational = new Rational(0, 100, false);
+        Assert.Equal(0U, rational.Numerator);
+        Assert.Equal(100U, rational.Denominator);
+    }
+
     [Theory]
     [InlineData(96, 96, 1)]
     [InlineData(2834.6456692913384, 360000, 127)]
@@ -84,8 +109,10 @@ public class RationalTests
     [InlineData(42949672.91, 4294967291, 100)]
     [InlineData(4294967295, 4294967295, 1)]
     [InlineData(-0.5, 1, 2)]
-    [InlineData(0, 0, 0)]
-    [InlineData(1e-7, 0, 0)]
+    [InlineData(0, 0, 1)]
+    [InlineData(1e-7, 0, 1)]
+    [InlineData(double.NaN, 0, 0)]
+    [InlineData(double.PositiveInfinity, 1, 0)]
     public void FromDouble_GivesTheSmallestDenominatorWithinTheTolerance(double value, uint numerator, uint denominator)
         => Assert.Equal(new Rational(numerator, denominator, false), Rational.FromDouble(value));
 
@@ -94,7 +121,8 @@ public class RationalTests
     [InlineData(118.11, 11811, 100)]
     [InlineData(4294967295, 4294967295, 1)]
     [InlineData(1 / 4294967295d, 1, 4294967295)]
-    [InlineData(0, 0, 0)]
+    [InlineData(0, 0, 1)]
+    [InlineData(double.NaN, 0, 0)]
     public void FromDouble_BestPrecision_GivesTheExactFraction(double value, uint numerator, uint denominator)
         => Assert.Equal(new Rational(numerator, denominator, false), Rational.FromDouble(value, true));
 

@@ -201,6 +201,61 @@ public class ExifProfileTests
     [InlineData(TestImageWriteFormat.Jpeg)]
     [InlineData(TestImageWriteFormat.Png)]
     [InlineData(TestImageWriteFormat.WebpLossless)]
+    public void WriteZero_SavesZero(TestImageWriteFormat imageFormat)
+    {
+        var profile = new ExifProfile();
+        profile.SetValue(ExifTag.XResolution, new Rational(96d));
+        profile.SetValue(ExifTag.ExposureTime, new Rational(0, 100));
+        profile.SetValue(ExifTag.ExposureBiasValue, new SignedRational(0d));
+        profile.SetValue(ExifTag.GPSLatitude, new[] { new Rational(12, 1), new Rational(0d), new Rational(0d) });
+
+        var image = new Image<Rgba32>(1, 1);
+        image.Metadata.ExifProfile = profile;
+
+        // With the default precision, this rounds to zero.
+        image.Metadata.HorizontalResolution = 1e-7;
+
+        using Image<Rgba32> saved = WriteAndRead(image, imageFormat);
+
+        ExifProfile actual = saved.Metadata.ExifProfile;
+        var zero = new Rational(0, 1, false);
+        Assert.Equal(zero, actual.GetValue(ExifTag.XResolution).Value);
+        Assert.Equal(zero, actual.GetValue(ExifTag.ExposureTime).Value);
+        Assert.Equal(new SignedRational(0, 1, false), actual.GetValue(ExifTag.ExposureBiasValue).Value);
+        Assert.Equal(new[] { new Rational(12, 1), zero, zero }, actual.GetValue(ExifTag.GPSLatitude).Value);
+    }
+
+    [Theory]
+    [InlineData(TestImageWriteFormat.Jpeg)]
+    [InlineData(TestImageWriteFormat.Png)]
+    [InlineData(TestImageWriteFormat.WebpLossless)]
+    public void StoredRationals_AreSavedUnchanged(TestImageWriteFormat imageFormat)
+    {
+        var fractions = new[] { new Rational(0, 0, false), new Rational(0, 100, false), new Rational(10, 20, false) };
+        var written = new ExifProfile();
+        written.SetValue(ExifTag.GPSLatitude, fractions);
+        written.SetValue(ExifTag.FNumber, fractions[0]);
+        written.SetValue(ExifTag.ExposureTime, fractions[1]);
+        written.SetValue(ExifTag.ShutterSpeedValue, new SignedRational(0, 0, false));
+        written.SetValue(ExifTag.ExposureBiasValue, new SignedRational(0, 6, false));
+
+        var image = new Image<Rgba32>(1, 1);
+        image.Metadata.ExifProfile = new ExifProfile(written.ToByteArray());
+
+        using Image<Rgba32> saved = WriteAndRead(image, imageFormat);
+
+        ExifProfile actual = saved.Metadata.ExifProfile;
+        Assert.Equal(fractions, actual.GetValue(ExifTag.GPSLatitude).Value);
+        Assert.Equal(fractions[0], actual.GetValue(ExifTag.FNumber).Value);
+        Assert.Equal(fractions[1], actual.GetValue(ExifTag.ExposureTime).Value);
+        Assert.Equal(new SignedRational(0, 0, false), actual.GetValue(ExifTag.ShutterSpeedValue).Value);
+        Assert.Equal(new SignedRational(0, 6, false), actual.GetValue(ExifTag.ExposureBiasValue).Value);
+    }
+
+    [Theory]
+    [InlineData(TestImageWriteFormat.Jpeg)]
+    [InlineData(TestImageWriteFormat.Png)]
+    [InlineData(TestImageWriteFormat.WebpLossless)]
     [InlineData(TestImageWriteFormat.WebpLossy)]
     public void ReadWriteInfinity(TestImageWriteFormat imageFormat)
     {
