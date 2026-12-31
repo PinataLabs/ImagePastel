@@ -1,0 +1,50 @@
+{
+  "EOS R": {
+    "file": "Canon_EOS_R_380_780_5.json",
+    "mean": 1.0457,
+    "p95": 2.2971,
+    "max": 3.8637
+  },
+  "EOS RP": {
+    "file": "Canon_EOS_RP_380_780_5.json",
+    "mean": 0.9846,
+    "p95": 2.2438,
+    "max": 3.727
+  },
+  "EOS R5": {
+    "file": "Canon_EOS_R5_380_780_5.json",
+    "mean": 0.911,
+    "p95": 2.1339,
+    "max": 3.9206
+  },
+  "EOS R5m2": {
+    "file": "Canon_EOS_R5m2_380_780_5.json",
+    "mean": 1.0268,
+    "p95": 2.4012,
+    "max": 4.1558
+  },
+  "EOS R6": {
+    "file": "Canon_EOS_R6_380_780_5.json",
+    "mean": 1.0792,
+    "p95": 2.4075,
+    "max": 3.6829
+  },
+  "EOS R6m2": {
+    "file": "Canon_EOS_R6m2_380_780_5.json",
+    "mean": 1.014,
+    "p95": 2.2426,
+    "max": 3.6674
+  },
+  "EOS R10": {
+    "file": "Canon_EOS_R10_380_780_5.json",
+    "mean": 1.0864,
+    "p95": 2.283,
+    "max": 3.3258
+  },
+  "EOS 200D II": {
+    "file": "Canon_EOS_200D_II_380_780_5.json",
+    "mean": 1.061,
+    "p95": 2.2889,
+    "max": 3.0813
+  }
+}

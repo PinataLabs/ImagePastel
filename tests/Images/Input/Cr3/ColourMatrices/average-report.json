@@ -1,0 +1,236 @@
+{
+  "EOS R": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 2.3357,
+        "p95": 4.0531,
+        "max": 5.4439
+      },
+      "daylight": {
+        "mean": 3.7693,
+        "p95": 6.0105,
+        "max": 7.1888
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.6734,
+        "p95": 2.9317,
+        "max": 3.7189
+      },
+      "daylight": {
+        "mean": 4.2688,
+        "p95": 6.803,
+        "max": 8.741
+      }
+    }
+  },
+  "EOS RP": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 1.3273,
+        "p95": 2.4679,
+        "max": 3.9604
+      },
+      "daylight": {
+        "mean": 2.0555,
+        "p95": 4.2714,
+        "max": 5.6196
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.0986,
+        "p95": 2.3165,
+        "max": 3.9944
+      },
+      "daylight": {
+        "mean": 2.9509,
+        "p95": 6.002,
+        "max": 8.8018
+      }
+    }
+  },
+  "EOS R5": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 1.0219,
+        "p95": 2.2571,
+        "max": 3.6055
+      },
+      "daylight": {
+        "mean": 4.3704,
+        "p95": 7.8328,
+        "max": 10.5066
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.5237,
+        "p95": 3.0759,
+        "max": 7.6003
+      },
+      "daylight": {
+        "mean": 5.6148,
+        "p95": 9.7191,
+        "max": 12.7274
+      }
+    }
+  },
+  "EOS R5m2": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 1.1494,
+        "p95": 2.3739,
+        "max": 3.9443
+      },
+      "daylight": {
+        "mean": 2.3654,
+        "p95": 3.9662,
+        "max": 5.7486
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.7043,
+        "p95": 3.5063,
+        "max": 7.5289
+      },
+      "daylight": {
+        "mean": 2.5276,
+        "p95": 4.7209,
+        "max": 6.9379
+      }
+    }
+  },
+  "EOS R6": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 1.6168,
+        "p95": 2.9198,
+        "max": 4.4587
+      },
+      "daylight": {
+        "mean": 2.1967,
+        "p95": 3.6492,
+        "max": 5.4178
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.0926,
+        "p95": 2.465,
+        "max": 3.7803
+      },
+      "daylight": {
+        "mean": 1.4889,
+        "p95": 2.9433,
+        "max": 3.8462
+      }
+    }
+  },
+  "EOS R6m2": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 1.271,
+        "p95": 2.4763,
+        "max": 3.9642
+      },
+      "daylight": {
+        "mean": 3.8213,
+        "p95": 6.8767,
+        "max": 9.5757
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.3082,
+        "p95": 2.7796,
+        "max": 4.4596
+      },
+      "daylight": {
+        "mean": 4.0232,
+        "p95": 7.8603,
+        "max": 10.7306
+      }
+    }
+  },
+  "EOS R10": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 2.4254,
+        "p95": 4.2785,
+        "max": 6.0478
+      },
+      "daylight": {
+        "mean": 5.5076,
+        "p95": 8.6013,
+        "max": 9.4605
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.583,
+        "p95": 2.9312,
+        "max": 4.4471
+      },
+      "daylight": {
+        "mean": 4.8655,
+        "p95": 7.2511,
+        "max": 9.0925
+      }
+    }
+  },
+  "EOS 200D II": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 2.4872,
+        "p95": 4.3469,
+        "max": 5.3357
+      },
+      "daylight": {
+        "mean": 3.7869,
+        "p95": 6.3972,
+        "max": 7.3269
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.6299,
+        "p95": 2.9843,
+        "max": 4.0576
+      },
+      "daylight": {
+        "mean": 2.6552,
+        "p95": 4.0621,
+        "max": 4.8549
+      }
+    }
+  },
+  "mean of the bodies": {
+    "cr2Average": {
+      "asShot": {
+        "mean": 1.7043,
+        "p95": 3.1467,
+        "max": 4.5951
+      },
+      "daylight": {
+        "mean": 3.4841,
+        "p95": 5.9507,
+        "max": 7.6056
+      }
+    },
+    "otherCr3Average": {
+      "asShot": {
+        "mean": 1.4517,
+        "p95": 2.8738,
+        "max": 4.9484
+      },
+      "daylight": {
+        "mean": 3.5494,
+        "p95": 6.1702,
+        "max": 8.2165
+      }
+    }
+  }
+}
