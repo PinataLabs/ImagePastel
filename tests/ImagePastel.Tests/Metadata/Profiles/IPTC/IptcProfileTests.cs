@@ -25,9 +25,19 @@ public class IptcProfileTests
 
     private static readonly byte[] CutKeyword = [0x1C, 2, 25, 0, 4, .. "caf"u8, 0xC3];
 
+    // Has the record version (1:0), which the profile does not read as a value.
+    private static readonly byte[] DataWithRecord1 = [0x1C, 1, 0, 0, 2, 0, 4, .. Utf8Declaration, .. CaptionInUtf8, .. CutKeyword];
+
     private static JpegDecoder JpegDecoder => new JpegDecoder() { IgnoreMetadata = false };
 
     private static TiffDecoder TiffDecoder => new TiffDecoder() { IgnoreMetadata = false };
+
+    public static IEnumerable<object[]> EncodersThatWriteIptc()
+    {
+        yield return new object[] { new JpegEncoder() };
+        yield return new object[] { new TiffEncoder() };
+        yield return new object[] { new PngEncoder() };
+    }
 
     public static IEnumerable<object[]> AllIptcTags()
     {
@@ -662,7 +672,6 @@ public class IptcProfileTests
         Assert.Equal(data, clone.Data[..data.Length]);
     }
 
-    // The JPEG and TIFF encoders replace the data of the profile, so each file is saved from the result of the one before.
     [Fact]
     public void IptcProfile_ThatDeclaresUtf8_KeepsTheDeclarationInEveryFormat()
     {
@@ -677,6 +686,53 @@ public class IptcProfileTests
             stream.Position = 0;
             Assert.Equal(data, Image.Identify(stream).Metadata.IptcProfile.Data);
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(EncodersThatWriteIptc))]
+    public void Save_DoesNotChangeTheIptcProfile(IImageEncoder encoder)
+    {
+        using var image = new Image<Rgba32>(1, 1);
+        image.Metadata.IptcProfile = CreateEditedProfile();
+
+        SaveToArray(image, encoder);
+
+        AssertIsUnchanged(image.Metadata.IptcProfile);
+    }
+
+    [Fact]
+    public void Save_AsTiff_DoesNotChangeTheIptcProfilesOfTheFrames()
+    {
+        using var image = new Image<Rgba32>(1, 1);
+        image.Frames.CreateFrame();
+        image.Metadata.IptcProfile = CreateEditedProfile();
+        image.Frames[0].Metadata.IptcProfile = CreateEditedProfile();
+        image.Frames[1].Metadata.IptcProfile = CreateEditedProfile();
+
+        SaveToArray(image, new TiffEncoder());
+
+        AssertIsUnchanged(image.Metadata.IptcProfile);
+        AssertIsUnchanged(image.Frames[0].Metadata.IptcProfile);
+        AssertIsUnchanged(image.Frames[1].Metadata.IptcProfile);
+    }
+
+    [Theory]
+    [MemberData(nameof(EncodersThatWriteIptc))]
+    public void Save_AfterSavesInOtherFormats_WritesTheSameFile(IImageEncoder encoder)
+    {
+        using var image = new Image<Rgba32>(1, 1);
+        image.Metadata.IptcProfile = CreateEditedProfile();
+        byte[] expected = SaveToArray(image, encoder);
+
+        foreach (object[] other in EncodersThatWriteIptc())
+        {
+            SaveToArray(image, (IImageEncoder)other[0]);
+        }
+
+        Assert.Equal(expected, SaveToArray(image, encoder));
+        using Image loaded = Image.Load(expected);
+        byte[] city = [0x1C, 2, 90, 0, 5, .. "added"u8];
+        Assert.Equal([.. Utf8Declaration, .. CaptionInUtf8, .. CutKeyword, .. city], loaded.Metadata.IptcProfile.Data);
     }
 
     // A value cut in the middle of a character, and valid UTF-8 for U+FFFD.
@@ -794,5 +850,25 @@ public class IptcProfileTests
             memStream.Position = 0;
             return Image.Load<Rgba32>(memStream);
         }
+    }
+
+    private static IptcProfile CreateEditedProfile()
+    {
+        var profile = new IptcProfile((byte[])DataWithRecord1.Clone());
+        profile.SetValue(IptcTag.City, "added");
+        return profile;
+    }
+
+    private static void AssertIsUnchanged(IptcProfile profile)
+    {
+        Assert.Equal(DataWithRecord1, profile.Data);
+        Assert.Equal(CreateEditedProfile().Values, profile.Values);
+    }
+
+    private static byte[] SaveToArray(Image image, IImageEncoder encoder)
+    {
+        using var stream = new MemoryStream();
+        image.Save(stream, encoder);
+        return stream.ToArray();
     }
 }

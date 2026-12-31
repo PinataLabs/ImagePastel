@@ -128,6 +128,11 @@ public sealed class IptcValue : IDeepCloneable<IptcValue>
     public int Length => this.data.Length;
 
     /// <summary>
+    /// Gets the bytes of the value without a copy.
+    /// </summary>
+    internal ReadOnlySpan<byte> Bytes => this.data;
+
+    /// <summary>
     /// Gets a value indicating whether the value holds only ASCII bytes.
     /// </summary>
     internal bool IsAscii

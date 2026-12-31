@@ -437,8 +437,7 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
             return;
         }
 
-        iptcProfile.UpdateData();
-        byte[] data = iptcProfile.Data;
+        byte[] data = iptcProfile.ToByteArray();
         if (data.Length == 0)
         {
             return;

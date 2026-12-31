@@ -8,8 +8,12 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Jxl;
+using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.Formats.Tiff;
+using PinataLabs.ImagePastel.Formats.Webp;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Exif;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -19,7 +23,7 @@ using Xunit;
 namespace PinataLabs.ImagePastel.Tests.Formats.Tiff;
 
 /// <summary>
-/// Reads the Exif and GPS directories of hand-built TIFF and BigTIFF files (#642, #659).
+/// Reads the Exif and GPS directories of hand-built TIFF and BigTIFF files, and of the Exif of other formats (#642, #659, #678).
 /// </summary>
 [Trait("Format", "Tiff")]
 public class TiffSubDirectoryTests
@@ -460,6 +464,154 @@ public class TiffSubDirectoryTests
         Assert.Empty(profile.InvalidTags);
     }
 
+    public static TheoryData<TagSource, ExifDataType> SourcesAndTypes()
+    {
+        TheoryData<TagSource, ExifDataType> data = new();
+        foreach (TagSource source in Enum.GetValues<TagSource>())
+        {
+            foreach (ExifDataType type in Enum.GetValues<ExifDataType>())
+            {
+                // An unknown tag of these types is an invalid tag.
+                if (type is not (ExifDataType.Unknown or ExifDataType.Ifd or ExifDataType.Ifd8))
+                {
+                    data.Add(source, type);
+                }
+            }
+        }
+
+        return data;
+    }
+
+    // One component fits in the entry, except for the types of 8 bytes in a classic TIFF. Nine components never fit.
+    [Theory]
+    [MemberData(nameof(SourcesAndTypes))]
+    public void Values_TagInBothDirectories_GetTheValueOfTheMainDirectoryForEveryTypeAndLength(TagSource source, ExifDataType type)
+    {
+        const ExifTagValue tag = (ExifTagValue)0xC001;
+        foreach (SubDirectory subDirectory in Enum.GetValues<SubDirectory>())
+        {
+            foreach (int mainCount in new[] { 1, 9 })
+            {
+                foreach (int subCount in new[] { 1, 9 })
+                {
+                    Entry main = Entry.Filled(tag, type, mainCount, (byte)'m');
+                    ExifProfile expected = ReadProfile(source, subDirectory, new[] { main });
+
+                    ExifProfile actual = ReadProfile(source, subDirectory, new[] { main }, Entry.Filled(tag, type, subCount, (byte)'s'));
+
+                    Assert.Equal(expected.GetValueInternal(new UnkownExifTag(tag)).GetValue(), actual.GetValueInternal(new UnkownExifTag(tag)).GetValue());
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(TagSource.EmbeddedExif, "JS")]
+    [InlineData(TagSource.EmbeddedExif, "John Smith")]
+    [InlineData(TagSource.ClassicTiff, "JS")]
+    [InlineData(TagSource.ClassicTiff, "John Smith")]
+    [InlineData(TagSource.BigTiff, "JS")]
+    [InlineData(TagSource.BigTiff, "John Smith")]
+    public void Values_MainValueThatCannotBeRead_GetTheValueOfTheSubDirectory(TagSource source, string text)
+    {
+        Entry[] unreadable =
+        {
+            new(ExifTagValue.Artist, ExifDataType.Ascii, 1 << 20, new byte[9]),
+            Entry.Numbers(ExifTagValue.Artist, ExifDataType.Short, 1, 2, 3, 4, 5),
+            Entry.Numbers(ExifTagValue.Artist, (ExifDataType)UndefinedType, 1),
+        };
+
+        foreach (Entry main in unreadable)
+        {
+            ExifProfile profile = ReadProfile(source, SubDirectory.Exif, new[] { main }, Entry.Ascii(ExifTagValue.Artist, text));
+
+            Assert.Equal(text, profile.GetValue(ExifTag.Artist).Value);
+            Assert.Equal(ExifTag.Artist, Assert.Single(profile.InvalidTags));
+        }
+    }
+
+    [Theory]
+    [InlineData(TagSource.EmbeddedExif)]
+    [InlineData(TagSource.ClassicTiff)]
+    [InlineData(TagSource.BigTiff)]
+    public void Values_TagRepeatedInTheMainDirectory_GetTheValueInsideTheEntryFirst(TagSource source)
+    {
+        Entry[] main = { Entry.Ascii(ExifTagValue.Artist, "Jane Smith"), Entry.Ascii(ExifTagValue.Artist, "JS") };
+
+        ExifProfile profile = ReadProfile(source, SubDirectory.Exif, main, Entry.Ascii(ExifTagValue.Artist, "sub"));
+
+        Assert.Equal(new[] { "JS", "Jane Smith", "sub" }, profile.Values.Where(v => v.Tag == ExifTag.Artist).Select(v => v.GetValue()));
+    }
+
+    public static TheoryData<string> OutputFormats { get; } = new() { "jpeg", "png", "webp", "jxl", "tiff" };
+
+    [Theory]
+    [MemberData(nameof(OutputFormats))]
+    public void Save_TagInBothDirectories_KeepsTheValueOfTheMainDirectory(string format)
+    {
+        IImageEncoder encoder = format switch
+        {
+            "jpeg" => new JpegEncoder(),
+            "png" => new PngEncoder(),
+            "webp" => new WebpEncoder(),
+            "jxl" => new JxlEncoder(),
+            _ => new TiffEncoder(),
+        };
+
+        foreach (TagSource source in Enum.GetValues<TagSource>())
+        {
+            using var image = new Image<Rgba32>(4, 4);
+            image.Metadata.ExifProfile = ReadProfile(
+                source,
+                SubDirectory.Exif,
+                new[] { Entry.Ascii(ExifTagValue.Artist, "Jane Smith") },
+                Entry.Ascii(ExifTagValue.Artist, "JS"));
+            using MemoryStream stream = new();
+
+            image.Save(stream, encoder);
+
+            using Image saved = Image.Load(stream.ToArray());
+            ExifProfile profile = saved.Metadata.ExifProfile ?? saved.Frames.RootFrame.Metadata.ExifProfile;
+            Assert.Equal("Jane Smith", profile.GetValue(ExifTag.Artist).Value);
+        }
+    }
+
+    [Fact]
+    public void GetXmp_PacketInBothDirectories_ReadsOnlyTheOneOfTheMainDirectory()
+    {
+        const int size = 1 << 20;
+        var writer = new FileWriter(false, false);
+        writer.WriteStrip();
+        Entry pointer = WriteSubDirectory(writer, SubDirectory.Exif, Entry.Filled(ExifTagValue.XMP, ExifDataType.Byte, size, (byte)'s'));
+        writer.WritePage(0, Entry.Filled(ExifTagValue.XMP, ExifDataType.Byte, size, (byte)'m'), pointer);
+        var profile = new ExifProfile(writer.ToArray());
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        byte[] xmp = profile.GetXmp();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal((byte)'m', xmp[0]);
+        Assert.True(allocated < 3 * size, $"Allocated {allocated} bytes.");
+    }
+
+    /// <summary>
+    /// Reads the profile of a file whose main directory has the entries and a pointer to a directory with the sub-entries.
+    /// </summary>
+    private static ExifProfile ReadProfile(TagSource source, SubDirectory subDirectory, Entry[] entries, params Entry[] subEntries)
+    {
+        var writer = new FileWriter(source == TagSource.BigTiff, false);
+        writer.WriteStrip();
+        Entry pointer = WriteSubDirectory(writer, subDirectory, subEntries);
+        writer.WritePage(0, entries.Append(pointer).ToArray());
+        if (source == TagSource.EmbeddedExif)
+        {
+            return new ExifProfile(writer.ToArray());
+        }
+
+        using Image image = Image.Load(writer.ToArray());
+        return image.Frames.RootFrame.Metadata.ExifProfile;
+    }
+
     /// <summary>
     /// Writes a directory with the entries, and returns the pointer to it for the main directory.
     /// </summary>
@@ -550,6 +702,13 @@ public class TiffSubDirectoryTests
         Entry.Numbers(ExifTagValue.StripByteCounts, bigTiff ? ExifDataType.Long8 : ExifDataType.Long, (ulong)Pixels.Length),
     };
 
+    public enum TagSource
+    {
+        EmbeddedExif,
+        ClassicTiff,
+        BigTiff
+    }
+
     private enum SubDirectory
     {
         Exif,
@@ -564,6 +723,9 @@ public class TiffSubDirectoryTests
             int size = (ushort)type == UndefinedType ? 1 : (int)ExifDataTypes.GetSize(type);
             return new Entry(tag, type, (ulong)values.Length, values.SelectMany(v => BitConverter.GetBytes(v).Take(size)).ToArray());
         }
+
+        public static Entry Filled(ExifTagValue tag, ExifDataType type, int count, byte value)
+            => new(tag, type, (ulong)count, Enumerable.Repeat(value, count * (int)ExifDataTypes.GetSize(type)).ToArray());
 
         public static Entry Rational(ExifTagValue tag, params uint[] values)
             => new(tag, ExifDataType.Rational, (ulong)values.Length / 2, values.SelectMany(BitConverter.GetBytes).ToArray());

@@ -82,8 +82,9 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     }
 
     /// <summary>
-    /// Gets the byte data of the IPTC profile.
+    /// Gets the byte data of the IPTC profile, or null if the profile was made without data.
     /// </summary>
+    /// <remarks>Changes to the values are included only after a call to <see cref="UpdateData"/>.</remarks>
     public byte[] Data { get; private set; }
 
     /// <summary>
@@ -244,7 +245,13 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
     /// text encoded as UTF-8. One damaged, binary or added value then does not make the other values unreadable.
     /// A value over 32,767 bytes is written as an extended DataSet.
     /// </remarks>
-    public void UpdateData()
+    public void UpdateData() => this.Data = this.ToByteArray();
+
+    /// <summary>
+    /// Returns the bytes that <see cref="UpdateData"/> stores, without a change to the profile.
+    /// </summary>
+    /// <returns>A new array.</returns>
+    internal byte[] ToByteArray()
     {
         bool declareUtf8 = this.ShouldDeclareUtf8();
 
@@ -254,31 +261,30 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
             length += GetHeaderLength(value.Length) + value.Length;
         }
 
-        this.Data = new byte[length];
+        var data = new byte[length];
 
         int i = 0;
         if (declareUtf8)
         {
-            i = this.WriteDataSetHeader(i, EnvelopeRecord, CodedCharacterSetDataSet, Utf8CharacterSet.Length);
-            Utf8CharacterSet.CopyTo(this.Data.AsSpan(i));
+            i = WriteDataSetHeader(data, i, EnvelopeRecord, CodedCharacterSetDataSet, Utf8CharacterSet.Length);
+            Utf8CharacterSet.CopyTo(data.AsSpan(i));
             i += Utf8CharacterSet.Length;
         }
 
         foreach (IptcValue value in this.Values)
         {
-            i = this.WriteDataSetHeader(i, ApplicationRecord, (byte)value.Tag, value.Length);
-            if (value.Length > 0)
-            {
-                Buffer.BlockCopy(value.ToByteArray(), 0, this.Data, i, value.Length);
-                i += value.Length;
-            }
+            i = WriteDataSetHeader(data, i, ApplicationRecord, (byte)value.Tag, value.Length);
+            value.Bytes.CopyTo(data.AsSpan(i));
+            i += value.Length;
         }
+
+        return data;
     }
 
     private static int GetHeaderLength(int length)
         => length > MaxStandardDataTagSize ? StandardHeaderLength + ExtendedSizeLength : StandardHeaderLength;
 
-    private int WriteDataSetHeader(int offset, byte record, byte dataSet, int length)
+    private static int WriteDataSetHeader(byte[] data, int offset, byte record, byte dataSet, int length)
     {
         // Standard DataSet Tag
         // +-----------+----------------+---------------------------------------------------------------------------------+
@@ -297,17 +303,17 @@ public sealed class IptcProfile : IDeepCloneable<IptcProfile>
         // |           | Octet Count    | the following data field(32767 or fewer octets). Note that the value of bit 7 of|
         // |           |                | octet 4(most significant bit) always will be 0.                                 |
         // +-----------+----------------+---------------------------------------------------------------------------------+
-        this.Data[offset++] = IptcTagMarkerByte;
-        this.Data[offset++] = record;
-        this.Data[offset++] = dataSet;
+        data[offset++] = IptcTagMarkerByte;
+        data[offset++] = record;
+        data[offset++] = dataSet;
 
         // An extended DataSet has the length of the size in octets 4 and 5, with the top bit set, and then the size.
         bool isExtended = length > MaxStandardDataTagSize;
-        BinaryPrimitives.WriteUInt16BigEndian(this.Data.AsSpan(offset), (ushort)(isExtended ? ExtendedDataSetFlag | ExtendedSizeLength : length));
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(offset), (ushort)(isExtended ? ExtendedDataSetFlag | ExtendedSizeLength : length));
         offset += 2;
         if (isExtended)
         {
-            BinaryPrimitives.WriteInt32BigEndian(this.Data.AsSpan(offset), length);
+            BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(offset), length);
             offset += ExtendedSizeLength;
         }
 

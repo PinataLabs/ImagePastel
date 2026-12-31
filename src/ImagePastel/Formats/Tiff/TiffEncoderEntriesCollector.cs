@@ -170,12 +170,12 @@ internal class TiffEncoderEntriesCollector
                 }
             }
 
-            iptcProfile?.UpdateData();
-            if (iptcProfile?.Data.Length > 0)
+            byte[] iptcData = iptcProfile?.ToByteArray();
+            if (iptcData?.Length > 0)
             {
                 var iptc = new ExifByteArray(ExifTagValue.IPTC, ExifDataType.Byte)
                 {
-                    Value = iptcProfile.Data
+                    Value = iptcData
                 };
 
                 this.Collector.AddOrReplace(iptc);
