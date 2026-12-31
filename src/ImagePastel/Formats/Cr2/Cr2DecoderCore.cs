@@ -276,7 +276,7 @@ internal sealed class Cr2DecoderCore : IImageDecoderInternals
             DropLeadingSamples(samples, container.LeadingSampleCount);
 
             Rectangle activeArea = container.SensorInfo.ActiveArea;
-            CfaBlackLevel blackLevel = Cr2BlackLevel.Measure(samples, container.SensorInfo);
+            CfaBlackLevel blackLevel = CanonBlackLevel.Measure(samples, container.SensorInfo);
 
             // The lossless JPEG's precision is the most the file says about the white level: no sample can
             // be higher. The samples tell where the sensor clips.

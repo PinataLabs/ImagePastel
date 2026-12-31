@@ -1,7 +1,8 @@
 {
   "id": "eos-r5-mark-ii-raw",
   "tools": {
-    "exiftool": "13.67"
+    "exiftool": "13.67",
+    "libraw": "0.22.3"
   },
   "activeArea": {
     "left": 272,
@@ -195,6 +196,13 @@
         "length": 340
       }
     ]
+  },
+  "mosaic": {
+    "width": 5376,
+    "height": 3574,
+    "minimum": 430,
+    "maximum": 16383,
+    "sha256": "554ba57b0d7ed5c190e5b795b509662eb6942b03a7bdc72702821e6b2dc3ef1a"
   },
   "previews": {
     "fullSize": {

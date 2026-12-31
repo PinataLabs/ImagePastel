@@ -12,10 +12,11 @@ internal sealed record Cr3Expected(
     Cr3ActiveArea ActiveArea,
     Cr3Values Values,
     Cr3Boxes Boxes,
+    Cr3Mosaic Mosaic,
     Cr3Previews Previews,
     JsonElement Exif);
 
-internal sealed record Cr3Tools(string Exiftool);
+internal sealed record Cr3Tools(string Exiftool, string Libraw);
 
 internal sealed record Cr3ActiveArea(int Left, int Top, int Width, int Height);
 
@@ -83,6 +84,12 @@ internal sealed record Cr3Hashed(int Length, string Sha256);
 /// <c>Tags</c> is set for the record types that hold TIFF blocks: 7, 8 and 9.
 /// </summary>
 internal sealed record Cr3CtmdRecord(int Type, int Length, IReadOnlyList<string> Tags);
+
+/// <summary>
+/// The whole-sensor mosaic that LibRaw's <c>unprocessed_raw</c> writes, of the first image of a Dual Pixel file. It is
+/// null for a C-RAW file. <c>Sha256</c> is of the samples as 16-bit little-endian values.
+/// </summary>
+internal sealed record Cr3Mosaic(int Width, int Height, int Minimum, int Maximum, string Sha256);
 
 internal sealed record Cr3Previews(Cr3Preview FullSize, Cr3Preview Preview, Cr3Preview Thumbnail);
 

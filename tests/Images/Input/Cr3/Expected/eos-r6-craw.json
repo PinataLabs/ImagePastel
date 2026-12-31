@@ -1,7 +1,8 @@
 {
   "id": "eos-r6-craw",
   "tools": {
-    "exiftool": "13.67"
+    "exiftool": "13.67",
+    "libraw": "0.22.3"
   },
   "activeArea": {
     "left": 156,
@@ -192,6 +193,7 @@
       }
     ]
   },
+  "mosaic": null,
   "previews": {
     "fullSize": {
       "codec": "jpeg",

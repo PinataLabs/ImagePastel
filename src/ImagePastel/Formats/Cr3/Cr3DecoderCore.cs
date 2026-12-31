@@ -9,6 +9,7 @@ using System.Threading;
 using PinataLabs.ImagePastel.Formats.Canon;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.IO;
+using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Xmp;
 using PinataLabs.ImagePastel.PixelFormats;
@@ -96,6 +97,40 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
         }
 
         return new ImageInfo(pixelType, this.Dimensions.Width, this.Dimensions.Height, metadata);
+    }
+
+    /// <summary>
+    /// Reads the raw mosaic of a CR3 file. A Dual Pixel file gives its first raw image, the normal picture.
+    /// </summary>
+    /// <param name="stream">The stream, whose start is the start of the file.</param>
+    /// <param name="cancellationToken">The token to monitor cancellation.</param>
+    /// <returns>The raw mosaic. The caller disposes it.</returns>
+    /// <exception cref="InvalidImageContentException">The file is not a valid CR3 file.</exception>
+    /// <exception cref="InvalidMemoryOperationException">The sensor has more than 2^28 photosites.</exception>
+    /// <exception cref="NotSupportedException">The raw image is not in the lossless form that is known.</exception>
+    public RawMosaic DecodeMosaic(BufferedReadStream stream, CancellationToken cancellationToken)
+    {
+        (Cr3Container container, ImageMetadata metadata) = this.ReadFile(stream, cancellationToken);
+        return this.DecodeMosaic(container, metadata.GetCr3Metadata(), stream, cancellationToken);
+    }
+
+    private RawMosaic DecodeMosaic(Cr3Container container, Cr3Metadata metadata, Stream stream, CancellationToken cancellationToken)
+    {
+        Buffer2D<ushort> samples = CrxDecoder.Decode(this.Configuration, stream, container.RawImage, cancellationToken);
+        try
+        {
+            CfaBlackLevel blackLevel = metadata.BlackLevels is { } black
+                ? new CfaBlackLevel(black.X, black.Y, black.Z, black.W)
+                : CanonBlackLevel.Measure(samples, container.SensorInfo);
+            int sampleMaximum = (1 << metadata.BitsPerSample) - 1;
+            int whiteLevel = RawWhiteLevel.Detect(samples, metadata.ActiveArea, blackLevel, sampleMaximum, this.Configuration.MemoryAllocator, cancellationToken);
+            return new RawMosaic(samples, metadata.ActiveArea, metadata.CfaPattern, blackLevel, whiteLevel);
+        }
+        catch
+        {
+            samples.Dispose();
+            throw;
+        }
     }
 
     // Identify and every target start here, before any refusal. So a file that Identify calls invalid is

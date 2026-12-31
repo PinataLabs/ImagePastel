@@ -1,7 +1,8 @@
 {
   "id": "eos-r8-hdr-craw",
   "tools": {
-    "exiftool": "13.67"
+    "exiftool": "13.67",
+    "libraw": "0.22.3"
   },
   "activeArea": {
     "left": 168,
@@ -192,6 +193,7 @@
       }
     ]
   },
+  "mosaic": null,
   "previews": {
     "fullSize": {
       "codec": "hevc",

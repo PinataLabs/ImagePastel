@@ -3,16 +3,15 @@
 
 using System;
 using System.Collections.Generic;
-using PinataLabs.ImagePastel.Formats.Canon;
 using PinataLabs.ImagePastel.Formats.Raw;
 using PinataLabs.ImagePastel.Memory;
 
-namespace PinataLabs.ImagePastel.Formats.Cr2;
+namespace PinataLabs.ImagePastel.Formats.Canon;
 
 /// <summary>
-/// Measures the black level of a CR2 raw mosaic from its masked border.
+/// Measures the black level of a Canon raw mosaic from its masked border.
 /// </summary>
-internal static class Cr2BlackLevel
+internal static class CanonBlackLevel
 {
     /// <summary>
     /// Measures the black level at each place of the CFA block.

@@ -82,7 +82,7 @@ public class Cr2BlackLevelTests
         Fill(samples, new Rectangle(Left - 4, 0, 4, Height), Lit);
         Fill(samples, new Rectangle(0, 0, Width, 3), 9000);
 
-        CfaBlackLevel blackLevel = Cr2BlackLevel.Measure(samples, sensorInfo);
+        CfaBlackLevel blackLevel = CanonBlackLevel.Measure(samples, sensorInfo);
 
         Assert.Equal(new float[] { 100, 110, 120, 130 }, new[] { blackLevel.TopLeft, blackLevel.TopRight, blackLevel.BottomLeft, blackLevel.BottomRight });
     }
@@ -95,7 +95,7 @@ public class Cr2BlackLevelTests
         Fill(samples, new Rectangle(0, 0, 4, Height), Lit);
         Fill(samples, new Rectangle(8, 0, 4, Height), Lit);
 
-        CfaBlackLevel blackLevel = Cr2BlackLevel.Measure(samples, sensorInfo);
+        CfaBlackLevel blackLevel = CanonBlackLevel.Measure(samples, sensorInfo);
 
         Assert.Equal(new float[] { 100, 110, 120, 130 }, new[] { blackLevel.TopLeft, blackLevel.TopRight, blackLevel.BottomLeft, blackLevel.BottomRight });
     }
@@ -106,7 +106,7 @@ public class Cr2BlackLevelTests
         CanonSensorInfo sensorInfo = SensorInfo(left: 0);
         using Buffer2D<ushort> samples = CreateSensor(sensorInfo.ActiveArea);
 
-        CfaBlackLevel blackLevel = Cr2BlackLevel.Measure(samples, sensorInfo);
+        CfaBlackLevel blackLevel = CanonBlackLevel.Measure(samples, sensorInfo);
 
         Assert.Equal(new float[4], new[] { blackLevel.TopLeft, blackLevel.TopRight, blackLevel.BottomLeft, blackLevel.BottomRight });
     }

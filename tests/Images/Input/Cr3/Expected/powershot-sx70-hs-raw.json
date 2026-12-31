@@ -1,7 +1,8 @@
 {
   "id": "powershot-sx70-hs-raw",
   "tools": {
-    "exiftool": "13.67"
+    "exiftool": "13.67",
+    "libraw": "0.22.3"
   },
   "activeArea": {
     "left": 132,
@@ -191,6 +192,13 @@
         ]
       }
     ]
+  },
+  "mosaic": {
+    "width": 5344,
+    "height": 3950,
+    "minimum": 354,
+    "maximum": 16383,
+    "sha256": "a7b635e6c1d7d52977a5e263adfe1cebf0089c7876f4450a3a1a2374195828c0"
   },
   "previews": {
     "fullSize": {

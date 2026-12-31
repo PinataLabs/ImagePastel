@@ -168,6 +168,8 @@ internal sealed class Cr3TestFile
     public static byte[] Cmp1(int width, int height, int tileWidth, int tileHeight, int bits = 14, int planes = 4, int layout = 0, int levels = 0, int encodingType = 0)
     {
         byte[] fields = new byte[52];
+        BinaryPrimitives.WriteUInt32BigEndian(fields, 0xFF000030);
+        BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(4), 0x01000000);
         BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(8), (uint)width);
         BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(12), (uint)height);
         BinaryPrimitives.WriteUInt32BigEndian(fields.AsSpan(16), (uint)tileWidth);

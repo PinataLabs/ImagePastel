@@ -37,6 +37,9 @@ internal sealed class Cr3Container
     private const int CrawFieldsLength = 82;
     private const int CrawSizeOffset = 24;
 
+    // canon_cr3 readme, "CMP1": 4 bytes, then the 0x30 bytes that the second of them states.
+    private const int Cmp1FieldsLength = 4 + 0x30;
+
     // The CDI1 box has a version and flags before the IAD1 box it holds (the CR3 samples).
     private const int Cdi1FieldsLength = 4;
 
@@ -191,25 +194,7 @@ internal sealed class Cr3Container
     /// <exception cref="InvalidImageContentException">The picture is too long to read, or the file ends first.</exception>
     /// <exception cref="InvalidMemoryOperationException">The picture exceeds the allocation limit.</exception>
     public IMemoryOwner<byte> ReadPicture(Stream stream, MemoryAllocator allocator)
-    {
-        Cr3Range data = this.Picture.Data;
-        if (data.Length > int.MaxValue)
-        {
-            throw new InvalidImageContentException($"CR3 preview of {data.Length} bytes is too long.");
-        }
-
-        IMemoryOwner<byte> owner = allocator.Allocate<byte>((int)data.Length);
-        try
-        {
-            Cr3BoxReader.Fill(stream, data.Offset, owner.Memory.Span);
-            return owner;
-        }
-        catch
-        {
-            owner.Dispose();
-            throw;
-        }
-    }
+        => this.Picture.Data.ReadBytes(stream, allocator);
 
     private static void CheckFileType(Cr3BoxReader reader, List<Cr3Box> top)
     {
@@ -378,10 +363,12 @@ internal sealed class Cr3Container
 
     // ExifTool Canon tags, CMP1, and the canon_cr3 readme, "CMP1": after 4 bytes, a 16-bit version and 2 more
     // bytes, then the image and tile sizes as 32-bit values, the bits per sample, a byte with the plane count
-    // above the CFA layout, and a byte with the encoding type above the wavelet levels.
+    // above the CFA layout, and a byte with the encoding type above the wavelet levels. A byte with flags for tiles,
+    // the length of the headers in front of the image, a 32-bit value whose top bit says that more fields follow, and
+    // four 32-bit values, one for each plane, come after them.
     private static Cr3RawImage ReadRawImage(Cr3BoxReader reader, Cr3Box header, Cr3Range sample)
     {
-        Span<byte> fields = stackalloc byte[27];
+        Span<byte> fields = stackalloc byte[Cmp1FieldsLength];
         reader.Read(header, 0, fields);
         uint width = BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(8));
         uint height = BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(12));
@@ -437,7 +424,23 @@ internal sealed class Cr3Container
             bitsPerSample,
             cfaPattern,
             waveletLevels,
+            HasKnownCodecFields(fields),
+            BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(28)),
             sample);
+    }
+
+    // docs/cr3/crx.md, entry 4: these fields are the same in every lossless sample.
+    private static bool HasKnownCodecFields(ReadOnlySpan<byte> fields)
+    {
+        const uint EveryPlane = 0x01010000;
+        return BinaryPrimitives.ReadUInt32BigEndian(fields) == 0xFF000030
+            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(4)) == 0x01000000
+            && fields[27] == 0
+            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(32)) == 0
+            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(36)) == EveryPlane
+            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(40)) == EveryPlane
+            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(44)) == EveryPlane
+            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(48)) == EveryPlane;
     }
 
     private static CanonSensorInfo ReadSensorInfo(Cr3BoxReader reader, Cr3Box makerNoteBox)
