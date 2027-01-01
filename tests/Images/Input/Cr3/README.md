@@ -59,8 +59,10 @@ The catalogue notes leave out or could mislead on these points:
 | `boxes` | Major brand, `CNCV`, each track with its codec, sample offset and length, `CMP1` and `IAD1`, the XMP box's length and hash, the `CMT` box lengths, and the `CTMD` records | Box dump |
 | `previews` | `fullSize` (first track), `preview` (`PRVW`) and `thumbnail` (`THMB`): codec, size, length and SHA-256 | Box dump |
 | `previews.*.exiftool` | The bytes of `JpgFromRaw`, `PreviewImage` or `ThumbnailImage`; null for HEVC, which ExifTool does not extract as a picture | ExifTool |
-| `mosaic` | Width, height, smallest and largest sample, and the SHA-256 of the first full-size raw image. The hash is over the samples of the whole sensor, masked borders included, as 16-bit little-endian values, row by row. Null for C-RAW, which the library does not decode | LibRaw's `unprocessed_raw` |
-| `libRawDevelopment` | `area`: `left`, `top`, `width` and `height` of LibRaw's developed image in the sensor. `autoMaximumScale`: the factor by which LibRaw brightens the image to its own highest sample, 1 when it does not. Null for C-RAW | LibRaw's `unprocessed_raw` and `dcraw_emu` |
+| `mosaic` | Width, height, smallest and largest sample, and the SHA-256 of the first full-size raw image. The hash is over the samples of the whole sensor, masked borders included, as 16-bit little-endian values, row by row | LibRaw's `unprocessed_raw` |
+| `secondMosaic` | The same for the second full-size raw image. Only for the Dual Pixel C-RAW file | LibRaw's `unprocessed_raw` |
+| `smallMosaic` | The same for the small raw image. Only for the other C-RAW files. LibRaw decodes the largest image only, so the script gives it a copy of the file in which the track of the large image names the small one | LibRaw's `unprocessed_raw` |
+| `libRawDevelopment` | `area`: `left`, `top`, `width` and `height` of LibRaw's developed image in the sensor. `autoMaximumScale`: the factor by which LibRaw brightens the image to its own highest sample, 1 when it does not. Null for C-RAW, which the library does not develop | LibRaw's `unprocessed_raw` and `dcraw_emu` |
 | `exif` | `exiftool -j -a -ee -G3:1`, without the `System` and `ExifTool` groups and the QuickTime dates, which depend on the machine | ExifTool |
 
 The script checks that each `exiftool` extraction starts with the bytes the box's length field names. For `fullSize` they are identical. For `PRVW` and `THMB`, ExifTool also returns the few bytes that follow the JPEG inside the box, so `preview` and `thumbnail` have two hashes.

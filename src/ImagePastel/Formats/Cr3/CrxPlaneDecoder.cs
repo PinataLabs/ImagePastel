@@ -3,7 +3,6 @@
 
 using System;
 using System.Buffers;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using PinataLabs.ImagePastel.Memory;
 
@@ -27,19 +26,7 @@ internal static class CrxPlaneDecoder
     private const int MaxSample = (1 << BitsPerSample) - 1;
     private const int SampleOffset = 1 << (BitsPerSample - 1);
 
-    // Entry 28.
-    private const int MaxRunIndex = 31;
-
     private const int RowsPerCancellationCheck = 16;
-
-    /// <summary>
-    /// Gets the table J, the number of bits of a run's remainder at each run index (entries 25 to 27).
-    /// </summary>
-    private static ReadOnlySpan<byte> RunBits => new byte[]
-    {
-        0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
-        4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-    };
 
     /// <summary>
     /// Decodes a plane into its places in the mosaic.
@@ -112,7 +99,7 @@ internal static class CrxPlaneDecoder
             // Entries 22 and 23.
             if (x < last && a == b && b == above[x + 1])
             {
-                x = DecodeRun(ref reader, row, x, a, ref runIndex);
+                x = CrxCoding.DecodeRun(ref reader, row, x, (ushort)a, ref runIndex);
                 if (x == row.Length)
                 {
                     return;
@@ -124,12 +111,12 @@ internal static class CrxPlaneDecoder
             }
             else
             {
-                prediction = PredictMedianEdge(a, b, c);
+                prediction = CrxCoding.PredictMedianEdge(a, b, c);
             }
 
             // Entry 8.
             int symbol = reader.ReadSymbol(k);
-            int sample = prediction + ((symbol >> 1) ^ -(symbol & 1));
+            int sample = prediction + CrxCoding.ToSigned(symbol);
 
             // This also limits k: see entry 21.
             if ((uint)sample > MaxSample)
@@ -141,72 +128,10 @@ internal static class CrxPlaneDecoder
 
             // Entries 18 to 20 and 31.
             int estimate = isFirstRow || x == last ? symbol : (symbol >> 1) + Math.Abs(above[x + 1] - b);
-            k = UpdateParameter(k, estimate);
+            k = CrxCoding.UpdateParameter(k, estimate);
             a = sample;
             c = b;
             x++;
         }
-    }
-
-    /// <summary>
-    /// Reads a run of samples that equal the one before it: entries 24, 28 and 29.
-    /// </summary>
-    /// <returns>The column after the run, which is <paramref name="x"/> if there is none.</returns>
-    private static int DecodeRun(ref CrxBitReader reader, Span<ushort> row, int x, int value, ref int runIndex)
-    {
-        if (!reader.ReadBit())
-        {
-            return x;
-        }
-
-        int start = x;
-        x++;
-        while (x < row.Length)
-        {
-            int remainderBits = RunBits[runIndex];
-            if (!reader.ReadBit())
-            {
-                x += reader.ReadBits(remainderBits);
-                if (x >= row.Length)
-                {
-                    throw new InvalidImageContentException("CR3 raw plane has a run past the end of its row.");
-                }
-
-                runIndex = Math.Max(runIndex - 1, 0);
-                break;
-            }
-
-            x += 1 << remainderBits;
-            if (x <= row.Length)
-            {
-                runIndex = Math.Min(runIndex + 1, MaxRunIndex);
-            }
-        }
-
-        x = Math.Min(x, row.Length);
-        row.Slice(start, x - start).Fill((ushort)value);
-        return x;
-    }
-
-    // Entry 12.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int PredictMedianEdge(int a, int b, int c)
-    {
-        int minimum = Math.Min(a, b);
-        int maximum = Math.Max(a, b);
-        return c >= maximum ? minimum : c <= minimum ? maximum : a + b - c;
-    }
-
-    // Entry 17.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int UpdateParameter(int k, int estimate)
-    {
-        if (estimate < (1 << k) >> 1)
-        {
-            return k - 1;
-        }
-
-        int quotient = estimate >> k;
-        return quotient >= 6 ? k + 2 : quotient >= 3 ? k + 1 : k;
     }
 }

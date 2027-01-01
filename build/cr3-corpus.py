@@ -341,15 +341,10 @@ def add_exiftool_extractions(exiftool, path, previews):
         record["exiftool"] = {"tag": tag, **record_of(extracted)}
 
 
-def libraw_records(libraw_dir, path, dumped):
-    """The mosaic of a lossless file, and what the comparison with LibRaw's developed image needs. Both are of the
-    first image of a Dual Pixel file. The mosaic has no black level subtracted and no crop."""
-    cmp1 = raw_tracks(dumped)[0]["cmp1"]
-    if cmp1["waveletLevels"]:
-        return None, None
+def mosaic_record(libraw_dir, path, cmp1, image=0):
+    """The mosaic of an image of the file, with no black level subtracted and no crop, and the area of the image."""
     with tempfile.TemporaryDirectory() as work:
-        mosaic, output = raw_mosaic(libraw_dir / "unprocessed_raw.exe", path, Path(work))
-        scale = auto_maximum_scale(libraw_dir / "dcraw_emu.exe", path, Path(work))
+        mosaic, output = raw_mosaic(libraw_dir / "unprocessed_raw.exe", path, Path(work), image)
     if (mosaic.width, mosaic.height) != (cmp1["width"], cmp1["height"]):
         raise SystemExit(f"{path}: LibRaw's mosaic is {mosaic.width}x{mosaic.height}\n{output}")
     return {
@@ -358,7 +353,51 @@ def libraw_records(libraw_dir, path, dumped):
         "minimum": min(mosaic.samples),
         "maximum": max(mosaic.samples),
         "sha256": mosaic_sha256(mosaic.samples),
-    }, {"area": area_record(mosaic.values), "autoMaximumScale": scale}
+    }, area_record(mosaic.values)
+
+
+def replace_once(data, old, new):
+    if data.count(old) != 1:
+        raise SystemExit(f"{old.hex()} occurs {data.count(old)} times in the movie box")
+    return data.replace(old, new)
+
+
+def small_mosaic_record(libraw_dir, path, dumped):
+    """The mosaic of the small raw image. LibRaw decodes the largest image only, so this gives the program a copy of
+    the file in which the track of the large image names the small one."""
+    small, large = (t for t in dumped["boxes"]["tracks"] if t["codec"] == "crx")
+    data = path.read_bytes()
+    start, end = next((first, last) for kind, first, last in boxes(data, 0, len(data)) if kind == "moov")
+    movie = data[start:end]
+
+    def header(track):
+        cmp1 = track["cmp1"]
+        at = movie.index(struct.pack(">IIII", *(cmp1[key] for key in ("width", "height", "tileWidth", "tileHeight"))))
+        return movie[at - 8:at + 44]
+
+    changed = replace_once(movie, header(large), header(small))
+    changed = replace_once(changed, struct.pack(">Q", large["sampleOffset"]), struct.pack(">Q", small["sampleOffset"]))
+    changed = replace_once(changed, struct.pack(">I", large["sampleLength"]), struct.pack(">I", small["sampleLength"]))
+    with tempfile.TemporaryDirectory() as work:
+        copy = Path(work) / "small.cr3"
+        copy.write_bytes(data[:start] + changed + data[end:])
+        return mosaic_record(libraw_dir, copy, small["cmp1"])[0]
+
+
+def libraw_records(libraw_dir, path, dumped):
+    """The mosaics, and what the comparison with LibRaw's developed image needs. The library develops lossless files
+    only. The first image of a Dual Pixel file is the normal picture."""
+    raws = raw_tracks(dumped)
+    mosaic, area = mosaic_record(libraw_dir, path, raws[0]["cmp1"])
+    if not raws[0]["cmp1"]["waveletLevels"]:
+        with tempfile.TemporaryDirectory() as work:
+            scale = auto_maximum_scale(libraw_dir / "dcraw_emu.exe", path, Path(work))
+        return {"mosaic": mosaic, "libRawDevelopment": {"area": area, "autoMaximumScale": scale}}
+    if len(raws) == 2:
+        other = {"secondMosaic": mosaic_record(libraw_dir, path, raws[1]["cmp1"], 1)[0]}
+    else:
+        other = {"smallMosaic": small_mosaic_record(libraw_dir, path, dumped)}
+    return {"mosaic": mosaic, **other, "libRawDevelopment": None}
 
 
 def build_expected(sample, path, exiftool, libraw_dir):
@@ -366,7 +405,6 @@ def build_expected(sample, path, exiftool, libraw_dir):
     add_exiftool_extractions(exiftool, path, dumped["previews"])
     values = numeric_exif_values(exiftool, path)
     sensor = values["sensorInfo"]
-    mosaic, developed = libraw_records(libraw_dir, path, dumped)
     return {
         "id": sample["id"],
         "tools": {"exiftool": EXIFTOOL_VERSION, "libraw": LIBRAW_VERSION},
@@ -378,8 +416,7 @@ def build_expected(sample, path, exiftool, libraw_dir):
         },
         "values": values,
         "boxes": dumped["boxes"],
-        "mosaic": mosaic,
-        "libRawDevelopment": developed,
+        **libraw_records(libraw_dir, path, dumped),
         "previews": dumped["previews"],
         "exif": printed_exif(exiftool, path),
     }

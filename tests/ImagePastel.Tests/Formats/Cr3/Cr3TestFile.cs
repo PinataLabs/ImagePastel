@@ -142,6 +142,27 @@ internal sealed class Cr3TestFile
     }
 
     /// <summary>
+    /// Makes a file whose raw track holds these samples of the 64x48 sensor as a C-RAW image.
+    /// </summary>
+    public static Cr3TestFile CreateCRaw(ushort[] samples, int tileCount, CRawQuantizer quantizer)
+    {
+        Cr3TestFile file = Create();
+        byte[] fields = Cmp1(SensorWidth, SensorHeight, SensorWidth / tileCount, SensorHeight, levels: 3);
+        BinaryPrimitives.WriteInt32BigEndian(fields.AsSpan(28), CRawWriter.HeadersLength(tileCount, quantizer.HasMap));
+        if (quantizer.HasMap)
+        {
+            fields[1] = 0x10;
+            fields[4] = 2;
+        }
+
+        // Only the samples of version 0x100 that have two tiles set this flag.
+        fields[27] = (byte)(tileCount > 1 ? 0x80 : 0);
+        file.RawHeader.Fields = fields;
+        file.SetRawData(CRawWriter.Write(samples, SensorWidth, tileCount, quantizer));
+        return file;
+    }
+
+    /// <summary>
     /// Makes a Dual Pixel file: a second raw track of the same size follows the first.
     /// </summary>
     public static Cr3TestFile CreateDualPixel(ushort[] first, ushort[] second)

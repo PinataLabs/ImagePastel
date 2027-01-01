@@ -424,23 +424,33 @@ internal sealed class Cr3Container
             bitsPerSample,
             cfaPattern,
             waveletLevels,
-            HasKnownCodecFields(fields),
+            GetForm(fields, waveletLevels, hasTiles: tileWidth < width),
             BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(28)),
             sample);
     }
 
-    // docs/cr3/crx.md, entry 4: these fields are the same in every lossless sample.
-    private static bool HasKnownCodecFields(ReadOnlySpan<byte> fields)
+    // docs/cr3/crx.md, entries 4 and 32.
+    private static CrxForm GetForm(ReadOnlySpan<byte> fields, int waveletLevels, bool hasTiles)
     {
         const uint EveryPlane = 0x01010000;
-        return BinaryPrimitives.ReadUInt32BigEndian(fields) == 0xFF000030
-            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(4)) == 0x01000000
-            && fields[27] == 0
-            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(32)) == 0
-            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(36)) == EveryPlane
-            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(40)) == EveryPlane
-            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(44)) == EveryPlane
-            && BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(48)) == EveryPlane;
+        if (BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(32)) != 0
+            || BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(36)) != EveryPlane
+            || BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(40)) != EveryPlane
+            || BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(44)) != EveryPlane
+            || BinaryPrimitives.ReadUInt32BigEndian(fields.Slice(48)) != EveryPlane)
+        {
+            return CrxForm.Unknown;
+        }
+
+        ulong version = BinaryPrimitives.ReadUInt64BigEndian(fields);
+        byte tileFlags = fields[27];
+        return (version, waveletLevels) switch
+        {
+            (0xFF00003001000000, 0) when tileFlags == 0 => CrxForm.Lossless,
+            (0xFF00003001000000, CrxWaveletPlaneDecoder.Levels) when tileFlags == (hasTiles ? 0x80 : 0) => CrxForm.FixedQuantizer,
+            (0xFF10003002000000, CrxWaveletPlaneDecoder.Levels) when tileFlags == 0 => CrxForm.QuantizerMap,
+            _ => CrxForm.Unknown,
+        };
     }
 
     private static CanonSensorInfo ReadSensorInfo(Cr3BoxReader reader, Cr3Box makerNoteBox)

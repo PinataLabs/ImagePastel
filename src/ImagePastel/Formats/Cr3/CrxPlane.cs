@@ -8,12 +8,13 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// </summary>
 internal readonly struct CrxPlane
 {
-    public CrxPlane(Point origin, Size size, long offset, int length)
+    public CrxPlane(Point origin, Size size, CrxSubband[] subbands, bool hasLeftTile = false, bool hasRightTile = false)
     {
         this.Origin = origin;
         this.Size = size;
-        this.Offset = offset;
-        this.Length = length;
+        this.Subbands = subbands;
+        this.HasLeftTile = hasLeftTile;
+        this.HasRightTile = hasRightTile;
     }
 
     /// <summary>
@@ -27,12 +28,17 @@ internal readonly struct CrxPlane
     public Size Size { get; }
 
     /// <summary>
-    /// Gets the offset of the coded plane from the end of the image's headers.
+    /// Gets the bands in file order. A lossless plane has one, which holds its samples.
     /// </summary>
-    public long Offset { get; }
+    public CrxSubband[] Subbands { get; }
 
     /// <summary>
-    /// Gets the length of the coded plane in bytes, without the padding after it.
+    /// Gets a value indicating whether another tile lies to the left of the plane's tile.
     /// </summary>
-    public int Length { get; }
+    public bool HasLeftTile { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether another tile lies to the right of the plane's tile.
+    /// </summary>
+    public bool HasRightTile { get; }
 }

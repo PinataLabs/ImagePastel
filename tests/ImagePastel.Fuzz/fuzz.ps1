@@ -25,7 +25,8 @@ The cr3 corpus gets files of a few tens of KB that Cr3SeedGenerator makes from s
 tests/Images/Input/Cr3/source.json, which hold every ColorData version of the corpus and HDR PQ, C-RAW and Dual
 Pixel files. It adds files that stand for a CRM movie, RAW bursts and the other ColorData layouts. A sample that is not committed is taken from
 the test cache, which CR3_CORPUS_DIR can move, or downloaded and checked against its sha256. For the decoder of the
-raw mosaic and for development it adds 64x48 images of one and two tiles: crops of the lossless samples and patterns. The corpus also gets
+raw mosaic and for development it adds 64x48 images: crops of the samples and patterns, each as lossless RAW and as C-RAW
+of codec version 0x100 with one and two tiles, and as C-RAW of version 0x200. The corpus also gets
 the regression inputs of tests/Images/Input/Cr3/issues/fuzz. cr3.dict gives libFuzzer the box types, uuids and tags.
 Inputs of cr3 are up to 128 KB long, unless -MaxLength says otherwise, so that the regression inputs stay whole.
 

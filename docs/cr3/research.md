@@ -8,7 +8,7 @@ No LibRaw, rawspeed, dcraw, other copyleft raw decoder or SixLabors/ImageSharp s
 
 ## Verdict
 
-> **Later result.** The rules of the lossless form are now known, from the documents below and from the samples. [`crx.md`](crx.md) lists them with their sources, and replaces what this note says about the lossless codec in this verdict and in section 1. The parts about C-RAW stand.
+> **Later result.** The rules of the lossless form and of C-RAW are now known, from the documents below and from the samples. [`crx.md`](crx.md) lists them with their sources, and replaces what this note says about the codec in this verdict and in section 1.
 
 **Container, metadata and embedded previews: yes.** Permitted sources and the files themselves cover them.
 

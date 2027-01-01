@@ -95,26 +95,19 @@ internal static class Cr3SeedGenerator
         SaveMosaic(corpus, "extremes", (x, y) => (((x * 5) ^ (y * 3)) & 4) == 0 ? 0 : 16383);
     }
 
-    // Crops of a lossless sample, coded again: the edge of the masked columns, and the middle of the picture. They
+    // Crops of a sample, coded again in each form: the edge of the masked columns, and the middle of the picture. They
     // start at even places, so each photosite keeps its color.
     private static void WriteMosaicSeeds(string corpus, string sample)
     {
         using BufferedReadStream stream = new(Configuration.Default, File.OpenRead(sample));
         Cr3DecoderCore decoder = new(Configuration.Default, Cr3DecodeTarget.Developed, ignoreMetadata: true);
-        try
-        {
-            using RawMosaic mosaic = decoder.DecodeMosaic(stream, CancellationToken.None);
-            string name = Path.GetFileNameWithoutExtension(sample);
-            Rectangle active = mosaic.ActiveArea;
-            Save("edge", (active.X / 2 * 2) - 16, active.Y / 2 * 2);
-            Save("middle", mosaic.Samples.Width / 4 * 2, mosaic.Samples.Height / 4 * 2);
+        using RawMosaic mosaic = decoder.DecodeMosaic(stream, CancellationToken.None);
+        string name = Path.GetFileNameWithoutExtension(sample);
+        Rectangle active = mosaic.ActiveArea;
+        Save("edge", (active.X / 2 * 2) - 16, active.Y / 2 * 2);
+        Save("middle", mosaic.Samples.Width / 4 * 2, mosaic.Samples.Height / 4 * 2);
 
-            void Save(string place, int left, int top) => SaveMosaic(corpus, $"{name}-{place}", (x, y) => mosaic.Samples[left + x, top + y]);
-        }
-        catch (NotSupportedException)
-        {
-            // A C-RAW sample.
-        }
+        void Save(string place, int left, int top) => SaveMosaic(corpus, $"{name}-{place}", (x, y) => mosaic.Samples[left + x, top + y]);
     }
 
     private static void SaveMosaic(string corpus, string name, Func<int, int, int> sample)
@@ -128,7 +121,12 @@ internal static class Cr3SeedGenerator
         for (int tileCount = 1; tileCount <= 2; tileCount++)
         {
             Save(corpus, $"mosaic-{name}-{tileCount}", Cr3TestFile.CreateLossless(samples, tileCount).ToArray());
+            Save(corpus, $"craw-{name}-{tileCount}", Cr3TestFile.CreateCRaw(samples, tileCount, CRawQuantizer.Camera).ToArray());
         }
+
+        // The samples' quantizer parameters are 26 to 38.
+        int[][] map = CRawQuantizer.CreateMap(Cr3TestFile.SensorWidth, Cr3TestFile.SensorHeight, (x, y) => 22 + (((x * 5) + (y * 3)) % 13));
+        Save(corpus, $"craw-{name}-map", Cr3TestFile.CreateCRaw(samples, 1, CRawQuantizer.CameraWithMap(map)).ToArray());
     }
 
     private static void Save(string corpus, string name, byte[] seed)

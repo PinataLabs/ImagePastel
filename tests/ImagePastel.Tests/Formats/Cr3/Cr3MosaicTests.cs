@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
@@ -42,11 +43,20 @@ public class Cr3MosaicTests
 
     [Theory]
     [MemberData(nameof(CommittedCRawIds))]
-    public Task DecodeMosaic_CommittedCRawSample_IsNotSupported(string id) => AssertCRawRefusedAsync(id);
+    public Task DecodeMosaic_CommittedCRawSample_MatchesTheReference(string id) => AssertMatchesReferenceAsync(id);
 
     [Theory]
     [MemberData(nameof(FetchedCRawIds))]
-    public Task DecodeMosaic_FetchedCRawSample_IsNotSupported(string id) => AssertCRawRefusedAsync(id);
+    public Task DecodeMosaic_FetchedCRawSample_MatchesTheReference(string id) => AssertMatchesReferenceAsync(id);
+
+    // These images have one tile, also in the files of version 0x100, and planes of other sizes.
+    [Theory]
+    [MemberData(nameof(CommittedCRawIds))]
+    public Task Decode_SmallImageOfCommittedCRawSample_MatchesTheReference(string id) => AssertOtherImageMatchesReferenceAsync(id);
+
+    [Theory]
+    [MemberData(nameof(FetchedCRawIds))]
+    public Task Decode_SmallOrSecondImageOfFetchedCRawSample_MatchesTheReference(string id) => AssertOtherImageMatchesReferenceAsync(id);
 
     [Theory]
     [InlineData(1)]
@@ -62,6 +72,41 @@ public class Cr3MosaicTests
         Assert.Equal(CfaPattern.Rggb, mosaic.Pattern);
         Assert.Equal(new float[] { 501, 502, 503, 504 }, Levels(mosaic.BlackLevel));
         Assert.Equal(16383, mosaic.WhiteLevel);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    public void DecodeMosaic_SyntheticCRawFile_GivesTheSamples(int tileCount, bool hasMap)
+    {
+        ushort[] samples = Cr3TestFile.CreateSamples();
+
+        using RawMosaic mosaic = Decode(Cr3TestFile.CreateCRaw(samples, tileCount, CreateLosslessQuantizer(hasMap)));
+
+        Assert.Equal(samples, mosaic.Samples.DangerousGetSingleSpan().ToArray());
+    }
+
+    // docs/cr3/crx.md, entry 32: no C-RAW sample has one of these values.
+    [Theory]
+    [InlineData("flag of tiles without tiles", 1, false, 27, 0x80)]
+    [InlineData("tiles without their flag", 2, false, 27, 0)]
+    [InlineData("flag of tiles with a map", 1, true, 27, 0x80)]
+    [InlineData("first field of the other version", 1, true, 1, 0)]
+    [InlineData("version 0x300", 1, true, 4, 3)]
+    [InlineData("extended header", 1, false, 32, 0x80)]
+    [InlineData("plane field", 1, true, 37, 2)]
+    [InlineData("12 bits per sample", 1, false, 24, 12)]
+    [InlineData("GRBG layout", 1, false, 25, 0x41)]
+    [InlineData("two wavelet levels", 1, false, 26, 2)]
+    public void DecodeMosaic_FormThatNoCRawSampleHas_IsNotSupported(string form, int tileCount, bool hasMap, int offset, byte value)
+    {
+        Cr3TestFile file = Cr3TestFile.CreateCRaw(Cr3TestFile.CreateSamples(), tileCount, CreateLosslessQuantizer(hasMap));
+        file.RawHeader.Fields[offset] = value;
+
+        Exception exception = Record.Exception(() => Decode(file));
+
+        Assert.True(exception is NotSupportedException, $"{form}: {exception}");
     }
 
     // The black levels of the file are placed as the active area sees the CFA, and so is the pattern.
@@ -104,7 +149,8 @@ public class Cr3MosaicTests
     [InlineData("12 bits per sample", 24, 12)]
     [InlineData("16 bits per sample", 24, 16)]
     [InlineData("GRBG layout", 25, 0x41)]
-    [InlineData("wavelet levels", 26, 3)]
+    [InlineData("one wavelet level", 26, 1)]
+    [InlineData("four wavelet levels", 26, 4)]
     [InlineData("tile flags", 27, 0x80)]
     [InlineData("extended header", 32, 0x80)]
     [InlineData("plane field", 37, 2)]
@@ -134,6 +180,10 @@ public class Cr3MosaicTests
         Assert.Throws<InvalidImageContentException>(() => Decode(file));
     }
 
+    private static CRawQuantizer CreateLosslessQuantizer(bool hasMap) => hasMap
+        ? new(null, Enumerable.Repeat((0, 1), 10).ToArray(), CRawQuantizer.CreateMap(Cr3TestFile.SensorWidth, Cr3TestFile.SensorHeight, (x, y) => x + y))
+        : CRawQuantizer.None;
+
     private static float[] Levels(CfaBlackLevel black) => [black.TopLeft, black.TopRight, black.BottomLeft, black.BottomRight];
 
     private static RawMosaic Decode(Cr3TestFile file)
@@ -161,14 +211,40 @@ public class Cr3MosaicTests
         Assert.InRange(mosaic.WhiteLevel, expected.Values.BlackLevels.Max() + 1, 16383);
     }
 
-    private static async Task AssertCRawRefusedAsync(string id)
+    // DecodeMosaic gives the first full-size image only, so this hands another one of the file to the codec.
+    private static async Task AssertOtherImageMatchesReferenceAsync(string id)
     {
-        using FileStream file = File.OpenRead(await Cr3Corpus.GetFileAsync(Cr3Corpus.Get(id), CancellationToken));
-        using var stream = new BufferedReadStream(Configuration.Default, file);
+        Cr3Sample sample = Cr3Corpus.Get(id);
+        Cr3Expected expected = Cr3Corpus.LoadExpected(sample);
+        Cr3Mosaic reference = expected.SecondMosaic ?? expected.SmallMosaic;
+        Cr3Track track = expected.Boxes.Tracks.Last(t => t.Cmp1 is not null && (t.Cmp1.Width, t.Cmp1.Height) == (reference.Width, reference.Height));
+        CrxForm form = track.Cmp1.Version == 0x200 ? CrxForm.QuantizerMap : CrxForm.FixedQuantizer;
+        var image = new Cr3RawImage(
+            new Size(track.Cmp1.Width, track.Cmp1.Height),
+            new Size(track.Cmp1.TileWidth, track.Cmp1.TileHeight),
+            track.Cmp1.BitsPerSample,
+            CfaPattern.Rggb,
+            track.Cmp1.WaveletLevels,
+            form,
+            CrxHeaders.GetLength(form, track.Cmp1.TileColumns),
+            new Cr3Range(track.SampleOffset, track.SampleLength));
+        using FileStream file = File.OpenRead(await Cr3Corpus.GetFileAsync(sample, CancellationToken));
 
-        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Decode(stream));
+        using Buffer2D<ushort> mosaic = CrxDecoder.Decode(Configuration.Default, file, image, CancellationToken);
 
-        Assert.Contains("C-RAW", exception.Message);
+        // In a GRBG image the planes are still R, G, G, B, so each lies in the other column of its pair.
+        if (track.Cmp1.CfaLayout == "GRBG")
+        {
+            for (int y = 0; y < mosaic.Height; y++)
+            {
+                foreach (ref uint pair in MemoryMarshal.Cast<ushort, uint>(mosaic.DangerousGetRowSpan(y)))
+                {
+                    pair = BitOperations.RotateLeft(pair, 16);
+                }
+            }
+        }
+
+        Assert.Equal(reference.Sha256, Hash(mosaic));
     }
 
     private static RawMosaic Decode(BufferedReadStream stream)
