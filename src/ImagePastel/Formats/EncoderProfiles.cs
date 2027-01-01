@@ -42,19 +42,14 @@ internal static class EncoderProfiles
     }
 
     /// <summary>
-    /// Gets the XMP to write.
+    /// Gets the XMP to write. An XMP profile of the image without data means no XMP, also when the root frame has one.
     /// </summary>
     /// <param name="image">The image to encode.</param>
     /// <returns>The profile, or <see langword="null"/> if there is none to write.</returns>
     public static XmpProfile GetXmp(Image image)
     {
-        if (image.Metadata.XmpProfile is not null)
-        {
-            return image.Metadata.XmpProfile;
-        }
-
-        XmpProfile frameProfile = image.Frames.RootFrame.Metadata.XmpProfile;
-        return frameProfile?.Data?.Length > 0 ? frameProfile : null;
+        XmpProfile profile = image.Metadata.XmpProfile ?? image.Frames.RootFrame.Metadata.XmpProfile;
+        return profile?.Data?.Length > 0 ? profile : null;
     }
 
     private static ExifProfile CopyFrameExif(Image image)
