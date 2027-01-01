@@ -224,8 +224,8 @@ internal sealed class JxlEncoderCore : IImageEncoderInternals
         return null;
     }
 
-    // Whether no program can get colours from the profile. A complete profile does not count, because another
-    // program can support what the colour engine of this library does not.
+    // Whether the profile is cut short and the colour engine cannot read its colours. A complete profile does
+    // not count, because another program can support what the colour engine of this library does not.
     private static bool IsCutShortAndUnusable(IccProfile profile)
     {
         if (profile.HasAllTagData())
