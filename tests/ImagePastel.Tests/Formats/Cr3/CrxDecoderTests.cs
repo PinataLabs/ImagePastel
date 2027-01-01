@@ -242,7 +242,7 @@ public class CrxDecoderTests
     public void DecodePlane_CanceledWhileItRuns_Throws()
     {
         byte[] coded = CrxWriter.WritePlane(Rows("noise", 16, 16));
-        var plane = new CrxPlane(Point.Empty, new Size(16, 16), 0, coded.Length);
+        var plane = new CrxPlane(Point.Empty, new Size(16, 16), [new CrxSubband(0, coded.Length)]);
         using Buffer2D<ushort> mosaic = Configuration.Default.MemoryAllocator.Allocate2D<ushort>(32, 32);
 
         Assert.ThrowsAny<OperationCanceledException>(
@@ -308,7 +308,7 @@ public class CrxDecoderTests
             14,
             CfaPattern.Rggb,
             0,
-            true,
+            CrxForm.Lossless,
             CrxWriter.HeadersLength(tileCount),
             new Cr3Range(0, length));
 

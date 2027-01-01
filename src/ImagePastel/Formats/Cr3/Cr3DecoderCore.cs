@@ -160,7 +160,7 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
     /// <returns>The raw mosaic. The caller disposes it.</returns>
     /// <exception cref="InvalidImageContentException">The file is not a valid CR3 file.</exception>
     /// <exception cref="InvalidMemoryOperationException">The sensor has more than 2^28 photosites.</exception>
-    /// <exception cref="NotSupportedException">The raw image is not in the lossless form that is known.</exception>
+    /// <exception cref="NotSupportedException">The raw image is in a form that no known file has.</exception>
     public RawMosaic DecodeMosaic(BufferedReadStream stream, CancellationToken cancellationToken)
     {
         (Cr3Container container, ImageMetadata metadata) = this.ReadFile(stream, cancellationToken);

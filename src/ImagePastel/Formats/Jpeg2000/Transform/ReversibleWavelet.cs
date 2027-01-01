@@ -77,7 +77,11 @@ internal readonly struct ReversibleWavelet : IWaveletSynthesis<int>
         }
     }
 
-    private static void LiftLow(Span<int> row, ReadOnlySpan<int> above, ReadOnlySpan<int> below)
+    /// <summary>Undoes the low-pass lifting step of a row: T.800 (F-5).</summary>
+    /// <param name="row">The row of low-pass samples.</param>
+    /// <param name="above">The row of high-pass samples above it.</param>
+    /// <param name="below">The row of high-pass samples below it.</param>
+    internal static void LiftLow(Span<int> row, ReadOnlySpan<int> above, ReadOnlySpan<int> below)
     {
         int x = 0;
 #if NETCOREAPP3_0_OR_GREATER
@@ -98,7 +102,11 @@ internal readonly struct ReversibleWavelet : IWaveletSynthesis<int>
         }
     }
 
-    private static void LiftHigh(Span<int> row, ReadOnlySpan<int> above, ReadOnlySpan<int> below)
+    /// <summary>Undoes the high-pass lifting step of a row: T.800 (F-6).</summary>
+    /// <param name="row">The row of high-pass samples.</param>
+    /// <param name="above">The finished even row above it.</param>
+    /// <param name="below">The finished even row below it.</param>
+    internal static void LiftHigh(Span<int> row, ReadOnlySpan<int> above, ReadOnlySpan<int> below)
     {
         int x = 0;
 #if NETCOREAPP3_0_OR_GREATER

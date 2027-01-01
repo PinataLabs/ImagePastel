@@ -9,7 +9,7 @@ using System.Linq;
 namespace PinataLabs.ImagePastel.Tests.Formats.Cr3;
 
 /// <summary>
-/// Writes a lossless CRX image from the rules in docs/cr3/crx.md, for synthetic tests and fuzz seeds. The numbers in
+/// Writes a lossless CRX image, and the codes that it shares with <see cref="CRawWriter"/>, from the rules in docs/cr3/crx.md, for synthetic tests and fuzz seeds. The numbers in
 /// the comments are the entries of that document.
 /// </summary>
 internal static class CrxWriter
@@ -74,12 +74,15 @@ internal static class CrxWriter
 
     public static int HeadersLength(int tileCount) => Padded(tileCount * 108);
 
-    public static byte[] WritePlane(int[][] rows)
+    public static byte[] WritePlane(int[][] rows) => WritePredicted(rows, 8192, new SymbolWriter(41, 21), hasRuns: true);
+
+    /// <summary>
+    /// Writes rows that are predicted from their neighbors: a lossless plane, or the LL band or the quantizer map of a
+    /// C-RAW image.
+    /// </summary>
+    public static byte[] WritePredicted(int[][] rows, int aboveFirstRow, SymbolWriter symbols, bool hasRuns)
     {
-        var bits = new BitWriter();
-        int k = 0;
-        int index = 0;
-        int[] above = Enumerable.Repeat(8192, rows[0].Length).ToArray();
+        int[] above = Enumerable.Repeat(aboveFirstRow, rows[0].Length).ToArray();
         for (int y = 0; y < rows.Length; y++)
         {
             int[] row = rows[y];
@@ -90,10 +93,10 @@ internal static class CrxWriter
                 int a = x > 0 ? row[x - 1] : b;
                 int c = x > 0 ? above[x - 1] : b;
                 int prediction = c >= Math.Max(a, b) ? Math.Min(a, b) : c <= Math.Min(a, b) ? Math.Max(a, b) : a + b - c;
-                if (x < last && a == b && b == above[x + 1])
+                if (hasRuns && x < last && a == b && b == above[x + 1])
                 {
                     int length = row.Skip(x).TakeWhile(v => v == a).Count();
-                    WriteRun(length, x + length > last);
+                    symbols.WriteRun(length, x + length > last);
                     x += length;
                     if (x > last)
                     {
@@ -104,64 +107,83 @@ internal static class CrxWriter
                     prediction = b;
                 }
 
-                int difference = row[x] - prediction;
-                int symbol = difference >= 0 ? 2 * difference : (-2 * difference) - 1;
-                WriteSymbol(symbol);
-                int estimate = y == 0 || x == last ? symbol : (symbol / 2) + Math.Abs(above[x + 1] - b);
-                k = estimate < (1 << k) / 2 ? k - 1 : (estimate >> k) switch { < 3 => k, < 6 => k + 1, _ => k + 2 };
+                int symbol = ToSymbol(row[x] - prediction);
+                symbols.Write(symbol);
+                symbols.Update(y == 0 || x == last ? symbol : (symbol / 2) + Math.Abs(above[x + 1] - b));
             }
 
             above = row;
         }
 
-        return bits.ToArray();
+        return symbols.ToArray();
+    }
+
+    // Entry 8.
+    public static int ToSymbol(int difference) => difference >= 0 ? 2 * difference : (-2 * difference) - 1;
+
+    public static int Padded(int length) => (length + 7) / 8 * 8;
+
+    /// <summary>
+    /// Writes symbols and runs, and keeps K and the run index.
+    /// </summary>
+    internal sealed class SymbolWriter(int escapeZeros, int escapeBits, int maxParameter = int.MaxValue)
+    {
+        private readonly BitWriter bits = new();
+
+        private int index;
+
+        public int K { get; set; }
 
         // Entries 9 to 11.
-        void WriteSymbol(int symbol)
+        public void Write(int symbol)
         {
-            if (symbol >> k > 40)
+            if (symbol >> this.K >= escapeZeros)
             {
-                bits.Write(1, 42);
-                bits.Write(symbol, 21);
+                this.bits.Write(1, escapeZeros + 1);
+                this.bits.Write(symbol, escapeBits);
                 return;
             }
 
-            bits.Write(1, (symbol >> k) + 1);
-            bits.Write(symbol & ((1 << k) - 1), k);
+            this.bits.Write(1, (symbol >> this.K) + 1);
+            this.bits.Write(symbol & ((1 << this.K) - 1), this.K);
         }
 
+        // Entry 17.
+        public void Update(int estimate)
+            => this.K = Math.Min(maxParameter, estimate < (1 << this.K) / 2 ? this.K - 1 : (estimate >> this.K) switch { < 3 => this.K, < 6 => this.K + 1, _ => this.K + 2 });
+
         // Entries 24, 28 and 29.
-        void WriteRun(int length, bool reachesTheEnd)
+        public void WriteRun(int length, bool reachesTheEnd)
         {
             if (length == 0)
             {
-                bits.Write(0, 1);
+                this.bits.Write(0, 1);
                 return;
             }
 
-            bits.Write(1, 1);
+            this.bits.Write(1, 1);
             int rest = length - 1;
-            while (rest >= 1 << RunBits[index])
+            while (rest >= 1 << RunBits[this.index])
             {
-                bits.Write(1, 1);
-                rest -= 1 << RunBits[index];
-                index = Math.Min(index + 1, 31);
+                this.bits.Write(1, 1);
+                rest -= 1 << RunBits[this.index];
+                this.index = Math.Min(this.index + 1, 31);
             }
 
             if (!reachesTheEnd)
             {
-                bits.Write(0, 1);
-                bits.Write(rest, RunBits[index]);
-                index = Math.Max(index - 1, 0);
+                this.bits.Write(0, 1);
+                this.bits.Write(rest, RunBits[this.index]);
+                this.index = Math.Max(this.index - 1, 0);
             }
             else if (rest > 0)
             {
-                bits.Write(1, 1);
+                this.bits.Write(1, 1);
             }
         }
-    }
 
-    private static int Padded(int length) => (length + 7) / 8 * 8;
+        public byte[] ToArray() => this.bits.ToArray();
+    }
 
     /// <summary>
     /// Writes bits, the highest first.
