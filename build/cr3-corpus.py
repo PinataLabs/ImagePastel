@@ -385,19 +385,19 @@ def small_mosaic_record(libraw_dir, path, dumped):
 
 
 def libraw_records(libraw_dir, path, dumped):
-    """The mosaics, and what the comparison with LibRaw's developed image needs. The library develops lossless files
-    only. The first image of a Dual Pixel file is the normal picture."""
+    """The mosaics, and what the comparison with LibRaw's developed image needs. The first image of a Dual Pixel file is
+    the normal picture."""
     raws = raw_tracks(dumped)
     mosaic, area = mosaic_record(libraw_dir, path, raws[0]["cmp1"])
     if not raws[0]["cmp1"]["waveletLevels"]:
-        with tempfile.TemporaryDirectory() as work:
-            scale = auto_maximum_scale(libraw_dir / "dcraw_emu.exe", path, Path(work))
-        return {"mosaic": mosaic, "libRawDevelopment": {"area": area, "autoMaximumScale": scale}}
-    if len(raws) == 2:
+        other = {}
+    elif len(raws) == 2:
         other = {"secondMosaic": mosaic_record(libraw_dir, path, raws[1]["cmp1"], 1)[0]}
     else:
         other = {"smallMosaic": small_mosaic_record(libraw_dir, path, dumped)}
-    return {"mosaic": mosaic, **other, "libRawDevelopment": None}
+    with tempfile.TemporaryDirectory() as work:
+        scale = auto_maximum_scale(libraw_dir / "dcraw_emu.exe", path, Path(work))
+    return {"mosaic": mosaic, **other, "libRawDevelopment": {"area": area, "autoMaximumScale": scale}}
 
 
 def build_expected(sample, path, exiftool, libraw_dir):

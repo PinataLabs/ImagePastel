@@ -208,14 +208,19 @@ public class CrxDecoderTests
     }
 
     // A few hundred bytes cannot make a large buffer unless they can hold that many rows.
-    [Fact]
-    public void Decode_PlanesTooShortForTheirRows_ThrowsBeforeTheMosaicIsAllocated()
+    // A flat row takes two bits, so planes of 2048 rows have more than one bit for each of 3500.
+    [Theory]
+    [InlineData(32, 4096, 65534)]
+    [InlineData(4096, 32, 7000)]
+    public void Decode_PlanesTooShortForTheirRows_ThrowsBeforeTheMosaicIsAllocated(int height, int statedWidth, int statedHeight)
     {
-        byte[] image = CrxWriter.Write(Create("flat", 32, 32), 32);
+        ushort[] samples = Create("flat", 32, height);
+        byte[] image = CrxWriter.Write(samples, 32);
+        Assert.Equal(samples, Decode(image, 32, height));
         var allocator = new TestMemoryAllocator();
         allocator.EnableNonThreadSafeLogging();
 
-        Assert.Throws<InvalidImageContentException>(() => Decode(image, 4096, 65534, 1, new Configuration { MemoryAllocator = allocator }));
+        Assert.Throws<InvalidImageContentException>(() => Decode(image, statedWidth, statedHeight, 1, new Configuration { MemoryAllocator = allocator }));
 
         Assert.Empty(allocator.AllocationLog);
     }

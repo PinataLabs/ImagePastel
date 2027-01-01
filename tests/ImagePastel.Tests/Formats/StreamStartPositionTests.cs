@@ -53,6 +53,7 @@ public class StreamStartPositionTests
             foreach (string target in Enum.GetNames<Cr3DecodeTarget>())
             {
                 cases.Add("synthetic.cr3", target, start);
+                cases.Add("synthetic-craw.cr3", target, start);
             }
         }
 
@@ -178,13 +179,14 @@ public class StreamStartPositionTests
 
     private static byte[] GetCanonFile(string name)
     {
-        if (name != "synthetic.cr3")
+        if (!name.StartsWith("synthetic", StringComparison.Ordinal))
         {
             return TestFile.Create($"Cr2/{name}").Bytes;
         }
 
         byte[] preview = Encode(Configuration.Default.ImageFormatsManager.FindFormatByFileExtension("jpg"));
-        Cr3TestFile file = Cr3TestFile.CreateLossless(Cr3TestFile.CreateSamples());
+        ushort[] samples = Cr3TestFile.CreateSamples();
+        Cr3TestFile file = name == "synthetic-craw.cr3" ? Cr3TestFile.CreateCRaw(samples) : Cr3TestFile.CreateLossless(samples);
         file.SetPreview(preview);
         return file.ToArray();
     }

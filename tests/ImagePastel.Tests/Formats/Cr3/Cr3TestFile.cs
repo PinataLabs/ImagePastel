@@ -132,13 +132,14 @@ internal sealed class Cr3TestFile
     }
 
     /// <summary>
-    /// Makes a file whose raw track says it is a C-RAW image. Its data is not one.
+    /// Makes a C-RAW file with steps of 1, which keep these samples of the 64x48 sensor as they are.
     /// </summary>
-    public static Cr3TestFile CreateCRaw()
+    public static Cr3TestFile CreateCRaw(ushort[] samples, int tileCount = 1, bool hasMap = false)
     {
-        Cr3TestFile file = Create();
-        file.RawHeader.Fields = Cmp1(SensorWidth, SensorHeight, SensorWidth, SensorHeight, levels: 3);
-        return file;
+        CRawQuantizer quantizer = hasMap
+            ? new(null, Enumerable.Repeat((0, 1), CRawWriter.BandCount).ToArray(), CRawQuantizer.CreateMap(SensorWidth, SensorHeight, (x, y) => x + y))
+            : CRawQuantizer.None;
+        return CreateCRaw(samples, tileCount, quantizer);
     }
 
     /// <summary>

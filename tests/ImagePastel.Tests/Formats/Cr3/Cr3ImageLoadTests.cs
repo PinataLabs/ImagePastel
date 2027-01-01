@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -27,13 +28,11 @@ public class Cr3ImageLoadTests
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> RawIds => Cr3Corpus.Ids(Cr3Kind.Raw);
-
-    public static TheoryData<string> CRawIds => Cr3Corpus.Ids(Cr3Kind.CRaw);
+    public static TheoryData<string> SampleIds => Cr3Corpus.Ids();
 
     [Theory]
-    [MemberData(nameof(RawIds))]
-    public async Task Load_LosslessSample_GivesTheDevelopedPhotoWithTheMetadataOfIdentify(string id)
+    [MemberData(nameof(SampleIds))]
+    public async Task Load_Sample_GivesTheDevelopedPhotoWithTheMetadataOfIdentify(string id)
     {
         Cr3Sample sample = Cr3Corpus.Get(id);
         string path = await Cr3Corpus.GetFileAsync(sample, CancellationToken);
@@ -54,8 +53,8 @@ public class Cr3ImageLoadTests
         Cr3Metadata identified = info.Metadata.GetCr3Metadata();
         Cr3ColorMatrixSource source = id switch
         {
-            "eos-r-raw" or "eos-r5-dpr-raw" or "eos-r5-mark-ii-raw" or "eos-r6-raw" => Cr3ColorMatrixSource.Model,
-            "eos-r8-hdr-raw" => Cr3ColorMatrixSource.SensorSibling,
+            _ when id.StartsWith("eos-r8-", StringComparison.Ordinal) => Cr3ColorMatrixSource.SensorSibling,
+            _ when id.StartsWith("eos-r", StringComparison.Ordinal) => Cr3ColorMatrixSource.Model,
             _ => Cr3ColorMatrixSource.CanonAverage,
         };
         Assert.Equal(source, cr3.ColorMatrixSource);
@@ -66,15 +65,51 @@ public class Cr3ImageLoadTests
         Assert.Null(identified.WhiteLevel);
     }
 
+    // With steps of 1 a C-RAW image has the samples of the lossless one, so nothing in the photo may differ.
     [Theory]
-    [MemberData(nameof(CRawIds))]
-    public async Task Load_CRawSample_ThrowsNotSupportedSayingSo(string id)
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    public void Load_CRawFileWithTheSamplesOfALosslessFile_GivesTheSamePhoto(int tileCount, bool hasMap)
     {
-        string path = await Cr3Corpus.GetFileAsync(Cr3Corpus.Get(id), CancellationToken);
+        ushort[] samples = Cr3TestFile.CreateSamples();
+        byte[] craw = Cr3TestFile.CreateCRaw(samples, tileCount, hasMap).ToArray();
+        byte[] lossless = Cr3TestFile.CreateLossless(samples, tileCount).ToArray();
+        var fast = new RawDevelopmentOptions { Demosaic = RawDemosaicQuality.Fast, ExposureEv = 1, OutputColorSpace = RawOutputColorSpace.DisplayP3 };
 
-        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Image.Load(path));
+        Assert.Equal(Pixels(lossless), Pixels(craw));
+        Assert.Equal(Pixels(lossless, fast), Pixels(craw, fast));
+        Cr3Metadata expected = DecodeMetadata(new Cr3Decoder(), lossless).GetCr3Metadata();
+        Cr3Metadata actual = DecodeMetadata(new Cr3Decoder(), craw).GetCr3Metadata();
+        Assert.Equal(Cr3RawKind.CRaw, actual.RawKind);
+        actual.RawKind = expected.RawKind;
+        Assert.Equivalent(expected, actual);
+    }
 
-        Assert.Contains("C-RAW", exception.Message, StringComparison.Ordinal);
+    [Fact]
+    public void Load_CRawFileWithAnHevcPreview_Develops()
+    {
+        ushort[] samples = Cr3TestFile.CreateSamples();
+        Cr3TestFile file = Cr3TestFile.CreateCRaw(samples);
+        Cr3TestFile.Table(file.PictureTrack, "stsd").Child("CRAW").Child("JPEG").Type = "HEVC";
+
+        Assert.Equal(Pixels(Cr3TestFile.CreateLossless(samples).ToArray()), Pixels(file.ToArray()));
+    }
+
+    // docs/cr3/crx.md, entry 51.
+    [Theory]
+    [InlineData(3)]
+    [InlineData(80)]
+    public void Load_CRawFileWithAQuantizerParameterThatIsNotKnown_NamesIt(int parameter)
+    {
+        Cr3TestFile file = Cr3TestFile.CreateCRaw(Cr3TestFile.CreateSamples());
+        Span<byte> field = file.Top[^2].Fields.AsSpan(32, 4);
+        uint padding = BinaryPrimitives.ReadUInt32BigEndian(field) & 0x7FFFF;
+        BinaryPrimitives.WriteUInt32BigEndian(field, ((uint)parameter << 19) | padding);
+
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Image.Load(file.ToArray()));
+
+        Assert.Contains($"quantizer parameter {parameter},", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -214,10 +249,12 @@ public class Cr3ImageLoadTests
         Assert.Equal(new Vector4(511, 512, 513, 514), DecodeMetadata(new Cr3Decoder(), bytes).GetCr3Metadata().BlackLevels);
     }
 
-    [Fact]
-    public void Decode_CutOrChangedRawImage_ThrowsOnlyTheAllowedExceptions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Decode_CutOrChangedRawImage_ThrowsOnlyTheAllowedExceptions(bool isCRaw)
     {
-        Cr3TestFile file = Lossless();
+        Cr3TestFile file = isCRaw ? Cr3TestFile.CreateCRaw(Cr3TestFile.CreateSamples(), 1, CRawQuantizer.Camera) : Lossless();
         byte[] bytes = file.ToArray();
         int length = file.Top[^2].Fields.Length;
         int start = bytes.Length - 8 - file.Top[^1].Fields.Length - length;
@@ -245,20 +282,24 @@ public class Cr3ImageLoadTests
     }
 
     // One buffer above the limit is enough: the mosaic of the EOS R6 alone has 42 MB.
-    [Fact]
-    public void Load_OverTheAllocationLimit_ThrowsInvalidMemoryOperation()
+    [Theory]
+    [InlineData("eos-r6-raw")]
+    [InlineData("eos-r6-craw")]
+    public void Load_OverTheAllocationLimit_ThrowsInvalidMemoryOperation(string id)
     {
-        string path = Path.Combine(Cr3Corpus.DirectoryPath, Cr3Corpus.Get("eos-r6-raw").FileName);
+        string path = Path.Combine(Cr3Corpus.DirectoryPath, Cr3Corpus.Get(id).FileName);
         Configuration configuration = Configuration.CreateDefaultInstance();
         configuration.MemoryAllocator = MemoryAllocator.Create(new MemoryAllocatorOptions { AllocationLimitMegabytes = 32 });
 
         Assert.Throws<InvalidMemoryOperationException>(() => Image.Load(configuration, path));
     }
 
-    [Fact]
-    public void Load_CanceledAfterTheRawDataIsRead_Throws()
+    [Theory]
+    [InlineData("eos-r6-raw")]
+    [InlineData("eos-r6-craw")]
+    public void Load_CanceledAfterTheRawDataIsRead_Throws(string id)
     {
-        Cr3Sample sample = Cr3Corpus.Get("eos-r6-raw");
+        Cr3Sample sample = Cr3Corpus.Get(id);
         Cr3Track raw = Cr3Corpus.LoadExpected(sample).Boxes.Tracks.Single(t => t.Cmp1 is not null && t.Cmp1.Width > 2000);
         byte[] bytes = File.ReadAllBytes(Path.Combine(Cr3Corpus.DirectoryPath, sample.FileName));
         using var source = new CancellationTokenSource();

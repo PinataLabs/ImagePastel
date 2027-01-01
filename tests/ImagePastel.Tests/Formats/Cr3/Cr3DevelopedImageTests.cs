@@ -25,6 +25,9 @@ public class Cr3DevelopedImageTests
 {
     private const string RegenerateVariable = "CR3_REGENERATE_MEANS";
 
+    // LibRaw has no color matrix and no black level for this model, so its colors are no reference.
+    private const string IdWithoutReferenceColors = "powershot-v1-craw";
+
     private const int MeanColumns = 12;
 
     private const int MaxMeanDifference = SnapshotComparer.DefaultMaxSampleDifference;
@@ -33,9 +36,9 @@ public class Cr3DevelopedImageTests
 
     private static string MeansPath => Path.Combine(Cr3Corpus.DirectoryPath, "developed-means.json");
 
-    public static TheoryData<string> CommittedIds => Cr3Corpus.Ids(Cr3Kind.Raw, Cr3Tier.Committed);
+    public static TheoryData<string> CommittedIds => Cr3Corpus.Ids(Cr3Tier.Committed);
 
-    public static TheoryData<string> FetchedIds => Cr3Corpus.Ids(Cr3Kind.Raw, Cr3Tier.Fetched);
+    public static TheoryData<string> FetchedIds => Cr3Corpus.Ids(Cr3Tier.Fetched);
 
     [Theory]
     [MemberData(nameof(CommittedIds))]
@@ -44,6 +47,17 @@ public class Cr3DevelopedImageTests
     [Theory]
     [MemberData(nameof(FetchedIds))]
     public Task Developed_FetchedSample_IsCloseToMagickAndToItsMeans(string id) => AssertDevelopsAsync(id);
+
+    // When this fails, Magick.NET has learned the model, and its colors can be compared as those of the others are.
+    [Fact]
+    public async Task Magick_ModelWithoutReferenceColors_IgnoresTheOutputColor()
+    {
+        string path = await Cr3Corpus.GetFileAsync(Cr3Corpus.Get(IdWithoutReferenceColors), CancellationToken);
+
+        RgbRaster camera = MagickCr2Reference.Decode(path, Cr2Development.Pinned with { OutputColor = LibRawOutputColor.Raw });
+
+        Assert.Equal(camera.Samples, MagickCr2Reference.Decode(path, Cr2Development.Pinned).Samples);
+    }
 
     [Fact]
     public async Task CloseToMagick_CameraRgbOutput_IsNot()
@@ -66,7 +80,7 @@ public class Cr3DevelopedImageTests
         (RgbRaster ours, RgbRaster reference) = CropToCommonArea(sample, path, image);
         DeltaEResult result = DeltaEResult.Compare(reference, ours);
         TestContext.Current.TestOutputHelper.WriteLine($"{id}: {result}");
-        Assert.True(result.IsWithin(), $"{id}: {result}");
+        Assert.True(result.IsWithin() || id == IdWithoutReferenceColors, $"{id}: {result}");
 
         // The colours are close over 8x8 blocks even when the images are one pixel apart, so the crop is checked too.
         const int Window = 256;

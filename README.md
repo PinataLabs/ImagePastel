@@ -5,25 +5,27 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/PinataLabs/ImagePastel/blob/main/LICENSE)
 
 PinataLabs.ImagePastel is a fully managed, cross-platform 2D graphics library for .NET.  
-It decodes, processes, and encodes BMP, GIF, JPEG, JPEG XL, PBM, PNG, TGA, TIFF, and WebP images, and Windows icons and cursors (ICO and CUR). It also decodes Canon CR2 and lossless Canon CR3 camera raw files.  
+It decodes, processes, and encodes BMP, GIF, JPEG, JPEG XL, PBM, PNG, TGA, TIFF, and WebP images, and Windows icons and cursors (ICO and CUR). It also decodes Canon CR2 and CR3 camera raw files.  
 It also decodes JPEG 2000 images (JP2, JPX and raw J2K codestreams). `Jpeg2000RawDecoder` returns the codestream's components with no colour conversion, for callers that do their own colour handling, such as a PDF renderer.
 
 ## Canon CR3
 
-`Image.Load` develops a lossless RAW file into an `Rgb48` photo in sRGB, with the size of the camera's own image. `Cr3Decoder.Development` sets the color space, white balance, exposure, highlights and demosaicing, as for CR2.
+`Image.Load` develops a lossless RAW file or a lossy C-RAW file into an `Rgb48` photo in sRGB, with the size of the camera's own image. `Cr3Decoder.Development` sets the color space, white balance, exposure, highlights and demosaicing, as for CR2.
 
 - The camera's tone curve and lens corrections are not applied, so the photo is darker and flatter than the camera's JPEG.
 - `Image.Identify` reports the size of the camera's image, with the Exif and XMP profiles and `GetCr3Metadata()`.
 - The EOS R, RP, R5, R5 Mark II, R6, R6 Mark II, R10 and 200D II (250D, Rebel SL3, Kiss X10) have their own color matrix. The EOS R8, R50 and R5 C use that of a camera with the same sensor. All other models use an average, and their colors can be less exact. `Cr3Metadata.ColorMatrixSource` says which one a photo got.
 
-C-RAW, the lossy form, is not decoded: `Image.Load` throws `NotSupportedException`. You can still read the JPEG that the camera stored in the file. Set `Target` to `EmbeddedPreview`:
+Canon does not publish how the raw image is coded. The decoder gives the same raw image as LibRaw for all 17 sample files, but camera files do not confirm every rule. A raw image in a form that no sample has throws `NotSupportedException`. [The list of rules](https://github.com/PinataLabs/ImagePastel/blob/main/docs/cr3/crx.md#what-no-camera-file-reaches) says which ones are not confirmed, and what is refused.
+
+To read the JPEG that the camera stored in the file, set `Target` to `EmbeddedPreview`:
 
 ```csharp
 using FileStream stream = File.OpenRead("photo.cr3");
 using Image image = Image.Load(stream, new Cr3Decoder { Target = Cr3DecodeTarget.EmbeddedPreview });
 ```
 
-HDR PQ files store that preview as HEVC, which is not supported. A lossless HDR PQ file still develops, and a C-RAW one gives metadata only.
+HDR PQ files store that preview as HEVC, which is not supported. Their raw image still develops.
 CR3 files cannot be saved. Canon RAW movies and RAW bursts are not read.
 
 ## Security
