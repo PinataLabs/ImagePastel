@@ -264,9 +264,9 @@ internal static class FuzzTargets
 
             Cr3Metadata metadata = info.Metadata.GetCr3Metadata();
             Buffer2D<ushort> samples = mosaic.Samples;
-            if (samples.Size() != metadata.SensorSize || metadata.RawKind != Cr3RawKind.Raw)
+            if (samples.Size() != metadata.SensorSize)
             {
-                throw new FuzzAssertionException($"The {samples.Size()} mosaic is from a {metadata.RawKind} image of {metadata.SensorSize}.");
+                throw new FuzzAssertionException($"The {samples.Size()} mosaic is from an image of {metadata.SensorSize}.");
             }
 
             for (int y = 0; y < samples.Height; y++)
@@ -290,7 +290,7 @@ internal static class FuzzTargets
     {
         ushort[] expected = samples.DangerousGetSingleSpan().ToArray();
         byte[] coded = CrxWriter.Write(expected, samples.Width);
-        Cr3RawImage image = new(samples.Size(), samples.Size(), 14, CfaPattern.Rggb, 0, true, CrxWriter.HeadersLength(1), new Cr3Range(0, coded.Length));
+        Cr3RawImage image = new(samples.Size(), samples.Size(), 14, CfaPattern.Rggb, 0, CrxForm.Lossless, CrxWriter.HeadersLength(1), new Cr3Range(0, coded.Length));
         using Buffer2D<ushort> actual = CrxDecoder.Decode(configuration, new MemoryStream(coded), image, CancellationToken.None);
         if (!actual.DangerousGetSingleSpan().SequenceEqual(expected))
         {
