@@ -24,12 +24,6 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
 {
     private const int DevelopedBitsPerPixel = 48;
 
-    private const string CRawMessage =
-        "This CR3 file is a C-RAW file. Developing its lossy raw image is not supported, only lossless RAW is. Set Cr3Decoder.Target to Cr3DecodeTarget.EmbeddedPreview for the camera's JPEG.";
-
-    private const string CRawHevcMessage =
-        "This CR3 file is a C-RAW file. Developing its lossy raw image is not supported, only lossless RAW is. It is also an HDR PQ file, whose embedded preview is HEVC, which is not supported either. Identify still reads the file and its metadata.";
-
     private const string HevcMessage =
         "Cr3DecodeTarget.EmbeddedPreview cannot read this CR3 file: it is an HDR PQ file, whose embedded preview is HEVC, and HEVC is not supported. Identify still reads its metadata.";
 
@@ -84,11 +78,6 @@ internal sealed class Cr3DecoderCore : IImageDecoderInternals
     private Image<TPixel> DecodeDeveloped<TPixel>(Cr3Container container, ImageMetadata metadata, Stream stream, CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        if (container.RawImage.Kind == Cr3RawKind.CRaw)
-        {
-            throw new NotSupportedException(container.Picture.Codec == Cr3PictureCodec.Jpeg ? CRawMessage : CRawHevcMessage);
-        }
-
         Cr3Metadata cr3 = metadata.GetCr3Metadata();
         RawDevelopmentParameters parameters = this.ChooseColorMatrix(container, metadata, stream);
         using RawMosaic mosaic = this.DecodeMosaic(container, cr3, stream, cancellationToken);

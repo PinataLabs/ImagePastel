@@ -397,6 +397,18 @@ public class CRawDecoderTests
     public void Decode_BandsTooShortForTheirRows_ThrowsBeforeAnythingIsAllocated(bool hasMap)
         => AssertAllocatesNothing(Write(EmptyBands(16, 16), hasMap ? FlatMap(SmallSize, SmallSize) : CRawQuantizer.None), 4096, 65534, hasMap);
 
+    // A row of zeros takes two bits. So these bands fill 4096 rows, and have more than one bit for each of 7000.
+    [Fact]
+    public void Decode_FlatBands_DecodeOnlyForTheRowsThatTheyCanHold()
+    {
+        int[][][] bands = EmptyBands(16, 2048);
+        byte[] image = Write(bands, CRawQuantizer.None);
+
+        Assert.Equal(bands[0].Length * 2 / 8, CRawWriter.WriteBand(bands[0], isLow: true).Length);
+        Assert.Equal(32 * 4096, Decode(image, 32, 4096).Length);
+        AssertAllocatesNothing(image, 32, 7000, hasMap: false);
+    }
+
     // Every value of the map takes at least one bit.
     [Theory]
     [InlineData(0)]

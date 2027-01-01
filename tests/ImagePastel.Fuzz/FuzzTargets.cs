@@ -171,7 +171,7 @@ internal static class FuzzTargets
         }
     }
 
-    // #579, #692.
+    // #579, #692, #704.
     private static string DecodeCr3(byte[] file)
     {
         bool isMovieOrBurst = IsCr3MovieOrBurst(file);
@@ -301,9 +301,7 @@ internal static class FuzzTargets
     // Developing reads the file as DecodeMosaic does, so it cannot accept what that rejects.
     private static string DevelopCr3(byte[] file, Cr3Decoder decoder, IImageInfo info, bool isMovieOrBurst, Exception mosaicRejection)
     {
-        bool isUnsupported = info is null
-            ? isMovieOrBurst
-            : mosaicRejection is NotSupportedException || info.Metadata.GetCr3Metadata().RawKind == Cr3RawKind.CRaw;
+        bool isUnsupported = info is null ? isMovieOrBurst : mosaicRejection is NotSupportedException;
         Image photo;
         try
         {

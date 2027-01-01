@@ -93,38 +93,10 @@ public class Cr3PreviewTests
         Assert.Contains("HEVC", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Cr3DecodeTarget.EmbeddedPreview", exception.Message, StringComparison.Ordinal);
 
-        if (sample.Variant.Kind == Cr3Kind.CRaw)
-        {
-            stream.Position = 0;
-            AssertHevcWithoutAdvice(Assert.Throws<NotSupportedException>(() => new Cr3Decoder().Decode(configuration, stream, CancellationToken)));
-        }
-
         stream.Position = 0;
         IImageInfo info = decoder.Identify(configuration, stream, CancellationToken);
         Assert.Equal((expected.Width, expected.Height), (info.Width, info.Height));
         Assert.NotEmpty(info.Metadata.ExifProfile.Values);
-    }
-
-    [Fact]
-    public void Decode_DefaultTargetOnACRawFile_ThrowsNotSupportedNamingItAndThePreviewTarget()
-    {
-        Cr3TestFile file = Cr3TestFile.CreateCRaw();
-        file.SetPreview(Jpeg());
-        byte[] bytes = file.ToArray();
-        var decoder = new Cr3Decoder();
-
-        Assert.Equal(Cr3DecodeTarget.Developed, decoder.Target);
-        foreach (Action decode in new Action[]
-        {
-            () => decoder.Decode(Configuration.CreateDefaultInstance(), new MemoryStream(bytes), CancellationToken),
-            () => decoder.Decode<Rgba32>(Configuration.CreateDefaultInstance(), new MemoryStream(bytes), CancellationToken),
-        })
-        {
-            NotSupportedException exception = Assert.Throws<NotSupportedException>(decode);
-            Assert.Contains("C-RAW", exception.Message, StringComparison.Ordinal);
-            Assert.Contains("Cr3Decoder.Target", exception.Message, StringComparison.Ordinal);
-            Assert.Contains("Cr3DecodeTarget.EmbeddedPreview", exception.Message, StringComparison.Ordinal);
-        }
     }
 
     [Theory]
@@ -156,17 +128,6 @@ public class Cr3PreviewTests
             Assert.Contains(what, exception.Message, StringComparison.Ordinal);
             Assert.DoesNotContain("EmbeddedPreview", exception.Message, StringComparison.Ordinal);
         }
-    }
-
-    [Fact]
-    public void Decode_DefaultTargetOnACRawFileWithAnHevcPreview_DoesNotAdviseThePreview()
-    {
-        Cr3TestFile file = Cr3TestFile.CreateCRaw();
-        file.PictureTrack.Child("mdia").Child("minf").Child("stbl").Child("stsd").Child("CRAW").Child("JPEG").Type = "HEVC";
-        byte[] bytes = file.ToArray();
-
-        AssertHevcWithoutAdvice(Assert.Throws<NotSupportedException>(
-            () => new Cr3Decoder().Decode(Configuration.CreateDefaultInstance(), new MemoryStream(bytes), CancellationToken)));
     }
 
     public static TheoryData<string, bool, bool, bool> DamageCases()
@@ -336,11 +297,12 @@ public class Cr3PreviewTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Decode_PreviewOrRefusedCRaw_DoesNotReadTheRawImage(bool preview)
+    public void Decode_Preview_DoesNotReadTheRawImage(bool isCRaw)
     {
         const int RawLength = 8 << 20;
         byte[] jpeg = Jpeg();
-        Cr3TestFile file = Cr3TestFile.CreateCRaw();
+        ushort[] samples = Cr3TestFile.CreateSamples();
+        Cr3TestFile file = isCRaw ? Cr3TestFile.CreateCRaw(samples) : Cr3TestFile.CreateLossless(samples);
         byte[] data = new byte[RawLength + jpeg.Length];
         jpeg.CopyTo(data, 0);
         file.SetPreview(data);
@@ -349,10 +311,8 @@ public class Cr3PreviewTests
         Cr3TestFile.SetSample(file.RawTrack, (ulong)(start + jpeg.Length), RawLength);
         using var stream = new CountingStream(file.ToArray());
 
-        Exception exception = Record.Exception(
-            () => new Cr3Decoder { Target = Target(preview) }.Decode(Configuration.CreateDefaultInstance(), stream, CancellationToken).Dispose());
+        new Cr3Decoder { Target = Cr3DecodeTarget.EmbeddedPreview }.Decode(Configuration.CreateDefaultInstance(), stream, CancellationToken).Dispose();
 
-        Assert.Equal(!preview, exception is NotSupportedException);
         Assert.InRange(stream.BytesRead, 1, RawLength / 8);
     }
 
@@ -372,14 +332,6 @@ public class Cr3PreviewTests
 
     private static Cr3DecodeTarget Target(bool preview)
         => preview ? Cr3DecodeTarget.EmbeddedPreview : Cr3DecodeTarget.Developed;
-
-    private static void AssertHevcWithoutAdvice(NotSupportedException exception)
-    {
-        Assert.Contains("C-RAW", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("HEVC", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("Identify", exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("EmbeddedPreview", exception.Message, StringComparison.Ordinal);
-    }
 
     private static byte[] Jpeg()
     {

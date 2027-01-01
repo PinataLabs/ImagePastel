@@ -82,7 +82,7 @@ public class Cr3MosaicTests
     {
         ushort[] samples = Cr3TestFile.CreateSamples();
 
-        using RawMosaic mosaic = Decode(Cr3TestFile.CreateCRaw(samples, tileCount, CreateLosslessQuantizer(hasMap)));
+        using RawMosaic mosaic = Decode(Cr3TestFile.CreateCRaw(samples, tileCount, hasMap));
 
         Assert.Equal(samples, mosaic.Samples.DangerousGetSingleSpan().ToArray());
     }
@@ -101,7 +101,7 @@ public class Cr3MosaicTests
     [InlineData("two wavelet levels", 1, false, 26, 2)]
     public void DecodeMosaic_FormThatNoCRawSampleHas_IsNotSupported(string form, int tileCount, bool hasMap, int offset, byte value)
     {
-        Cr3TestFile file = Cr3TestFile.CreateCRaw(Cr3TestFile.CreateSamples(), tileCount, CreateLosslessQuantizer(hasMap));
+        Cr3TestFile file = Cr3TestFile.CreateCRaw(Cr3TestFile.CreateSamples(), tileCount, hasMap);
         file.RawHeader.Fields[offset] = value;
 
         Exception exception = Record.Exception(() => Decode(file));
@@ -179,10 +179,6 @@ public class Cr3MosaicTests
 
         Assert.Throws<InvalidImageContentException>(() => Decode(file));
     }
-
-    private static CRawQuantizer CreateLosslessQuantizer(bool hasMap) => hasMap
-        ? new(null, Enumerable.Repeat((0, 1), 10).ToArray(), CRawQuantizer.CreateMap(Cr3TestFile.SensorWidth, Cr3TestFile.SensorHeight, (x, y) => x + y))
-        : CRawQuantizer.None;
 
     private static float[] Levels(CfaBlackLevel black) => [black.TopLeft, black.TopRight, black.BottomLeft, black.BottomRight];
 

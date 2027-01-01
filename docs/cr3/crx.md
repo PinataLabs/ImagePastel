@@ -206,6 +206,4 @@ A form without evidence gives `NotSupportedException`. The decoder does not gues
 - C-RAW of version `0x200` with two tiles, and of version `0x100` with two tiles whose width is not a multiple of 4.
 - C-RAW tiles less than 10 pixels wide or high, which have bands without coefficients.
 
-`Image.Load` also refuses every C-RAW file for now. Only the mosaic is decoded.
-
 Data that contradicts itself gives `InvalidImageContentException`: lengths that do not add up, more than 41 zeros, a run past the end of its row, a sample outside 14 bits, a plane, band or map that ends too early or has bytes left over, a coefficient above the limit of entry 66, and a map with a QP outside 4 to 79.

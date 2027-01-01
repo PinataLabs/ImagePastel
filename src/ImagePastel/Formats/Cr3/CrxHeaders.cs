@@ -185,7 +185,7 @@ internal static class CrxHeaders
                 : parameter is >= CrxQuantizer.MinParameter and <= CrxQuantizer.MaxParameter;
             if (!isKnown)
             {
-                throw UnknownFlags("subband", field);
+                throw new NotSupportedException($"This CR3 raw image has a subband with the quantizer parameter {parameter}, which is not supported.");
             }
 
             stepOffset = (uint)CrxQuantizer.GetStep((int)parameter);

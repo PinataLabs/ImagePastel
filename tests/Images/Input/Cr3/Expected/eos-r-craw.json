@@ -207,7 +207,15 @@
     "maximum": 9427,
     "sha256": "d11ab9d09e4596fb51119db3b19a039be3f7e3ae96c96608fbf529fb6324a540"
   },
-  "libRawDevelopment": null,
+  "libRawDevelopment": {
+    "area": {
+      "left": 144,
+      "top": 46,
+      "width": 4208,
+      "height": 2804
+    },
+    "autoMaximumScale": 1.0
+  },
   "previews": {
     "fullSize": {
       "codec": "jpeg",

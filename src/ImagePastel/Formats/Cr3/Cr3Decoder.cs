@@ -11,9 +11,9 @@ using PinataLabs.ImagePastel.PixelFormats;
 namespace PinataLabs.ImagePastel.Formats.Cr3;
 
 /// <summary>
-/// Image decoder for Canon CR3 camera raw files. By default it returns the photo developed from a lossless raw
-/// image, see <see cref="Target"/>. A lossy C-RAW image cannot be developed, but its embedded preview can be read.
-/// No image is rotated: the camera's orientation is in the Exif profile.
+/// Image decoder for Canon CR3 camera raw files, both lossless RAW and lossy C-RAW. By default it returns the photo
+/// developed from the raw image, see <see cref="Target"/>. No image is rotated: the camera's orientation is in the Exif
+/// profile.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,6 +25,10 @@ namespace PinataLabs.ImagePastel.Formats.Cr3;
 /// <para>
 /// A Dual Pixel RAW file gives its first image, the normal picture. An HDR PQ RAW file develops as any other raw file
 /// does: the image is in the output colour space of <see cref="Development"/>, without the PQ curve.
+/// </para>
+/// <para>
+/// Canon does not publish how the raw image is coded. Camera files confirm most of the rules that this decoder uses, but
+/// not all of them. <c>docs/cr3/crx.md</c> in the source repository lists the rules, and the forms that are refused.
 /// </para>
 /// </remarks>
 public sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
@@ -56,8 +60,8 @@ public sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
     /// limit.
     /// </exception>
     /// <exception cref="NotSupportedException">
-    /// <see cref="Target"/> is <see cref="Cr3DecodeTarget.Developed"/>, and the raw image is C-RAW or in another form
-    /// that is not known. Or <see cref="Target"/> is <see cref="Cr3DecodeTarget.EmbeddedPreview"/>, and the file is an
+    /// <see cref="Target"/> is <see cref="Cr3DecodeTarget.Developed"/>, and the raw image is in a form that no known
+    /// file has. Or <see cref="Target"/> is <see cref="Cr3DecodeTarget.EmbeddedPreview"/>, and the file is an
     /// HDR PQ file, whose preview is HEVC. Or the file is a Canon RAW movie, a RAW burst or a frame taken from one.
     /// </exception>
     /// <exception cref="ArgumentException">

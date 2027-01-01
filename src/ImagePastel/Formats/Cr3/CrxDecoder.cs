@@ -20,6 +20,9 @@ internal static class CrxDecoder
     // The most tiles that a sample has, side by side (docs/cr3/crx.md, entry 6).
     private const int MaxTileColumns = 2;
 
+    // No band of a plane this wide has a single column: each of the three levels halves the width at most.
+    private const int MinWidthOfTwoBitRows = 2 << CrxWaveletPlaneDecoder.Levels;
+
     /// <summary>
     /// Decodes the raw mosaic.
     /// </summary>
@@ -136,14 +139,16 @@ internal static class CrxDecoder
         Cr3BoxReader.Fill(stream, image.Data.Offset, headers);
         CrxPlane[] planes = CrxHeaders.Read(image, headers, out map);
 
-        // Every row takes at least one bit, and every value of the map does. So this refuses a short plane before the mosaic
-        // is allocated, and a short map before the map is.
+        // A run that fills a row takes two bits (entries 24 and 29), and nothing shorter codes two columns or more. A row of
+        // one column takes one bit, and so does a value of the map. So this refuses a short plane before the mosaic is
+        // allocated, and a short map before the map is.
+        int rowBits = planes[0].Size.Width >= MinWidthOfTwoBitRows ? 2 : 1;
         foreach (CrxPlane plane in planes)
         {
             for (int band = 0; band < plane.Subbands.Length; band++)
             {
                 int rows = image.Form == CrxForm.Lossless ? plane.Size.Height : CrxWaveletPlaneDecoder.GetBandHeight(plane.Size.Height, band);
-                if (plane.Subbands[band].Length * 8L < rows)
+                if (plane.Subbands[band].Length * 8L < (long)rows * rowBits)
                 {
                     throw new InvalidImageContentException($"CR3 raw subband of {plane.Subbands[band].Length} bytes is too short for {rows} rows.");
                 }
