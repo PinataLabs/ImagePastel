@@ -202,7 +202,7 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     internal void RemoveValues(Predicate<ExifTag> match)
     {
         this.InitializeValues();
-        this.values.RemoveAll(value => match(value.Tag));
+        this.values.RemoveAll(match);
     }
 
     /// <summary>
@@ -275,15 +275,8 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     /// <returns>The value with the specified tag.</returns>
     internal IExifValue GetValueInternal(ExifTag tag)
     {
-        foreach (IExifValue exifValue in this.Values)
-        {
-            if (exifValue.Tag == tag)
-            {
-                return exifValue;
-            }
-        }
-
-        return null;
+        this.InitializeValues();
+        return this.values.Find(tag);
     }
 
     /// <summary>
@@ -298,7 +291,7 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
         {
             if (exifValue.TrySetValue(value))
             {
-                this.values.RemoveAll(other => other.Tag == tag && !ReferenceEquals(other, exifValue));
+                this.values.RemoveRepeated(tag);
             }
 
             return;
@@ -408,7 +401,7 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
 
         if (this.data is null)
         {
-            this.values = new ExifValueCollection(new List<IExifValue>());
+            this.values = new ExifValueCollection(Array.Empty<IExifValue>());
             return;
         }
 

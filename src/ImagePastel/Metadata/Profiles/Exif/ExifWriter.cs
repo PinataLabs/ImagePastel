@@ -234,19 +234,20 @@ internal sealed class ExifWriter
     }
 
     /// <summary>
-    /// Returns the values that can be written. If the first value of a tag is empty, none of its values are returned:
+    /// Returns the values that can be written. If the first value of a tag is empty, its other values are left out:
     /// the caller can have cleared the first one, and a repeated one would take its place in the file.
     /// </summary>
     /// <param name="values">The values of a profile.</param>
     /// <returns>The values to write.</returns>
     internal static IEnumerable<IExifValue> GetWritableValues(IReadOnlyList<IExifValue> values)
     {
-        var isFirstWritable = new Dictionary<ExifTag, bool>();
+        var isFirstEmpty = new Dictionary<ExifTag, bool>();
         foreach (IExifValue value in values)
         {
+            // An encoded string with empty text can be written, because it has a character code.
             bool hasValue = HasValue(value);
-            isFirstWritable.TryAdd(value.Tag, hasValue);
-            if (hasValue && isFirstWritable[value.Tag])
+            bool isEmpty = !hasValue || value is ExifEncodedString { Value.Text.Length: 0 };
+            if ((isFirstEmpty.TryAdd(value.Tag, isEmpty) || !isFirstEmpty[value.Tag]) && hasValue)
             {
                 yield return value;
             }

@@ -289,7 +289,7 @@ public class ExifRepeatedTagTests
         var random = new Random(seed);
         for (int profiles = 0; profiles < 50; profiles++)
         {
-            List<(ExifTag<ushort> Tag, ushort Value)> expected = Enumerable.Range(0, random.Next(80))
+            List<(ExifTag<ushort> Tag, ushort Value)> expected = Enumerable.Range(0, random.Next(300))
                 .Select(i => (tags[random.Next(tags.Length)], (ushort)i))
                 .ToList();
             var source = expected.Select(entry => (IExifValue)new ExifShort(entry.Tag) { Value = entry.Value }).ToList();
@@ -325,6 +325,7 @@ public class ExifRepeatedTagTests
         var profile = new ExifProfile([new ExifShort(ExifTagValue.Unknown) { Value = 1 }], Array.Empty<ExifTag>());
 
         Assert.False(profile.RemoveValue(null));
+        Assert.Null(profile.GetValue<ushort>(null));
         Assert.Single(profile.Values);
     }
 
