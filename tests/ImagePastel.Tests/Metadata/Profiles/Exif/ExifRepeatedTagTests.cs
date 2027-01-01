@@ -320,6 +320,17 @@ public class ExifRepeatedTagTests
     }
 
     [Fact]
+    public void Values_ChangedThroughACast_Throws()
+    {
+        ExifProfile profile = CreateProfileOfSeveralTags();
+        var values = (IList<IExifValue>)profile.Values;
+
+        Assert.Throws<NotSupportedException>(() => values.RemoveAt(0));
+        Assert.Throws<NotSupportedException>(() => values[0] = values[1]);
+        Assert.Equal(4, profile.Values.Count);
+    }
+
+    [Fact]
     public void RemoveValue_Null_RemovesNothing()
     {
         var profile = new ExifProfile([new ExifShort(ExifTagValue.Unknown) { Value = 1 }], Array.Empty<ExifTag>());
