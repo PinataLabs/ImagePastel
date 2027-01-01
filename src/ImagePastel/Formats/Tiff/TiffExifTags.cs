@@ -14,14 +14,13 @@ internal static class TiffExifTags
     /// Gets a value indicating whether the entry can be copied to another file.
     /// </summary>
     /// <param name="entry">The entry.</param>
-    /// <returns><see langword="true"/> if the entry has a value that does not depend on the source file.</returns>
+    /// <returns><see langword="true"/> if the value of the entry does not depend on the source file.</returns>
     public static bool CanCopy(IExifValue entry)
         => !IsImageDataTag(entry.Tag)
             && !IsDirectoryPointer(entry.Tag)
             && !IsProfileTag(entry.Tag)
             && !IsSourceCopy(entry.Tag)
-            && HasCopyableDataType(entry)
-            && ExifWriter.HasValue(entry);
+            && HasCopyableDataType(entry);
 
     /// <summary>
     /// Gets a value indicating whether the tag has a meaning in a TIFF file only.

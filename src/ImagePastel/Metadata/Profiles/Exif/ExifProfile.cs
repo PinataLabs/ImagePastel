@@ -21,7 +21,7 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     /// <summary>
     /// The collection of EXIF values
     /// </summary>
-    private List<IExifValue> values;
+    private ExifValueCollection values;
 
     /// <summary>
     /// The thumbnail offset position in the byte stream
@@ -60,7 +60,7 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     internal ExifProfile(List<IExifValue> values, IReadOnlyList<ExifTag> invalidTags)
     {
         this.Parts = ExifParts.All;
-        this.values = values;
+        this.values = new ExifValueCollection(values);
         this.InvalidTags = invalidTags;
     }
 
@@ -84,12 +84,14 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
 
         if (other.values != null)
         {
-            this.values = new List<IExifValue>(other.Values.Count);
+            var clones = new List<IExifValue>(other.Values.Count);
 
             foreach (IExifValue value in other.Values)
             {
-                this.values.Add(value.DeepClone());
+                clones.Add(value.DeepClone());
             }
+
+            this.values = new ExifValueCollection(clones);
         }
 
         if (other.data != null)
@@ -181,26 +183,16 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     }
 
     /// <summary>
-    /// Removes the value with the specified tag.
+    /// Removes every value with the specified tag. A file can have the same tag several times.
     /// </summary>
     /// <param name="tag">The tag of the EXIF value.</param>
     /// <returns>
-    /// True, if the value was removed, otherwise false.
+    /// True, if a value was removed, otherwise false.
     /// </returns>
     public bool RemoveValue(ExifTag tag)
     {
         this.InitializeValues();
-
-        for (int i = 0; i < this.values.Count; i++)
-        {
-            if (this.values[i].Tag == tag)
-            {
-                this.values.RemoveAt(i);
-                return true;
-            }
-        }
-
-        return false;
+        return this.values.Remove(tag);
     }
 
     /// <summary>
@@ -214,7 +206,7 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     }
 
     /// <summary>
-    /// Sets the value of the specified tag.
+    /// Sets the value of the specified tag. If the profile has the tag several times, the other values are removed.
     /// </summary>
     /// <param name="tag">The tag of the exif value.</param>
     /// <param name="value">The value.</param>
@@ -294,13 +286,15 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     /// <param name="value">The value.</param>
     internal void SetValueInternal(ExifTag tag, object value)
     {
-        foreach (IExifValue exifValue in this.Values)
+        IExifValue exifValue = this.GetValueInternal(tag);
+        if (exifValue is not null)
         {
-            if (exifValue.Tag == tag)
+            if (exifValue.TrySetValue(value))
             {
-                exifValue.TrySetValue(value);
-                return;
+                this.values.RemoveAll(other => other.Tag == tag && !ReferenceEquals(other, exifValue));
             }
+
+            return;
         }
 
         ExifValue newExifValue = ExifValues.Create(tag);
@@ -407,13 +401,13 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
 
         if (this.data is null)
         {
-            this.values = new List<IExifValue>();
+            this.values = new ExifValueCollection(new List<IExifValue>());
             return;
         }
 
         var reader = new ExifReader(this.data);
 
-        this.values = reader.ReadValues();
+        this.values = new ExifValueCollection(reader.ReadValues());
 
         this.InvalidTags = reader.InvalidTags.Count > 0
             ? new List<ExifTag>(reader.InvalidTags)

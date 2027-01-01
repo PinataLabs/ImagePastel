@@ -67,7 +67,7 @@ internal static class EncoderProfiles
 
         var values = new List<IExifValue>();
         var tags = new HashSet<ExifTag>();
-        foreach (IExifValue entry in frameProfile.Values)
+        foreach (IExifValue entry in ExifWriter.GetWritableValues(frameProfile.Values))
         {
             if (TiffExifTags.CanCopy(entry) && !TiffExifTags.IsTiffOnly(entry.Tag) && tags.Add(entry.Tag))
             {

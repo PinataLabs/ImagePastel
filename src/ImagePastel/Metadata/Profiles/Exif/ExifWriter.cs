@@ -17,7 +17,7 @@ internal sealed class ExifWriter
     /// Which parts will be written.
     /// </summary>
     private readonly ExifParts allowedParts;
-    private readonly IList<IExifValue> values;
+    private readonly IReadOnlyList<IExifValue> values;
     private List<int> dataOffsets;
     private List<IExifValue> ifdValues;
     private List<IExifValue> exifValues;
@@ -28,7 +28,7 @@ internal sealed class ExifWriter
     /// </summary>
     /// <param name="values">The values.</param>
     /// <param name="allowedParts">The allowed parts.</param>
-    public ExifWriter(IList<IExifValue> values, ExifParts allowedParts)
+    public ExifWriter(IReadOnlyList<IExifValue> values, ExifParts allowedParts)
     {
         this.values = values;
         this.allowedParts = allowedParts;
@@ -214,9 +214,9 @@ internal sealed class ExifWriter
 
         // Whether the first value of each tag fits in its entry.
         var fitsInEntry = new Dictionary<ExifTag, bool>();
-        foreach (IExifValue value in this.values)
+        foreach (IExifValue value in GetWritableValues(this.values))
         {
-            if (!HasValue(value) || ExifTags.GetPart(value.Tag) != part)
+            if (ExifTags.GetPart(value.Tag) != part)
             {
                 continue;
             }
@@ -231,6 +231,26 @@ internal sealed class ExifWriter
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Returns the values that can be written. If the first value of a tag is empty, none of its values are returned:
+    /// the caller can have cleared the first one, and a repeated one would take its place in the file.
+    /// </summary>
+    /// <param name="values">The values of a profile.</param>
+    /// <returns>The values to write.</returns>
+    internal static IEnumerable<IExifValue> GetWritableValues(IReadOnlyList<IExifValue> values)
+    {
+        var isFirstWritable = new Dictionary<ExifTag, bool>();
+        foreach (IExifValue value in values)
+        {
+            bool hasValue = HasValue(value);
+            isFirstWritable.TryAdd(value.Tag, hasValue);
+            if (hasValue && isFirstWritable[value.Tag])
+            {
+                yield return value;
+            }
+        }
     }
 
     /// <summary>
