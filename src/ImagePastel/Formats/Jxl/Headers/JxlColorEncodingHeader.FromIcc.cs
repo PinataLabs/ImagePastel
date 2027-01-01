@@ -99,7 +99,7 @@ internal sealed partial class JxlColorEncodingHeader
     /// because the color engine of this library ignores them. A <c>cicp</c> tag in a grey profile is
     /// ignored: libjxl would give such a profile an RGB encoding. libjxl reads the rendering intent from the
     /// header bytes and also accepts it little-endian; <see cref="IccProfile.CheckIsValid"/> refuses such a
-    /// profile, so it is not recognised (and the encoder refuses it before it gets here).
+    /// profile, so it is not recognised (and the encoder ignores it before it gets here).
     /// </para>
     /// </remarks>
     /// <param name="profile">The profile.</param>

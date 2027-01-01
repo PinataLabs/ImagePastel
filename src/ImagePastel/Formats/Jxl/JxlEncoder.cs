@@ -28,6 +28,12 @@ namespace PinataLabs.ImagePastel.Formats.Jxl;
 /// it lossless, or convert the image to sRGB first.
 /// </para>
 /// <para>
+/// A damaged ICC profile does not stop the save. A profile that <see cref="Metadata.Profiles.Icc.IccProfile.CheckIsValid"/>
+/// refuses, or that ends before its tag table, is left out, and the file is then sRGB. Lossy encoding also
+/// leaves out a profile that is cut short so that its colours cannot be read. Lossless encoding embeds such a
+/// profile unchanged.
+/// </para>
+/// <para>
 /// The image's <see cref="Metadata.ImageMetadata.ExifProfile"/> and
 /// <see cref="Metadata.ImageMetadata.XmpProfile"/> are written in <c>Exif</c> and <c>xml </c> boxes of a
 /// JPEG XL container, uncompressed. If the image has no Exif or no XMP, that of the root frame is written.

@@ -333,6 +333,18 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     }
 
     /// <summary>
+    /// Gets whether the profile is long enough to have a tag table.
+    /// </summary>
+    /// <returns><see langword="false"/> if the data ends before the number of tags.</returns>
+    internal bool HasTagTable() => this.data is null || this.data.Length >= IccReader.MinLengthWithTagCount;
+
+    /// <summary>
+    /// Gets whether the profile has tags, and all of its tag table and tag data. A profile that is cut short does not.
+    /// </summary>
+    /// <returns><see langword="true"/> if nothing is missing.</returns>
+    internal bool HasAllTagData() => this.data is null || IccReader.HasAllTagData(this.data);
+
+    /// <summary>
     /// Converts this instance to a byte array.
     /// </summary>
     /// <returns>The <see cref="T:byte[]"/></returns>
