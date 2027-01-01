@@ -95,6 +95,7 @@ public class TiffDecoderMetadataEntryTypeTests
         { ExifDataType.DoubleFloat, "-0.1", -1, 10 },
         { ExifDataType.DoubleFloat, "-33.333333333333336", -100, 3 },
         { ExifDataType.DoubleFloat, "-2147483648", int.MinValue, 1 },
+        { ExifDataType.DoubleFloat, "-715827882.6666666", int.MinValue, 3 },
         { ExifDataType.DoubleFloat, "9.3132257461547852E-10", 1, 1 << 30 },
     };
 
@@ -113,6 +114,7 @@ public class TiffDecoderMetadataEntryTypeTests
         { ExifDataType.SingleFloat, "-Infinity" },
         { ExifDataType.SingleFloat, "2147483648" },
         { ExifDataType.DoubleFloat, "NaN" },
+        { ExifDataType.DoubleFloat, "715827882.6666666" },
         { ExifDataType.DoubleFloat, "Infinity" },
         { ExifDataType.DoubleFloat, "-Infinity" },
         { ExifDataType.DoubleFloat, "-2147483648.5" },
@@ -215,10 +217,12 @@ public class TiffDecoderMetadataEntryTypeTests
     {
         foreach (ExifDataType type in new[] { ExifDataType.SingleFloat, ExifDataType.DoubleFloat, ExifDataType.Rational, ExifDataType.SignedRational })
         {
-            using Image image = LoadWithTheRightPixels(Build(bigTiff, bigEndian, (ExifTag.XMP, type, Encode(type, bigEndian, "60", "62"))));
+            byte[] value = Encode(type, bigEndian, "60", "62");
+            using Image image = LoadWithTheRightPixels(Build(bigTiff, bigEndian, (ExifTag.XMP, type, value), (ExifTag.IccProfile, type, value)));
 
             Assert.Null(image.Frames.RootFrame.Metadata.XmpProfile);
-            Assert.Equal(new ExifTag[] { ExifTag.XMP }, image.Frames.RootFrame.Metadata.ExifProfile.InvalidTags);
+            Assert.Null(image.Metadata.IccProfile);
+            Assert.Equal(new ExifTag[] { ExifTag.XMP, ExifTag.IccProfile }.ToHashSet(), image.Frames.RootFrame.Metadata.ExifProfile.InvalidTags.ToHashSet());
         }
     }
 

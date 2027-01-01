@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace PinataLabs.ImagePastel.Formats.Tiff;
 
@@ -17,6 +18,11 @@ internal abstract class EntryNumbers
     /// Gets a value indicating whether the entry has the type LONG8 or SLONG8.
     /// </summary>
     public abstract bool Is64Bit { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the entry has an integer type.
+    /// </summary>
+    public abstract bool IsIntegerType { get; }
 
     public abstract EntryNumber this[int index] { get; }
 
@@ -41,8 +47,8 @@ internal abstract class EntryNumbers
             ulong => new Typed<ulong>(value, n => new EntryNumber(n <= long.MaxValue ? (long)n : null)),
             float => new Typed<float>(value, n => new EntryNumber(ToInteger(n), n, true)),
             double => new Typed<double>(value, n => new EntryNumber(ToInteger(n), n)),
-            Rational => new Typed<Rational>(value, n => new EntryNumber(n.Denominator != 0 ? ToInteger(n.ToDouble()) : null)),
-            SignedRational => new Typed<SignedRational>(value, n => new EntryNumber(n.Denominator != 0 ? ToInteger(n.ToDouble()) : null)),
+            Rational => new Typed<Rational>(value, n => new EntryNumber(n.Denominator != 0 ? ToInteger(n.ToDouble()) : null, fraction: new LongRational(n.Numerator, n.Denominator))),
+            SignedRational => new Typed<SignedRational>(value, n => new EntryNumber(n.Denominator != 0 ? ToInteger(n.ToDouble()) : null, fraction: new LongRational(n.Numerator, n.Denominator))),
             _ => new Typed<object>(value, _ => new EntryNumber(null)),
         };
     }
@@ -52,6 +58,13 @@ internal abstract class EntryNumbers
     /// </summary>
     /// <returns>The count, at least 1.</returns>
     public abstract int CountEqualToFirst();
+
+    /// <summary>
+    /// Returns the numbers of an integer type as the bytes that the file has.
+    /// </summary>
+    /// <param name="isBigEndian">Whether the file is big-endian.</param>
+    /// <returns>The bytes.</returns>
+    public abstract byte[] ToFileBytes(bool isBigEndian);
 
     /// <summary>
     /// Returns whether all numbers from an index on are zero.
@@ -89,6 +102,8 @@ internal abstract class EntryNumbers
 
         public override bool Is64Bit => typeof(T) == typeof(long) || typeof(T) == typeof(ulong);
 
+        public override bool IsIntegerType => default(T) is byte or sbyte or ushort or short or uint or int or ulong or long;
+
         public override EntryNumber this[int index] => this.convert(this.values[index]);
 
         public override int CountEqualToFirst()
@@ -100,6 +115,23 @@ internal abstract class EntryNumbers
             }
 
             return count;
+        }
+
+        public override byte[] ToFileBytes(bool isBigEndian)
+        {
+            byte[] bytes = new byte[Buffer.ByteLength(this.values)];
+            Buffer.BlockCopy(this.values, 0, bytes, 0, bytes.Length);
+
+            int size = Unsafe.SizeOf<T>();
+            if (size > 1 && isBigEndian == BitConverter.IsLittleEndian)
+            {
+                for (int i = 0; i < bytes.Length; i += size)
+                {
+                    Array.Reverse(bytes, i, size);
+                }
+            }
+
+            return bytes;
         }
     }
 }

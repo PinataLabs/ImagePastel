@@ -8,11 +8,12 @@ namespace PinataLabs.ImagePastel.Formats.Tiff;
 /// </summary>
 internal readonly struct EntryNumber
 {
-    public EntryNumber(long? integer, double real = double.NaN, bool isSingle = false)
+    public EntryNumber(long? integer, double real = double.NaN, bool isSingle = false, LongRational fraction = default)
     {
         this.Integer = integer;
         this.Real = real;
         this.IsSingle = isSingle;
+        this.Fraction = fraction;
     }
 
     /// <summary>
@@ -29,4 +30,9 @@ internal readonly struct EntryNumber
     /// Gets a value indicating whether <see cref="Real"/> has single precision.
     /// </summary>
     public bool IsSingle { get; }
+
+    /// <summary>
+    /// Gets the numerator and the denominator as the file has them. The denominator is 0 if the entry has another type.
+    /// </summary>
+    public LongRational Fraction { get; }
 }

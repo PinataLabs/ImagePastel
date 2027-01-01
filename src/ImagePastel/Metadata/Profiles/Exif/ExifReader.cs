@@ -347,6 +347,16 @@ internal abstract class BaseExifReader
     }
 
     /// <summary>
+    /// Creates the entry for a value that is about to be read.
+    /// </summary>
+    /// <param name="tag">The tag.</param>
+    /// <param name="dataType">The field type in the file.</param>
+    /// <param name="numberOfComponents">The number of values.</param>
+    /// <returns>The entry, or null if there is none for an unknown tag with this type.</returns>
+    protected virtual ExifValue CreateValue(ExifTagValue tag, ExifDataType dataType, ulong numberOfComponents)
+        => ExifValues.Create(tag) ?? ExifValues.Create(tag, dataType, numberOfComponents);
+
+    /// <summary>
     /// Gives a value that was read to its entry.
     /// </summary>
     /// <param name="exif">The entry.</param>
@@ -555,7 +565,7 @@ internal abstract class BaseExifReader
             return;
         }
 
-        ExifValue exifValue = ExifValues.Create(tag) ?? ExifValues.Create(tag, dataType, numberOfComponents);
+        ExifValue exifValue = this.CreateValue(tag, dataType, numberOfComponents);
 
         if (exifValue is null)
         {
@@ -647,7 +657,7 @@ internal abstract class BaseExifReader
                 exifValue = new ExifLong8(tag);
                 break;
             default:
-                exifValue = ExifValues.Create(tag) ?? ExifValues.Create(tag, dataType, numberOfComponents);
+                exifValue = this.CreateValue(tag, dataType, numberOfComponents);
                 break;
         }
 
