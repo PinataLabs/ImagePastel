@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 
 namespace PinataLabs.ImagePastel.Metadata.Profiles.Icc;
@@ -13,6 +14,15 @@ internal sealed class IccReader
 {
     // A tag that cannot be read costs an exception, whatever its size.
     private const long TagCost = 128;
+
+    private const int HeaderLength = 128;
+
+    private const int TagTableEntryLength = 12;
+
+    /// <summary>
+    /// The length of a header and the tag count, in bytes. A shorter profile has no tags.
+    /// </summary>
+    public const int MinLengthWithTagCount = HeaderLength + 4;
 
     /// <summary>
     /// Reads an ICC profile
@@ -62,6 +72,41 @@ internal sealed class IccReader
         cost = reader.BytesRead + (tagTable.Length * TagCost);
         return entries;
     }
+
+    /// <summary>
+    /// Gets whether a profile has tags, and all of its tag table and tag data. A profile that is cut short does not.
+    /// </summary>
+    /// <param name="data">The raw ICC data</param>
+    /// <returns><see langword="true"/> if nothing is missing.</returns>
+    public static bool HasAllTagData(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < MinLengthWithTagCount)
+        {
+            return false;
+        }
+
+        uint tagCount = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(HeaderLength));
+        if (tagCount == 0 || !IsTagTableInData(tagCount, data.Length))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> table = data.Slice(MinLengthWithTagCount, (int)tagCount * TagTableEntryLength);
+        for (; table.Length > 0; table = table.Slice(TagTableEntryLength))
+        {
+            ulong offset = BinaryPrimitives.ReadUInt32BigEndian(table.Slice(4));
+            ulong size = BinaryPrimitives.ReadUInt32BigEndian(table.Slice(8));
+            if (offset + size > (ulong)data.Length)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsTagTableInData(uint tagCount, int dataLength)
+        => tagCount <= (dataLength - MinLengthWithTagCount) / TagTableEntryLength;
 
     private IccProfileHeader ReadHeader(IccDataReader reader)
     {
@@ -126,13 +171,18 @@ internal sealed class IccReader
 
     private IccTagTableEntry[] ReadTagTable(IccDataReader reader)
     {
-        reader.SetIndex(128);   // An ICC header is 128 bytes long
+        if (reader.DataLength < MinLengthWithTagCount)
+        {
+            return Array.Empty<IccTagTableEntry>();
+        }
+
+        reader.SetIndex(HeaderLength);
 
         uint tagCount = reader.ReadUInt32();
 
         // Prevent creating huge arrays because of corrupt profiles.
         // A normal profile usually has 5-15 entries
-        if (tagCount > 100)
+        if (tagCount > 100 || !IsTagTableInData(tagCount, reader.DataLength))
         {
             return Array.Empty<IccTagTableEntry>();
         }
