@@ -4,7 +4,7 @@
 using System.IO;
 using System.Threading;
 using PinataLabs.ImagePastel.ColorManagement;
-using PinataLabs.ImagePastel.Formats.Tiff.Utils;
+using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Metadata;
 using PinataLabs.ImagePastel.Metadata.Profiles.Icc;
 using PinataLabs.ImagePastel.PixelFormats;

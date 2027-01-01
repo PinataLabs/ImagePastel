@@ -4,12 +4,12 @@
 using System;
 using System.IO;
 
-namespace PinataLabs.ImagePastel.Formats.Tiff.Utils;
+namespace PinataLabs.ImagePastel.IO;
 
 /// <summary>
 /// A view of a seekable stream that starts at the position the stream had when the view was created.
-/// TIFF offsets count from the first byte of the TIFF data, so a TIFF that does not start at
-/// position 0 of its stream is read and written through this view.
+/// The offsets in a TIFF, CR2 or CR3 file count from the first byte of the file, so a file that does not
+/// start at position 0 of its stream is read and written through this view.
 /// </summary>
 internal sealed class OffsetStream : Stream
 {
@@ -20,7 +20,7 @@ internal sealed class OffsetStream : Stream
     /// <summary>
     /// Initializes a new instance of the <see cref="OffsetStream"/> class.
     /// </summary>
-    /// <param name="stream">The seekable stream, at the position where the TIFF data starts.</param>
+    /// <param name="stream">The seekable stream, at the position where the file starts.</param>
     public OffsetStream(Stream stream)
     {
         this.stream = stream;

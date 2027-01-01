@@ -4,6 +4,7 @@
 using System.IO;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Raw;
+using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.Memory;
 using PinataLabs.ImagePastel.PixelFormats;
 
@@ -52,7 +53,7 @@ public sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector, ICr2DecoderO
         Guard.NotNull(stream, nameof(stream));
 
         var decoder = new Cr2DecoderCore(configuration, this);
-        return decoder.DecodeKeepingMemoryLimitException<TPixel>(decoder.Configuration, stream, cancellationToken);
+        return decoder.DecodeKeepingMemoryLimitException<TPixel>(decoder.Configuration, OffsetStream.FromCurrentPosition(stream), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -70,6 +71,6 @@ public sealed class Cr2Decoder : IImageDecoder, IImageInfoDetector, ICr2DecoderO
         Guard.NotNull(stream, nameof(stream));
 
         var decoder = new Cr2DecoderCore(configuration, this);
-        return decoder.IdentifyKeepingMemoryLimitException(decoder.Configuration, stream, cancellationToken);
+        return decoder.IdentifyKeepingMemoryLimitException(decoder.Configuration, OffsetStream.FromCurrentPosition(stream), cancellationToken);
     }
 }

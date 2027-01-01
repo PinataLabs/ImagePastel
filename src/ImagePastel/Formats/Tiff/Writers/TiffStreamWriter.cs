@@ -4,7 +4,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
-using PinataLabs.ImagePastel.Formats.Tiff.Utils;
+using PinataLabs.ImagePastel.IO;
 
 namespace PinataLabs.ImagePastel.Formats.Tiff.Writers;
 
