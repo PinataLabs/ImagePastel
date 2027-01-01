@@ -105,6 +105,12 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     private readonly int? iconEntryLength;
 
     /// <summary>
+    /// The stream position that the pixel offset in <see cref="fileHeader"/> counts from: the start of the file,
+    /// or of the icon entry.
+    /// </summary>
+    private long dataStart;
+
+    /// <summary>
     /// The stream position where the bitmap's data ends: the end of the icon entry, or of the stream.
     /// </summary>
     private long dataEnd;
@@ -314,7 +320,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     private long GetIconMaskPosition()
     {
         long stride = (((long)this.infoHeader.Width * this.infoHeader.BitsPerPixel) + 31) / 32 * 4;
-        return this.fileHeader.Offset + (stride * this.infoHeader.Height);
+        return this.dataStart + this.fileHeader.Offset + (stride * this.infoHeader.Height);
     }
 
     /// <summary>
@@ -1701,12 +1707,12 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
 
     /// <summary>
     /// Reads the <see cref="BmpInfoHeader"/> of an icon entry, and sets the <see cref="BmpFileHeader"/> that a
-    /// bitmap file with the same content has. The height becomes that of the image, without the mask.
+    /// bitmap file with the same content has, except that its offset counts from the start of the entry.
+    /// The height becomes that of the image, without the mask.
     /// </summary>
     private void ReadIconHeaders()
     {
-        long infoHeaderStart = this.stream.Position;
-        this.dataEnd = infoHeaderStart + this.iconEntryLength.Value;
+        this.dataEnd = this.dataStart + this.iconEntryLength.Value;
         if (this.iconEntryLength.Value < BmpInfoHeader.SizeV3)
         {
             BmpThrowHelper.ThrowInvalidImageContentException("The icon entry is too short for a bitmap header.");
@@ -1720,7 +1726,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         }
 
         // A version 3 header is followed by the color masks, if the compression type has them.
-        long offset = infoHeaderStart + this.infoHeader.HeaderSize;
+        long offset = this.infoHeader.HeaderSize;
         if (this.infoHeader.HeaderSize == BmpInfoHeader.SizeV3)
         {
             offset += this.infoHeader.Compression switch
@@ -1737,7 +1743,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         }
 
         offset += (uint)this.infoHeader.ClrUsed * 4L;
-        if (offset > this.dataEnd || offset > int.MaxValue)
+        if (offset > this.iconEntryLength.Value)
         {
             BmpThrowHelper.ThrowInvalidImageContentException("The bitmap header or color map of the icon entry does not fit in the entry.");
         }
@@ -1755,6 +1761,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
     private int ReadImageHeaders(BufferedReadStream stream, out bool inverted, out byte[] palette)
     {
         this.stream = stream;
+        this.dataStart = stream.Position;
 
         if (this.iconEntryLength.HasValue)
         {
@@ -1807,10 +1814,11 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
                 switch (this.fileMarkerType)
                 {
                     case BmpFileMarkerType.Bitmap:
-                        if (this.fileHeader.Offset > stream.Length)
+                        long fileLength = stream.Length - this.dataStart;
+                        if (this.fileHeader.Offset > fileLength)
                         {
                             BmpThrowHelper.ThrowInvalidImageContentException(
-                                $"Pixel data offset {this.fileHeader.Offset} exceeds file size {stream.Length}.");
+                                $"Pixel data offset {this.fileHeader.Offset} exceeds file size {fileLength}.");
                         }
 
                         colorMapSizeBytes = this.fileHeader.Offset - BmpFileHeader.Size - this.infoHeader.HeaderSize;
@@ -1847,7 +1855,7 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
         {
             // Usually the color palette is 1024 byte (256 colors * 4), but the documentation does not mention a size limit.
             // Make sure, that we will not read pass the bitmap offset (starting position of image data).
-            if ((this.stream.Position + colorMapSizeBytes) > this.fileHeader.Offset)
+            if ((this.stream.Position - this.dataStart + colorMapSizeBytes) > this.fileHeader.Offset)
             {
                 BmpThrowHelper.ThrowInvalidImageContentException(
                     $"Reading the color map would read beyond the bitmap offset. Either the color map size of '{colorMapSizeBytes}' is invalid or the bitmap offset.");
@@ -1860,15 +1868,15 @@ internal sealed class BmpDecoderCore : IImageDecoderInternals
 
         this.infoHeader.VerifyDimensions();
 
-        int skipAmount = this.fileHeader.Offset - (int)this.stream.Position;
-        if ((skipAmount + (int)this.stream.Position) > this.stream.Length)
+        long pixelStart = this.dataStart + this.fileHeader.Offset;
+        if (pixelStart > this.stream.Length)
         {
             BmpThrowHelper.ThrowInvalidImageContentException("Invalid fileheader offset found. Offset is greater than the stream length.");
         }
 
-        if (skipAmount > 0)
+        if (pixelStart > this.stream.Position)
         {
-            this.stream.Skip(skipAmount);
+            this.stream.Position = pixelStart;
         }
 
         // The header of a broken file can declare any size, so Identify also needs the pixel data of a very large bitmap.

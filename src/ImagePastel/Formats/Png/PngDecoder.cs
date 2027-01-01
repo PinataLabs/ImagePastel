@@ -44,9 +44,13 @@ public sealed class PngDecoder : IImageDecoder, IPngDecoderOptions, IImageInfoDe
     /// <inheritdoc />
     public Image Decode(Configuration configuration, Stream stream, CancellationToken cancellationToken)
     {
+        Guard.NotNull(stream, nameof(stream));
+        Guard.IsTrue(stream.CanSeek, nameof(stream), "Stream must be seekable.");
+
+        long startPosition = stream.Position;
         PngDecoderCore decoder = new(configuration, true);
         IImageInfo info = decoder.Identify(configuration, stream, cancellationToken);
-        stream.Position = 0;
+        stream.Position = startPosition;
 
         PngMetadata meta = info.Metadata.GetPngMetadata();
         PngColorType color = meta.ColorType.GetValueOrDefault();
