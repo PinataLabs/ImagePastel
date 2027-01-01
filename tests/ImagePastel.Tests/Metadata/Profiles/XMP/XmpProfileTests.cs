@@ -11,7 +11,9 @@ using System.Xml;
 using System.Xml.Linq;
 using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Gif;
+using PinataLabs.ImagePastel.Formats.Ico;
 using PinataLabs.ImagePastel.Formats.Jpeg;
+using PinataLabs.ImagePastel.Formats.Jxl;
 using PinataLabs.ImagePastel.Formats.Png;
 using PinataLabs.ImagePastel.Formats.Tiff;
 using PinataLabs.ImagePastel.Formats.Webp;
@@ -34,6 +36,19 @@ public class XmpProfileTests
         { "utf-32", false },
         { "utf-32BE", true },
         { "utf-32BE", false },
+    };
+
+    public static readonly TheoryData<string, IImageEncoder> EncodersWithXmp = new()
+    {
+        { "gif", new GifEncoder() },
+        { "ico", new IcoEncoder { EntryEncoding = IconEntryEncoding.Png } },
+        { "jpeg", new JpegEncoder() },
+        { "jxl lossy", new JxlEncoder() },
+        { "jxl lossless", new JxlEncoder { Distance = 0 } },
+        { "png", new PngEncoder() },
+        { "tiff", new TiffEncoder() },
+        { "webp lossy", new WebpEncoder { FileFormat = WebpFileFormatType.Lossy } },
+        { "webp lossless", new WebpEncoder { FileFormat = WebpFileFormatType.Lossless } },
     };
 
     private static GifDecoder GifDecoder => new() { IgnoreMetadata = false };
@@ -259,6 +274,58 @@ public class XmpProfileTests
         XmpProfile actual = reloadedImage.Metadata.XmpProfile ?? reloadedImage.Frames.RootFrame.Metadata.XmpProfile;
         XmpProfileContainsExpectedValues(actual);
         Assert.Equal(original.Data, actual.Data);
+    }
+
+    [Theory]
+    [MemberData(nameof(EncodersWithXmp))]
+    public void Writing_ProfileWithoutData_WritesNoXmp(string name, IImageEncoder encoder)
+    {
+        using var image = new Image<Rgba32>(8, 8);
+        byte[] expected = Save();
+
+        foreach (XmpProfile empty in new[] { new XmpProfile(), new XmpProfile(Array.Empty<byte>()) })
+        {
+            image.Metadata.XmpProfile = empty;
+            image.Frames.RootFrame.Metadata.XmpProfile = null;
+            Assert.True(expected.AsSpan().SequenceEqual(Save()), $"{name}, image profile");
+
+            image.Metadata.XmpProfile = null;
+            image.Frames.RootFrame.Metadata.XmpProfile = empty;
+            Assert.True(expected.AsSpan().SequenceEqual(Save()), $"{name}, frame profile");
+        }
+
+        byte[] Save()
+        {
+            using var stream = new MemoryStream();
+            image.Save(stream, encoder);
+            return stream.ToArray();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Writing_ImageProfileWithoutData_DoesNotWriteTheFrameProfile(bool zeroLength)
+    {
+        var image = new Image<Rgba32>(8, 8);
+        image.Metadata.XmpProfile = zeroLength ? new XmpProfile(Array.Empty<byte>()) : new XmpProfile();
+        image.Frames.RootFrame.Metadata.XmpProfile = CreateMinimalXmlProfile();
+
+        using Image<Rgba32> reloadedImage = WriteAndRead(image, new PngEncoder());
+
+        Assert.Null(reloadedImage.Metadata.XmpProfile);
+    }
+
+    [Fact]
+    public void ProfileWithoutData_HasNoBytesAndNoDocument()
+    {
+        var profile = new XmpProfile();
+
+        foreach (XmpProfile actual in new[] { profile, profile.DeepClone() })
+        {
+            Assert.Empty(actual.ToByteArray());
+            Assert.Null(actual.GetDocument());
+        }
     }
 
     [Fact]
