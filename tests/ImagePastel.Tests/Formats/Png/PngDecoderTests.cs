@@ -86,6 +86,15 @@ public partial class PngDecoderTests
         { TestImages.Png.Rgba64Bpp, typeof(Image<Rgba64>) },
     };
 
+    [Fact]
+    public void Decode_WithoutPixelType_NonSeekableStream_ThrowsArgumentException()
+    {
+        using var stream = new NonSeekableStream(new MemoryStream(TestFile.Create(TestImages.Png.Gray4Bpp).Bytes));
+
+        Assert.Throws<ArgumentException>(
+            () => PngDecoder.Decode(Configuration.Default, stream, TestContext.Current.CancellationToken));
+    }
+
     [Theory]
     [MemberData(nameof(PixelFormatRange))]
     public void Decode_NonGeneric_CreatesCorrectImageType(string path, Type type)
