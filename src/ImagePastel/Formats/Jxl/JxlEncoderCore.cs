@@ -11,6 +11,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using PinataLabs.ImagePastel.ColorManagement.Icc;
 using PinataLabs.ImagePastel.Formats.Jxl.Base;
 using PinataLabs.ImagePastel.Formats.Jxl.Fields;
 using PinataLabs.ImagePastel.Formats.Jxl.Frame;
@@ -201,6 +202,7 @@ internal sealed class JxlEncoderCore : IImageEncoderInternals
     // a matching profile that TryFromIccProfile recognises is written as its colour encoding, never as the
     // ICC, and the pixels reach XYB through it. Unlike libjxl, which keeps an ICC it cannot describe and
     // encodes through its CMS, a profile that is not recognised throws: this library has no CMS (#115).
+    // A profile that is cut short and cannot be used is left out, so the file has the sRGB enum (#696).
     // Returns null: a lossy file never has an ICC.
     private static byte[] SetLossyColorEncoding(JxlColorEncodingHeader colorEncoding, IccProfile profile)
     {
@@ -211,6 +213,11 @@ internal sealed class JxlEncoderCore : IImageEncoderInternals
 
         if (!JxlColorEncodingHeader.TryFromIccProfile(profile, out JxlColorEncodingHeader recognised))
         {
+            if (IsCutShortAndUnusable(profile))
+            {
+                return null;
+            }
+
             throw new NotSupportedException("lossy JPEG XL needs an ICC profile the encoder can describe; use Distance = 0 or convert to sRGB first");
         }
 
@@ -218,20 +225,39 @@ internal sealed class JxlEncoderCore : IImageEncoderInternals
         return null;
     }
 
-    // Whether the profile describes the pixels: it is there, and its data colour space is RGB for colour and
-    // grey for grey. A profile that is not valid throws ImageFormatException, the same as one that libjxl's
-    // ICC reader would refuse (JxlIccWriter): libjxl's JxlEncoderSetICCProfile returns an error for a
-    // profile its CMS cannot parse, and a profile that fails IccProfile.CheckIsValid counts as one.
-    private static bool IsPixelProfile(JxlColorEncodingHeader colorEncoding, IccProfile profile)
+    // Whether the profile is cut short and the colour engine cannot read its colours. A complete profile does
+    // not count, because another program can support what the colour engine of this library does not.
+    private static bool IsCutShortAndUnusable(IccProfile profile)
     {
-        if (profile is null)
+        if (profile.HasAllTagData())
         {
             return false;
         }
 
-        if (!profile.CheckIsValid())
+        try
         {
-            JxlThrowHelper.ThrowImageFormatException("The ICC profile cannot be embedded: it is not a valid ICC profile.");
+            IccProfileModel.Read(profile, asSource: true, profile.Header.RenderingIntent);
+            return false;
+        }
+        catch (InvalidImageContentException)
+        {
+            return true;
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    // Whether the profile describes the pixels: it is there, and its data colour space is RGB for colour and
+    // grey for grey. A profile that is not valid, or has no tag table, is ignored, as the PNG, GIF and BMP
+    // encoders ignore one that is not valid. Departure (ADR 0001): libjxl's JxlEncoderSetICCProfile returns an
+    // error for such a profile. In a file, djxl v0.12.0 cannot write a PNG from it (#696).
+    private static bool IsPixelProfile(JxlColorEncodingHeader colorEncoding, IccProfile profile)
+    {
+        if (profile is null || !profile.CheckIsValid() || !profile.HasTagTable())
+        {
+            return false;
         }
 
         IccColorSpaceType pixelColorSpace = colorEncoding.ColorSpace == JxlColorSpace.Gray ? IccColorSpaceType.Gray : IccColorSpaceType.Rgb;

@@ -73,6 +73,18 @@ public class IccProfileTests
     }
 
     [Fact]
+    public void Entries_WithTagTableCutShort_IsEmpty()
+    {
+        const int dataStart = 128 + 4 + 12;
+        byte[] data = CreateSingleTagProfile("ui32", 16);
+
+        for (int length = 128; length < dataStart; length++)
+        {
+            Assert.Empty(new IccProfile(data[..length]).Entries);
+        }
+    }
+
+    [Fact]
     public void Entries_WithValidArrayTag_ReadsTag()
     {
         byte[] data = CreateSingleTagProfile("ui32", 16);

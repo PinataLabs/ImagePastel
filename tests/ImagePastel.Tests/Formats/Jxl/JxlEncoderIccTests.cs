@@ -18,8 +18,8 @@ namespace PinataLabs.ImagePastel.Tests.Formats.Jxl;
 
 /// <summary>
 /// Slice E1f: the pixel profile is embedded verbatim when its colour space matches the pixels, and
-/// otherwise the sRGB enum is written (#115). A profile that is not valid, or that libjxl's ICC reader
-/// would refuse, throws <see cref="ImageFormatException"/>.
+/// otherwise the sRGB enum is written (#115). A profile that libjxl's ICC reader would refuse throws
+/// <see cref="ImageFormatException"/>. A damaged profile does not stop the save (#696).
 /// </summary>
 [Trait("Format", "Jxl")]
 public class JxlEncoderIccTests
@@ -151,18 +151,88 @@ public class JxlEncoderIccTests
     public Task Encode_NoProfile_WritesTheSrgbEnum(string pixelType)
         => JxlPixelTypes.Verify(pixelType, new ProfileCheck(Check.OurDecoderGetsSrgbEnum, null));
 
-    [Fact]
-    public void Encode_ProfileThatIsNotValid_ThrowsAndWritesNothing()
+    [Theory]
+    [InlineData(nameof(Rgb24), TestImages.Icc.LittleCmsDisplayP3V4, 0f)]
+    [InlineData(nameof(Rgb24), TestImages.Icc.LittleCmsDisplayP3V4, 1f)]
+    [InlineData(nameof(L8), TestImages.Icc.LittleCmsGray22V4, 0f)]
+    [InlineData(nameof(L8), TestImages.Icc.LittleCmsGray22V4, 1f)]
+    public void Encode_ProfileCutShort_IsLeftOutOrEmbeddedVerbatim(string pixelType, string path, float distance)
     {
-        // An RGB profile whose header claims more bytes than it has. libjxl's JxlEncoderSetICCProfile
-        // rejects a profile its CMS cannot parse, as the encoder rejects one its ICC reader would refuse.
-        byte[] icc = ReadProfile(TestImages.Icc.CompactDisplayP3V4)[..200];
-        Assert.False(new IccProfile(icc).CheckIsValid());
-        using Image<Rgb24> image = CreateImage<Rgb24>(icc);
-        using MemoryStream stream = new();
+        using Image image = pixelType == nameof(L8) ? CreateImage<L8>(null) : CreateImage<Rgb24>(null);
+        JxlEncoder encoder = new() { Distance = distance, Effort = JxlEffort.Fastest };
+        byte[] withoutProfile = Save(image, encoder);
+        byte[] profile = ReadProfile(path);
 
-        Assert.Throws<ImageFormatException>(() => image.Save(stream, JxlEncoderRoundTrip.LosslessFastest));
-        Assert.Equal(0, stream.Length);
+        for (int length = 0; length <= 300; length++)
+        {
+            foreach (bool matchingSize in new[] { false, true })
+            {
+                byte[] icc = CutShort(profile, length, matchingSize);
+                image.Metadata.IccProfile = new IccProfile(icc);
+
+                byte[] encoded = Save(image, encoder);
+
+                if (distance == 0 && matchingSize && length >= IccHeaderSize + 4)
+                {
+                    Assert.Equal(icc, Image.Identify(encoded).Metadata.GetFormatMetadata(JxlFormat.Instance).EmbeddedIccProfile?.ToByteArray());
+                }
+                else
+                {
+                    Assert.True(withoutProfile.AsSpan().SequenceEqual(encoded), $"length {length}, matching size {matchingSize}");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void EncodeLossy_ProfileWithoutTags_IsLeftOut()
+    {
+        byte[] icc = CutShort(ReadProfile(TestImages.Icc.LittleCmsDisplayP3V4), IccHeaderSize + 4, matchingSize: true);
+        icc.AsSpan(IccHeaderSize).Clear();
+        using Image<Rgb24> image = CreateImage<Rgb24>(null);
+        JxlEncoder encoder = new();
+        byte[] withoutProfile = Save(image, encoder);
+
+        image.Metadata.IccProfile = new IccProfile(icc);
+
+        Assert.Equal(withoutProfile, Save(image, encoder));
+    }
+
+    // Another program can read the colours of these profiles, so the save must not drop them without notice.
+    [Theory]
+    [InlineData(TestImages.Icc.LittleCmsDisplayP3V4, IccProfileTag.RedTrc, false)]
+    [InlineData(TestImages.Icc.LittleCmsRgbLut16V2, IccProfileTag.Copyright, true)]
+    public void EncodeLossy_ProfileWithColoursThatTheEncoderCannotDescribe_Throws(string path, IccProfileTag changedTag, bool outsideTheData)
+    {
+        byte[] icc = ReadProfile(path);
+        int entry = IccHeaderSize + 4;
+        while (BinaryPrimitives.ReadUInt32BigEndian(icc.AsSpan(entry)) != (uint)changedTag)
+        {
+            entry += 12;
+        }
+
+        BinaryPrimitives.WriteUInt32BigEndian(icc.AsSpan(outsideTheData ? entry + 4 : entry), 0x7A7A7A7A);
+        using Image<Rgb24> image = CreateImage<Rgb24>(icc);
+
+        Assert.Throws<NotSupportedException>(() => Save(image, new JxlEncoder()));
+    }
+
+    private static byte[] CutShort(byte[] profile, int length, bool matchingSize)
+    {
+        byte[] icc = profile[..length];
+        if (matchingSize && length >= 4)
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(icc, (uint)length);
+        }
+
+        return icc;
+    }
+
+    private static byte[] Save(Image image, JxlEncoder encoder)
+    {
+        using MemoryStream stream = new();
+        image.Save(stream, encoder);
+        return stream.ToArray();
     }
 
     private static byte[] ReadProfile(string profile) => File.ReadAllBytes(TestFile.GetInputFileFullPath(profile));
