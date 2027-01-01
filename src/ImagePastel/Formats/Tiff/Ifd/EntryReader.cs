@@ -68,6 +68,22 @@ internal class EntryReader : BaseExifReader
     }
 
     /// <inheritdoc/>
+    protected override ExifValue CreateValue(ExifTagValue tag, ExifDataType dataType, ulong numberOfComponents)
+    {
+        // IPTC keeps the type of the file. TiffDecoderMetadataCreator reads it from BYTE, UNDEFINED and LONG.
+        bool isIptcOfOtherIntegerType = tag == ExifTagValue.IPTC && dataType is (ExifDataType.SignedByte
+            or ExifDataType.Short
+            or ExifDataType.SignedShort
+            or ExifDataType.SignedLong
+            or ExifDataType.Ifd
+            or ExifDataType.Long8
+            or ExifDataType.SignedLong8
+            or ExifDataType.Ifd8);
+
+        return isIptcOfOtherIntegerType ? new ExifByteArray(tag, ExifDataType.Byte) : base.CreateValue(tag, dataType, numberOfComponents);
+    }
+
+    /// <inheritdoc/>
     /// <remarks>
     /// The entries of a TIFF can decide the pixels, so this accepts a value of any numeric type that the tag can hold
     /// exactly, and refuses one that the entry would replace with its default.
@@ -172,13 +188,16 @@ internal class EntryReader : BaseExifReader
             IExifValue<uint> or IExifValue<Number> => ToSingle(numbers, ToUInt32),
             IExifValue<ulong> => ToSingle(numbers, ToUInt64),
             IExifValue<Rational> => ToSingle(numbers, ToRational),
+            IExifValue<SignedRational> => ToSingle(numbers, ToSignedRational),
 
-            // Such a tag holds a block of data, which is not one byte per number if the entry has another type. LONG8 is read like LONG.
-            IExifValue<byte[]> when numbers.Is64Bit => this.ToArray(numbers, ToByte),
+            // Reading this from more types changes the colors of JPEG strips that have their own tables.
+            IExifValue<byte[]> when exif.Tag == ExifTag.JPEGTables => numbers.Is64Bit ? this.ToArray(numbers, ToByte) : null,
+            IExifValue<byte[]> when numbers.IsIntegerType => this.ToByteBlock(numbers),
             IExifValue<ushort[]> => this.ToArray(numbers, ToUInt16),
             IExifValue<short[]> => this.ToArray(numbers, ToInt16),
             IExifValue<uint[]> or IExifValue<Number[]> or IExifValue<ulong[]> => this.ToArray(numbers, ToUInt32),
             IExifValue<Rational[]> => this.ToArray(numbers, ToRational),
+            IExifValue<SignedRational[]> => this.ToArray(numbers, ToSignedRational),
             _ => null,
         };
     }
@@ -189,6 +208,25 @@ internal class EntryReader : BaseExifReader
     private static object ToSingle<T>(EntryNumbers numbers, Func<EntryNumber, T?> convert)
         where T : struct
         => numbers.CountEqualToFirst() == numbers.Length || numbers.AreZero(1) ? convert(numbers[0]) : null;
+
+    /// <summary>
+    /// Converts a block of data that the file has as numbers. Each number is one byte of the block if all of them fit in a
+    /// byte. Otherwise the numbers only group the bytes of the block.
+    /// </summary>
+    private byte[] ToByteBlock(EntryNumbers numbers)
+    {
+        for (int i = 0; i < numbers.Length; i++)
+        {
+            if (ToByte(numbers[i]) is null)
+            {
+                byte[] bytes = numbers.ToFileBytes(this.IsBigEndian);
+                this.ValueBudget?.Charge((ulong)bytes.Length);
+                return bytes;
+            }
+        }
+
+        return this.ToArray(numbers, ToByte);
+    }
 
     private T[] ToArray<T>(EntryNumbers numbers, Func<EntryNumber, T?> convert)
         where T : struct
@@ -227,23 +265,54 @@ internal class EntryReader : BaseExifReader
             return new Rational(integer, 1, false);
         }
 
+        return ToFraction(number.Real, number.IsSingle, uint.MaxValue, uint.MaxValue);
+    }
+
+    private static SignedRational? ToSignedRational(EntryNumber number)
+    {
+        LongRational fraction = number.Fraction;
+        if (fraction.Denominator != 0)
+        {
+            // A larger part can be a negative number that was stored with the unsigned type. Reduced, it could fit and be wrong.
+            return fraction.Numerator <= int.MaxValue && fraction.Denominator <= int.MaxValue
+                ? new SignedRational((int)fraction.Numerator, (int)fraction.Denominator, false)
+                : null;
+        }
+
+        if (number.Integer is >= int.MinValue and <= int.MaxValue and long integer)
+        {
+            return new SignedRational((int)integer, 1, false);
+        }
+
+        bool isNegative = number.Real < 0;
+        uint maxNumerator = isNegative ? 1U << 31 : int.MaxValue;
+        return ToFraction(Math.Abs(number.Real), number.IsSingle, maxNumerator, int.MaxValue) is Rational magnitude
+            ? new SignedRational((int)(isNegative ? -(long)magnitude.Numerator : magnitude.Numerator), (int)magnitude.Denominator, false)
+            : null;
+    }
+
+    /// <summary>
+    /// Finds the fraction that gives a floating-point number, or returns null if there is none within the limits.
+    /// </summary>
+    private static Rational? ToFraction(double number, bool isSingle, uint maxNumerator, uint maxDenominator)
+    {
         // Continued fraction. The denominators grow with each step, so it ends after a few dozen steps. Rational(double) can
         // take billions of steps.
         (ulong numerator, ulong previousNumerator) = (1, 0);
         (ulong denominator, ulong previousDenominator) = (0, 1);
-        double rest = number.Real;
+        double rest = number;
         while (rest is >= 0 and <= uint.MaxValue)
         {
             ulong whole = (ulong)rest;
             (numerator, previousNumerator) = ((whole * numerator) + previousNumerator, numerator);
             (denominator, previousDenominator) = ((whole * denominator) + previousDenominator, denominator);
-            if (numerator > uint.MaxValue || denominator > uint.MaxValue)
+            if (numerator > maxNumerator || denominator > maxDenominator)
             {
                 return null;
             }
 
             var rational = new Rational((uint)numerator, (uint)denominator, false);
-            if (number.IsSingle ? rational.ToSingle() == (float)number.Real : rational.ToDouble() == number.Real)
+            if (isSingle ? rational.ToSingle() == (float)number : rational.ToDouble() == number)
             {
                 return rational;
             }

@@ -514,7 +514,7 @@ public partial class TiffDecoderMalformedInputTests
     }
 
     [Fact]
-    public void DecodeAndIdentify_IccProfileStoredAsShort_IgnoresTheProfile()
+    public void DecodeAndIdentify_IccProfileStoredAsShort_KeepsTheBytes()
     {
         TiffPage page = TiffPage.Create(2, 1, new ushort[] { 8 }, TiffPhotometricInterpretation.BlackIsZero, false, null, new[] { new byte[] { 1, 2 } });
         page.ExtraEntries.Add((ExifTagValue.IccProfile, ExifDataType.Short, new uint[] { 7 }));
@@ -523,9 +523,10 @@ public partial class TiffDecoderMalformedInputTests
         using Image<L8> image = Decode<L8>(tiff);
         IImageInfo info = new TiffDecoder().Identify(Configuration.Default, new MemoryStream(tiff), TestContext.Current.CancellationToken);
 
-        Assert.Null(image.Metadata.IccProfile);
-        Assert.Null(image.Frames.RootFrame.Metadata.ExifProfile.GetValue(ExifTag.IccProfile));
-        Assert.Null(info.Metadata.IccProfile);
+        // The number fits in a byte. Profiles are kept without validation.
+        Assert.Equal(new byte[] { 7 }, image.Metadata.IccProfile.ToByteArray());
+        Assert.Equal(new byte[] { 7 }, image.Frames.RootFrame.Metadata.ExifProfile.GetValue(ExifTag.IccProfile).Value);
+        Assert.Equal(new byte[] { 7 }, info.Metadata.IccProfile.ToByteArray());
     }
 
     [Theory]
