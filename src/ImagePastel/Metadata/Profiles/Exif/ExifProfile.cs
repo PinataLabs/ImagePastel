@@ -238,6 +238,13 @@ public sealed class ExifProfile : IDeepCloneable<ExifProfile>
     public ExifProfile DeepClone() => new ExifProfile(this);
 
     /// <summary>
+    /// Returns a profile with the same values, for an encoder that only reads them. Reading the values of this profile
+    /// for the first time would change what <see cref="InvalidTags"/> and <see cref="ToByteArray"/> return to the caller.
+    /// </summary>
+    /// <returns>This profile if its values were read already, or a profile on the same data.</returns>
+    internal ExifProfile ForEncoding() => this.values is null ? new ExifProfile(this.data) { Parts = this.Parts } : this;
+
+    /// <summary>
     /// Returns the first XMP packet in tag 0x02BC. A profile whose values were not read yet stays that way,
     /// because reading them changes what <see cref="ToByteArray"/> returns.
     /// </summary>

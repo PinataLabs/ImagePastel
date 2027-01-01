@@ -156,8 +156,6 @@ internal sealed class TiffEncoderCore : IImageEncoderInternals
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var subfileType = (TiffNewSubfileType)(frame.Metadata.ExifProfile?.GetValue(ExifTag.SubfileType)?.Value ?? (int)TiffNewSubfileType.FullImage);
-
             this.SetFrameEncoderOptions(GetTiffMetadata(frame), rootFrameTiffMetaData, image.PixelType.BitsPerPixel);
             ifdMarker = this.WriteFrame(writer, frame, image.Metadata, isRootFrame, ifdMarker);
             isRootFrame = false;

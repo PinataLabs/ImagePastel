@@ -77,7 +77,7 @@ internal sealed class TgaEncoderCore : IImageEncoderInternals
 
         this.configuration = image.GetConfiguration();
         ImageMetadata metadata = image.Metadata;
-        TgaMetadata tgaMetadata = metadata.GetTgaMetadata();
+        TgaMetadata tgaMetadata = metadata.GetFormatMetadataOrNull(TgaFormat.Instance) ?? new TgaMetadata();
         this.bitsPerPixel = this.bitsPerPixel ?? tgaMetadata.BitsPerPixel;
         if ((byte)this.bitsPerPixel.Value == 15)
         {

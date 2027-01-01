@@ -57,8 +57,7 @@ internal class TiffEncoderEntriesCollector
 
             // The frame's own profiles take precedence over those of the image.
             // This keeps edits to a decoded frame's profiles even after a clone, which copies the frame and image profiles separately.
-            // The image's Exif is copied, because reading its values changes what ToByteArray returns, and saving must not change the caller's metadata.
-            ExifProfile exifProfile = frameMetadata.ExifProfile ?? imageMetadata?.ExifProfile?.DeepClone() ?? new ExifProfile();
+            ExifProfile exifProfile = (frameMetadata.ExifProfile ?? imageMetadata?.ExifProfile)?.ForEncoding() ?? new ExifProfile();
             XmpProfile xmpProfile = frameMetadata.XmpProfile ?? imageMetadata?.XmpProfile;
             IccProfile iccProfile = frameMetadata.IccProfile ?? imageMetadata?.IccProfile;
             IptcProfile iptcProfile = frameMetadata.IptcProfile ?? imageMetadata?.IptcProfile;

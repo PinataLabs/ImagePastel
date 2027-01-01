@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Threading;
 using PinataLabs.ImagePastel.Formats.Raw;
+using PinataLabs.ImagePastel.IO;
 using PinataLabs.ImagePastel.PixelFormats;
 
 namespace PinataLabs.ImagePastel.Formats.Cr3;
@@ -68,7 +69,7 @@ public sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
         Guard.NotNull(stream, nameof(stream));
 
         var decoder = new Cr3DecoderCore(configuration, this.Target, this.IgnoreMetadata, this.Development);
-        return decoder.DecodeKeepingMemoryLimitException<TPixel>(decoder.Configuration, stream, cancellationToken);
+        return decoder.DecodeKeepingMemoryLimitException<TPixel>(decoder.Configuration, OffsetStream.FromCurrentPosition(stream), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -94,6 +95,6 @@ public sealed class Cr3Decoder : IImageDecoder, IImageInfoDetector
         Guard.NotNull(stream, nameof(stream));
 
         var decoder = new Cr3DecoderCore(configuration, this.Target, this.IgnoreMetadata, this.Development);
-        return decoder.IdentifyKeepingMemoryLimitException(decoder.Configuration, stream, cancellationToken);
+        return decoder.IdentifyKeepingMemoryLimitException(decoder.Configuration, OffsetStream.FromCurrentPosition(stream), cancellationToken);
     }
 }
