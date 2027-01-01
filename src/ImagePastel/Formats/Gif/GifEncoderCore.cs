@@ -90,7 +90,7 @@ internal sealed class GifEncoderCore : IImageEncoderInternals
         }
 
         ImageMetadata metadata = image.Metadata;
-        GifMetadata gifMetadata = metadata.GetGifMetadata();
+        GifMetadata gifMetadata = metadata.GetFormatMetadataOrNull(GifFormat.Instance) ?? new GifMetadata();
         this.colorTableMode ??= gifMetadata.ColorTableMode;
         bool useGlobalTable = this.colorTableMode == GifColorTableMode.Global;
 
@@ -129,7 +129,7 @@ internal sealed class GifEncoderCore : IImageEncoderInternals
         this.WriteComments(gifMetadata, stream);
 
         // Write application extensions.
-        this.WriteApplicationExtensions(stream, image.Frames.Count, gifMetadata.RepeatCount, image.Metadata.IccProfile, EncoderProfiles.GetXmp(image));
+        this.WriteApplicationExtensions(stream, image.Frames.Count, gifMetadata.RepeatCount, image.Metadata.IccProfile?.ForConversion(null), EncoderProfiles.GetXmp(image));
 
         if (useGlobalTable)
         {
@@ -158,7 +158,7 @@ internal sealed class GifEncoderCore : IImageEncoderInternals
         {
             ImageFrame<TPixel> frame = image.Frames[i];
             ImageFrameMetadata metadata = frame.Metadata;
-            GifFrameMetadata frameMetadata = metadata.GetGifMetadata();
+            GifFrameMetadata frameMetadata = metadata.GetFormatMetadataOrNull(GifFormat.Instance) ?? new GifFrameMetadata();
             this.WriteGraphicalControlExtension(frameMetadata, transparencyIndex, stream);
             this.WriteImageDescriptor(frame, false, stream);
 
@@ -191,7 +191,7 @@ internal sealed class GifEncoderCore : IImageEncoderInternals
         {
             ImageFrame<TPixel> frame = image.Frames[i];
             ImageFrameMetadata metadata = frame.Metadata;
-            GifFrameMetadata frameMetadata = metadata.GetGifMetadata();
+            GifFrameMetadata frameMetadata = metadata.GetFormatMetadataOrNull(GifFormat.Instance) ?? new GifFrameMetadata();
             if (quantized is null)
             {
                 // Allow each frame to be encoded at whatever color depth the frame designates if set.

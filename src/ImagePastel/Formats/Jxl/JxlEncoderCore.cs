@@ -75,13 +75,14 @@ internal sealed class JxlEncoderCore : IImageEncoderInternals
         }
 
         // Lossless embeds a matching profile verbatim; lossy writes the colour encoding it recognises.
+        IccProfile iccProfile = image.Metadata.IccProfile?.ForConversion(null);
         byte[] icc = lossy
-            ? SetLossyColorEncoding(metadata.M.ColorEncoding, image.Metadata.IccProfile)
-            : SetIccProfile(metadata.M.ColorEncoding, image.Metadata.IccProfile);
+            ? SetLossyColorEncoding(metadata.M.ColorEncoding, iccProfile)
+            : SetIccProfile(metadata.M.ColorEncoding, iccProfile);
 
         // Both modes: libjxl's JxlEncoderSetBasicInfo takes intensity_target whether or not the frame is
         // lossless, and JxlEncoderSetColorEncoding / JxlEncoderSetICCProfile fall back to SetIntensityTarget.
-        SetIntensityTarget(metadata.M, image.Metadata.GetFormatMetadata(JxlFormat.Instance).IntensityTarget);
+        SetIntensityTarget(metadata.M, (image.Metadata.GetFormatMetadataOrNull(JxlFormat.Instance) ?? new JxlMetadata()).IntensityTarget);
 
         // libjxl verifies the level when the first input arrives, before any pixel is read.
         int level = JxlCodestreamLevel.Verify(metadata, icc);
@@ -126,7 +127,7 @@ internal sealed class JxlEncoderCore : IImageEncoderInternals
         JxlCodecMetadata metadata = new();
         metadata.Size.Set((ulong)image.Width, (ulong)image.Height);
 
-        JxlMetadata jxlMetadata = image.Metadata.GetFormatMetadata(JxlFormat.Instance);
+        JxlMetadata jxlMetadata = image.Metadata.GetFormatMetadataOrNull(JxlFormat.Instance) ?? new JxlMetadata();
         JxlBitDepth requested = jxlMetadata.BitsPerSample == 0 ? null : CreateRequestedBitDepth<TPixel>(jxlMetadata);
         JxlBitDepth bitDepth = JxlEncoderInput<TPixel>.ChooseBitDepth(image, requested);
 

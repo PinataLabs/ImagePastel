@@ -82,7 +82,7 @@ internal sealed class PbmEncoderCore : IImageEncoderInternals
         where TPixel : unmanaged, IPixel<TPixel>
     {
         this.configuration = image.GetConfiguration();
-        PbmMetadata metadata = image.Metadata.GetPbmMetadata();
+        PbmMetadata metadata = image.Metadata.GetFormatMetadataOrNull(PbmFormat.Instance) ?? new PbmMetadata();
         this.encoding = this.options.Encoding ?? metadata.Encoding;
         this.colorType = this.options.ColorType ?? metadata.ColorType;
         if (this.colorType != PbmColorType.BlackAndWhite)

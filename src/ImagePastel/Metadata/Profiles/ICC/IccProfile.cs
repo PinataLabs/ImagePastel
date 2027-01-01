@@ -252,8 +252,8 @@ public sealed class IccProfile : IDeepCloneable<IccProfile>
     public IccProfile DeepClone() => new IccProfile(this);
 
     /// <summary>
-    /// Gets a profile to read the entries from for a conversion. The entries can take many times the memory of the
-    /// profile, so they are not kept in this instance, which can live as long as the image.
+    /// Gets a profile to read the entries from for a conversion or a save. The entries can take many times the memory of
+    /// the profile, so they are not kept in this instance, which can live as long as the image.
     /// </summary>
     /// <param name="budget">The budget to read the entries from, or <see langword="null"/>.</param>
     /// <returns>This instance when it has its entries already; otherwise a new one with the same data and header.</returns>

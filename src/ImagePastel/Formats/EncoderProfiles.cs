@@ -59,7 +59,7 @@ internal static class EncoderProfiles
 
     private static ExifProfile CopyFrameExif(Image image)
     {
-        ExifProfile frameProfile = image.Frames.RootFrame.Metadata.ExifProfile;
+        ExifProfile frameProfile = image.Frames.RootFrame.Metadata.ExifProfile?.ForEncoding();
         if (frameProfile is null)
         {
             return null;

@@ -86,7 +86,7 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
 
         this.outputStream = stream;
         ImageMetadata metadata = image.Metadata;
-        JpegMetadata jpegMetadata = metadata.GetJpegMetadata();
+        JpegMetadata jpegMetadata = metadata.GetFormatMetadataOrNull(JpegFormat.Instance) ?? new JpegMetadata();
 
         // If the color type was not specified by the user, preserve the color type of the input image.
         if (!this.colorType.HasValue)
@@ -169,8 +169,8 @@ internal sealed unsafe class JpegEncoderCore : IImageEncoderInternals
     {
         // First inspect the image metadata.
         JpegColorType? colorType = null;
-        JpegMetadata metadata = image.Metadata.GetJpegMetadata();
-        if (IsSupportedColorType(metadata.ColorType))
+        JpegMetadata metadata = image.Metadata.GetFormatMetadataOrNull(JpegFormat.Instance);
+        if (IsSupportedColorType(metadata?.ColorType))
         {
             return metadata.ColorType;
         }
