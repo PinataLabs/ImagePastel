@@ -270,10 +270,13 @@ internal class EntryReader : BaseExifReader
 
     private static SignedRational? ToSignedRational(EntryNumber number)
     {
-        if (number.Fraction.Denominator != 0)
+        LongRational fraction = number.Fraction;
+        if (fraction.Denominator != 0)
         {
-            LongRational fraction = IsSigned32Bit(number.Fraction) ? number.Fraction : number.Fraction.Simplify();
-            return IsSigned32Bit(fraction) ? new SignedRational((int)fraction.Numerator, (int)fraction.Denominator, false) : null;
+            // A larger part can be a negative number that was stored with the unsigned type. Reduced, it could fit and be wrong.
+            return fraction.Numerator <= int.MaxValue && fraction.Denominator <= int.MaxValue
+                ? new SignedRational((int)fraction.Numerator, (int)fraction.Denominator, false)
+                : null;
         }
 
         if (number.Integer is >= int.MinValue and <= int.MaxValue and long integer)
@@ -287,9 +290,6 @@ internal class EntryReader : BaseExifReader
             ? new SignedRational((int)(isNegative ? -(long)magnitude.Numerator : magnitude.Numerator), (int)magnitude.Denominator, false)
             : null;
     }
-
-    private static bool IsSigned32Bit(LongRational fraction)
-        => fraction.Numerator is >= int.MinValue and <= int.MaxValue && fraction.Denominator is >= int.MinValue and <= int.MaxValue;
 
     /// <summary>
     /// Finds the fraction that gives a floating-point number, or returns null if there is none within the limits.
