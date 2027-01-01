@@ -171,10 +171,10 @@ internal sealed class IcoDecoderCore : IImageDecoderInternals
                 $"The icon entry at offset {entry.Offset} with length {entry.Length} does not fit in the file.");
         }
 
-        // The BMP decoder holds stream positions as int.
-        if (end > int.MaxValue)
+        // The entry decoders hold the length as int.
+        if (entry.Length > int.MaxValue)
         {
-            throw new NotSupportedException("Icon entries that end after the first 2 GB of the stream are not supported.");
+            throw new NotSupportedException("Icon entries larger than 2 GB are not supported.");
         }
 
         this.entryDecoder = entry.Encoding == IconEntryEncoding.Png
