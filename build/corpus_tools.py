@@ -97,10 +97,11 @@ def ensure_libraw(tools_dir, user_agent):
 RawMosaic = namedtuple("RawMosaic", "width height samples values")
 
 
-def raw_mosaic(unprocessed_raw, path, work):
+def raw_mosaic(unprocessed_raw, path, work, image=0):
+    """The mosaic of an image of the file, counted from 0, and what the tool printed."""
     copy = work / f"input{Path(path).suffix}"
     shutil.copy(path, copy)
-    result = subprocess.run([str(unprocessed_raw), str(copy)], capture_output=True, text=True, cwd=work)
+    result = subprocess.run([str(unprocessed_raw), "-s", str(image), str(copy)], capture_output=True, text=True, cwd=work)
     output = result.stdout + result.stderr
     copy.unlink()
 
@@ -117,7 +118,7 @@ def raw_mosaic(unprocessed_raw, path, work):
     if "left" not in values or "activeWidth" not in values:
         raise SystemExit(f"{Path(unprocessed_raw).name} printed no image area for {path} (exit code {result.returncode}):\n{output.strip()}")
 
-    pgm = work / f"{copy.name}.pgm"
+    pgm = work / (f"{copy.name}-{image}.pgm" if image else f"{copy.name}.pgm")
     if not pgm.exists():
         return RawMosaic(None, None, None, values), output
 

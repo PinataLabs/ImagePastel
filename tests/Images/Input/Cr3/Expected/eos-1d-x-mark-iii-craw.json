@@ -193,7 +193,20 @@
       }
     ]
   },
-  "mosaic": null,
+  "mosaic": {
+    "width": 5568,
+    "height": 3708,
+    "minimum": 499,
+    "maximum": 16383,
+    "sha256": "05696ec267c65df606960ac47c68c4a0cd0b9d79fdc3b8a5c9260b00533d6e56"
+  },
+  "smallMosaic": {
+    "width": 1624,
+    "height": 1080,
+    "minimum": 516,
+    "maximum": 16153,
+    "sha256": "159a61aec65f514704cd9b946fffa3880ca018523e2183299ad499cda41ab4fc"
+  },
   "libRawDevelopment": null,
   "previews": {
     "fullSize": {
