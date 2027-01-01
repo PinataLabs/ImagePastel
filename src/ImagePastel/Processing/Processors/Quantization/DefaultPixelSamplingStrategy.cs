@@ -32,7 +32,7 @@ public class DefaultPixelSamplingStrategy : IPixelSamplingStrategy
     /// <param name="maximumPixels">The maximum number of pixels to process.</param>
     /// <param name="minimumScanRatio">
     /// Always scan at least this portion of total pixels within the image, from 0 to 1. With 0, only <paramref name="maximumPixels"/>
-    /// limits the scan, but at least one row is always scanned.
+    /// limits the scan, but at least one row is always scanned. No ratio scans fewer rows than 0 does.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="maximumPixels"/> is not greater than 0, or <paramref name="minimumScanRatio"/> is less than 0, greater than 1 or NaN.
@@ -86,14 +86,21 @@ public class DefaultPixelSamplingStrategy : IPixelSamplingStrategy
                 r = Math.Round(r, 1);
             }
 
-            r = Math.Max(this.MinimumScanRatio, r); // always visit the minimum defined portion of the image.
+            // The rows to scan without a minimum ratio. If the ratio rounds to zero, that is as many as the maximum allows.
+            long numberOfRows = r == 0 ? Math.Max(1, maxNumberOfRows) : CountRows(new Rational(r));
 
-            var ratio = new Rational(r);
+            var ratio = new Rational(Math.Max(this.MinimumScanRatio, r)); // always visit the minimum defined portion of the image.
 
-            if (ratio.Numerator == 0)
+            long rowsOfRatio = CountRows(ratio);
+
+            // The loop below takes adjacent rows of each group. In a group of more than 100 rows, that leaves out a large part of the image.
+            if (ratio.Denominator > 100 || rowsOfRatio < numberOfRows)
             {
-                // The ratio rounds to zero. Take one row from each of as many equal parts as the maximum allows.
-                long numberOfRows = Math.Max(1, maxNumberOfRows);
+                // The ratio is exact only to a millionth, so its rows can be fewer than the minimum asks for.
+                long minimumRows = (long)Math.Ceiling(totalNumberOfRows * this.MinimumScanRatio);
+                numberOfRows = Math.Max(numberOfRows, Math.Max(rowsOfRatio, minimumRows));
+
+                // Take one row from each of that many equal parts.
                 double partSize = totalNumberOfRows / (double)numberOfRows;
                 for (long i = 0; i < numberOfRows; i++)
                 {
@@ -112,6 +119,9 @@ public class DefaultPixelSamplingStrategy : IPixelSamplingStrategy
                     yield return GetRow(pos);
                 }
             }
+
+            long CountRows(Rational ratio)
+                => (totalNumberOfRows / ratio.Denominator * ratio.Numerator) + Math.Min(totalNumberOfRows % ratio.Denominator, ratio.Numerator);
 
             Buffer2DRegion<TPixel> GetRow(long pos)
             {
