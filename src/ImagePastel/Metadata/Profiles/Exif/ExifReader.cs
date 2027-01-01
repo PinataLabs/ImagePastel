@@ -384,7 +384,7 @@ internal abstract class BaseExifReader
         {
             ReadOnlySpan<byte> buffer = data.Slice(i * dataTypeSize, dataTypeSize);
 
-            result.SetValue(converter(buffer), i);
+            result[i] = converter(buffer);
         }
 
         return result;
