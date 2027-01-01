@@ -25,7 +25,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     private const int MaxNamespaceLength = 1024;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="XmpProfile"/> class.
+    /// Initializes a new instance of the <see cref="XmpProfile"/> class without data. It is saved as no XMP.
     /// </summary>
     public XmpProfile()
         : this((byte[])null)
@@ -64,7 +64,7 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// To read a profile larger than 16 MiB, pass the bytes from <see cref="ToByteArray"/> to your own XML reader.
     /// The limits of this method on DTDs, nesting and namespace URIs do not apply there.
     /// </remarks>
-    /// <returns>The <see cref="XDocument"/></returns>
+    /// <returns>The <see cref="XDocument"/>, or <see langword="null"/> if the profile was created without data.</returns>
     /// <exception cref="XmlException">
     /// The profile is larger than 16 MiB (16,777,216 bytes, including padding), or the XML is malformed,
     /// has a document type declaration (DTD), nests elements more than 256 levels deep,
@@ -85,13 +85,8 @@ public sealed class XmpProfile : IDeepCloneable<XmpProfile>
     /// <summary>
     /// Convert the content of this <see cref="XmpProfile"/> into a byte array.
     /// </summary>
-    /// <returns>The <see cref="T:byte[]"/></returns>
-    public byte[] ToByteArray()
-    {
-        byte[] result = new byte[this.Data.Length];
-        this.Data.AsSpan().CopyTo(result);
-        return result;
-    }
+    /// <returns>The <see cref="T:byte[]"/>, which is empty if the profile has no data.</returns>
+    public byte[] ToByteArray() => this.Data.AsSpan().ToArray();
 
     /// <inheritdoc/>
     public XmpProfile DeepClone() => new(this);
