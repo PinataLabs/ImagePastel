@@ -124,6 +124,38 @@ public class EmbeddedMetadataCostTests
         Assert.InRange(reads.Count, 1, 10 * Tags);
     }
 
+    // A read between removals used to go through all the values and copy them.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void RemoveValue_ReadsBetweenRemovals_DoNotReadTagsAgainOrAllocate(int copies)
+    {
+        const int Tags = 1_000;
+        var reads = new TagReadCounter();
+        ExifTag[] tags = Enumerable.Range(0xE000, Tags).Select(tag => (ExifTag)new UnkownExifTag((ExifTagValue)tag)).ToArray();
+        List<IExifValue> values = Enumerable.Repeat(tags, copies).SelectMany(tag => tag)
+            .Select(tag => (IExifValue)new CountedValue(tag, (ushort)1, reads))
+            .ToList();
+        var profile = new ExifProfile(values, []);
+        int removed = 0;
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < Tags; i++)
+        {
+            if (i % 3 != 0 && profile.RemoveValue(tags[i]))
+            {
+                removed++;
+            }
+
+            _ = profile.Values[0];
+        }
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal((Tags - removed) * copies, profile.Values.Count);
+        Assert.InRange(reads.Count, 0, 10 * Tags);
+        Assert.InRange(allocated, 0, 64 << 10);
+    }
+
     // Many tiny chunks merged into a large profile. Indexing the profile for each chunk, as the first fix
     // did, allocated 1.2 MB per chunk: 10,000 chunks allocated 11.7 GB. An unknown tag in a later chunk
     // threw NotSupportedException.

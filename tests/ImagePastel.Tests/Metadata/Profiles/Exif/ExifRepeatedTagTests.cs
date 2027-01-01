@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using PinataLabs.ImagePastel.Formats;
 using PinataLabs.ImagePastel.Formats.Jpeg;
 using PinataLabs.ImagePastel.Formats.Jxl;
@@ -178,6 +179,172 @@ public class ExifRepeatedTagTests
         profile.SetValue(ExifTag.Artist, null);
 
         Assert.Equal([null, "Canon"], profile.Values.Select(value => (string)value.GetValue()));
+    }
+
+    [Theory]
+    [MemberData(nameof(Saves))]
+    public void Save_FirstUserCommentSetToEmptyText_HasNoOtherUserComment(string format, bool onFrame)
+    {
+        ExifProfile profile = CreateProfileWithUserComments("Comment-1", "Comment-2");
+
+        profile.GetValue(ExifTag.UserComment).Value = new EncodedString(string.Empty);
+
+        byte[] saved = Save(profile, format, onFrame);
+        Assert.False(Contains(saved, "Comment-"));
+        Assert.DoesNotContain(LoadExif(saved).Values, value => value.Tag == ExifTag.UserComment && ((EncodedString)value.GetValue()).Text.Length > 0);
+    }
+
+    [Fact]
+    public void ToByteArray_OnlyUserCommentIsEmptyText_StillHasIt()
+    {
+        var loaded = new ExifProfile(CreateProfileWithUserComments(string.Empty).ToByteArray());
+
+        Assert.Equal(string.Empty, loaded.GetValue(ExifTag.UserComment)?.Value.Text);
+    }
+
+    // Reads used to finish the removals, so the first read after them made a new list.
+    [Fact]
+    public void Values_AfterRemovals_AreReadWithoutAnyWork()
+    {
+        ReadAfterRemovals();
+
+        (long allocated, int count, ExifTag first) = ReadAfterRemovals();
+
+        Assert.Equal(2, count);
+        Assert.Equal(ExifTag.Make, first);
+        Assert.Equal(0, allocated);
+
+        static (long Allocated, int Count, ExifTag First) ReadAfterRemovals()
+        {
+            ExifProfile profile = CreateProfileOfSeveralTags();
+            profile.RemoveValue(ExifTag.Artist);
+            profile.RemoveValue(ExifTag.Copyright);
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            int count = profile.Values.Count;
+            ExifTag first = profile.Values[0].Tag;
+            return (GC.GetAllocatedBytesForCurrentThread() - before, count, first);
+        }
+    }
+
+    // A save in one thread could write the values that another thread had not finished removing.
+    [Fact]
+    public void ParallelReadsAndSaves_AfterRemovals_HaveNoRemovedValue()
+    {
+        const int Rounds = 20_000;
+        const int Threads = 4;
+        int leaks = 0;
+        ExifProfile profile = null;
+        using var start = new Barrier(Threads, _ =>
+        {
+            ExifProfile next = CreateProfileOfSeveralTags();
+            next.RemoveValue(ExifTag.Artist);
+            next.RemoveValue(ExifTag.Copyright);
+            profile = next;
+        });
+        Exception[] errors = new Exception[Threads];
+        Thread[] threads = Enumerable.Range(0, Threads).Select(index => new Thread(() => Run(index))).ToArray();
+
+        Array.ForEach(threads, thread => thread.Start());
+        Array.ForEach(threads, thread => thread.Join());
+
+        Assert.All(errors, Assert.Null);
+        Assert.Equal(0, leaks);
+
+        void Run(int index)
+        {
+            try
+            {
+                for (int round = 0; round < Rounds; round++)
+                {
+                    start.SignalAndWait();
+                    bool leaked = index % 2 == 0
+                        ? profile.Values.Any(value => value.Tag == ExifTag.Artist || value.Tag == ExifTag.Copyright)
+                        : Contains(profile.ToByteArray(), "secret");
+                    if (leaked)
+                    {
+                        Interlocked.Increment(ref leaks);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                errors[index] = exception;
+                start.RemoveParticipant();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RemoveValueAndSetValue_AnyOrder_GiveTheValuesOfASimpleList(int seed)
+    {
+        ExifTag<ushort>[] tags =
+        [
+            ExifTag.Orientation, ExifTag.ResolutionUnit, ExifTag.Compression, ExifTag.PhotometricInterpretation,
+            ExifTag.Thresholding, ExifTag.FillOrder, ExifTag.SamplesPerPixel, ExifTag.PlanarConfiguration,
+        ];
+        var random = new Random(seed);
+        for (int profiles = 0; profiles < 50; profiles++)
+        {
+            List<(ExifTag<ushort> Tag, ushort Value)> expected = Enumerable.Range(0, random.Next(80))
+                .Select(i => (tags[random.Next(tags.Length)], (ushort)i))
+                .ToList();
+            var source = expected.Select(entry => (IExifValue)new ExifShort(entry.Tag) { Value = entry.Value }).ToList();
+            var profile = new ExifProfile(source, Array.Empty<ExifTag>());
+            source.Clear();
+
+            for (int change = 0; change < 20; change++)
+            {
+                ExifTag<ushort> tag = tags[random.Next(tags.Length)];
+                int first = expected.FindIndex(entry => entry.Tag == tag);
+                if (random.Next(2) == 0)
+                {
+                    Assert.Equal(first >= 0, profile.RemoveValue(tag));
+                    expected.RemoveAll(entry => entry.Tag == tag);
+                }
+                else
+                {
+                    ushort value = (ushort)(1000 + change);
+                    profile.SetValue(tag, value);
+                    expected.RemoveAll(entry => entry.Tag == tag);
+                    expected.Insert(first < 0 ? expected.Count : first, (tag, value));
+                }
+
+                Assert.Equal(expected.Select(entry => ((ExifTag)entry.Tag, entry.Value)), profile.Values.Select(value => (value.Tag, (ushort)value.GetValue())));
+                Assert.Equal(expected.Count, profile.Values.Count);
+            }
+        }
+    }
+
+    [Fact]
+    public void RemoveValue_Null_RemovesNothing()
+    {
+        var profile = new ExifProfile([new ExifShort(ExifTagValue.Unknown) { Value = 1 }], Array.Empty<ExifTag>());
+
+        Assert.False(profile.RemoveValue(null));
+        Assert.Single(profile.Values);
+    }
+
+    private static ExifProfile CreateProfileWithUserComments(params string[] texts)
+    {
+        List<IExifValue> values = texts
+            .Select(text => (IExifValue)new ExifEncodedString(ExifTag.UserComment) { Value = new EncodedString(EncodedString.CharacterCode.ASCII, text) })
+            .ToList();
+        values.Add(new ExifString(ExifTag.Make) { Value = "Canon" });
+        return new ExifProfile(values, Array.Empty<ExifTag>());
+    }
+
+    private static ExifProfile CreateProfileOfSeveralTags()
+    {
+        var profile = new ExifProfile();
+        profile.SetValue(ExifTag.Artist, "secret-1");
+        profile.SetValue(ExifTag.Make, "Canon");
+        profile.SetValue(ExifTag.Copyright, "secret-2");
+        profile.SetValue(ExifTag.Model, "EOS");
+        return profile;
     }
 
     /// <summary>
