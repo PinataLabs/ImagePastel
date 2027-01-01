@@ -98,7 +98,11 @@ public class PixelSamplingStrategyTests
     [InlineData(1, 100000, 1, 300, 0, 300)]
     [InlineData(10, 100, 100, 500, 0, 50)]
     [InlineData(10, 100, 100, 1000, 0, 100)]
-    public void DefaultPixelSamplingStrategy_RatioRoundsToZero_SpreadsTheRows(int width, int height, int noOfFrames, int maximumPixels, double minimumScanRatio, int expectedRows)
+    [InlineData(100, 1000, 1, 1000, 0.00001, 10)]
+    [InlineData(100, 1000, 1, 4999, 0.0011, 49)]
+    [InlineData(10, 100, 100, 1000, 0.00001, 100)]
+    [InlineData(10, 633, 1, 2090, 1 / 3D, 231)]
+    public void DefaultPixelSamplingStrategy_RatioTooSmall_SpreadsTheRowsOfRatioZero(int width, int height, int noOfFrames, int maximumPixels, double minimumScanRatio, int expectedRows)
     {
         using Image<L8> image = CreateTestImage(width, height, noOfFrames);
         var strategy = new DefaultPixelSamplingStrategy(maximumPixels, minimumScanRatio);
@@ -119,6 +123,27 @@ public class PixelSamplingStrategyTests
         }
     }
 
+    [Fact]
+    public void DefaultPixelSamplingStrategy_AnyRatio_ScansAtLeastTheRowsOfRatioZero()
+    {
+        foreach ((int height, int noOfFrames) in new[] { (1, 1), (50, 7), (633, 1), (1000, 3) })
+        {
+            using Image<L8> image = CreateTestImage(10, height, noOfFrames);
+            foreach (int maximumPixels in new[] { 1, 10, 95, 300, 2090, 5000, 9999 })
+            {
+                int rowsOfZero = Count(maximumPixels, 0);
+                foreach (double ratio in new[] { double.Epsilon, 1e-6, 1.1e-6, 1e-5, 0.0004, 0.0033, 0.01, 0.05, 0.1, 0.25, 1 / 3D, 0.5, 0.67, 0.999, 1 })
+                {
+                    int rows = Count(maximumPixels, ratio);
+                    Assert.True(rows >= rowsOfZero, $"{height} rows, {noOfFrames} frames, maximum {maximumPixels}, ratio {ratio}: {rows} < {rowsOfZero}");
+                }
+            }
+
+            int Count(int maximumPixels, double ratio)
+                => new DefaultPixelSamplingStrategy(maximumPixels, ratio).EnumeratePixelRegions(image).Sum(region => region.Height);
+        }
+    }
+
     [Theory]
     [InlineData(1000, 1, 50000, 0, 1, 2)]
     [InlineData(1000, 1, 10000, 0, 1, 10)]
@@ -134,9 +159,11 @@ public class PixelSamplingStrategyTests
     }
 
     [Theory]
-    [InlineData(typeof(OctreeQuantizer))]
-    [InlineData(typeof(WuQuantizer))]
-    public void DefaultPixelSamplingStrategy_RatioZero_GivesAUsablePalette(Type quantizerType)
+    [InlineData(typeof(OctreeQuantizer), 0)]
+    [InlineData(typeof(WuQuantizer), 0)]
+    [InlineData(typeof(OctreeQuantizer), 0.00001)]
+    [InlineData(typeof(WuQuantizer), 0.00001)]
+    public void DefaultPixelSamplingStrategy_SmallRatio_GivesAUsablePalette(Type quantizerType, double minimumScanRatio)
     {
         Rgba32 red = Color.Red;
         Rgba32 blue = Color.Blue;
@@ -148,7 +175,7 @@ public class PixelSamplingStrategyTests
         {
             ColorTableMode = GifColorTableMode.Global,
             Quantizer = (IQuantizer)Activator.CreateInstance(quantizerType),
-            GlobalPixelSamplingStrategy = new DefaultPixelSamplingStrategy(1000, 0),
+            GlobalPixelSamplingStrategy = new DefaultPixelSamplingStrategy(1000, minimumScanRatio),
         };
 
         using var stream = new MemoryStream();
