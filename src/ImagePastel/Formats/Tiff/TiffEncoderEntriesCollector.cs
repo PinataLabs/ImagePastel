@@ -110,7 +110,7 @@ internal class TiffEncoderEntriesCollector
 
         private void ProcessMetadata(ExifProfile exifProfile)
         {
-            foreach (IExifValue entry in exifProfile.Values)
+            foreach (IExifValue entry in ExifWriter.GetWritableValues(exifProfile.Values))
             {
                 if (!TiffExifTags.CanCopy(entry))
                 {
@@ -151,7 +151,7 @@ internal class TiffEncoderEntriesCollector
         {
             if (exifProfile != null && exifProfile.Parts != ExifParts.None)
             {
-                foreach (IExifValue entry in exifProfile.Values)
+                foreach (IExifValue entry in ExifWriter.GetWritableValues(exifProfile.Values))
                 {
                     if (!TiffExifTags.CanCopy(entry))
                     {
