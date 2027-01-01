@@ -91,8 +91,15 @@ public class DefaultPixelSamplingStrategy : IPixelSamplingStrategy
 
             var ratio = new Rational(Math.Max(this.MinimumScanRatio, r)); // always visit the minimum defined portion of the image.
 
-            if (CountRows(ratio) < numberOfRows)
+            long rowsOfRatio = CountRows(ratio);
+
+            // The loop below takes adjacent rows of each group. In a group of more than 100 rows, that leaves out a large part of the image.
+            if (ratio.Denominator > 100 || rowsOfRatio < numberOfRows)
             {
+                // The ratio is exact only to a millionth, so its rows can be fewer than the minimum asks for.
+                long minimumRows = (long)Math.Ceiling(totalNumberOfRows * this.MinimumScanRatio);
+                numberOfRows = Math.Max(numberOfRows, Math.Max(rowsOfRatio, minimumRows));
+
                 // Take one row from each of that many equal parts.
                 double partSize = totalNumberOfRows / (double)numberOfRows;
                 for (long i = 0; i < numberOfRows; i++)
