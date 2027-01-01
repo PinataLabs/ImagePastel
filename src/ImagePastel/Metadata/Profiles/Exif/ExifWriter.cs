@@ -37,6 +37,8 @@ internal sealed class ExifWriter
         this.gpsValues = this.GetPartValues(ExifParts.GpsTags);
     }
 
+    private delegate int WriteMethod<T>(T value, Span<byte> destination, int offset);
+
     /// <summary>
     /// Returns the EXIF data.
     /// </summary>
@@ -322,16 +324,54 @@ internal sealed class ExifWriter
 
     private static int WriteArray(IExifValue value, Span<byte> destination, int offset)
     {
-        int newOffset = offset;
-
-        // Read once, because the getter of some arrays goes through all their values.
-        ExifDataType dataType = value.DataType;
-        foreach (object obj in (Array)value.GetValue())
+        object array = value.GetValue();
+        switch (value.DataType)
         {
-            newOffset = WriteValue(dataType, obj, destination, newOffset);
+            case ExifDataType.Byte:
+            case ExifDataType.Undefined:
+                return Write((byte[])array, destination, offset);
+            case ExifDataType.DoubleFloat:
+                return WriteArray<double>(array, WriteDouble, destination, offset);
+            case ExifDataType.Short:
+                return array is Number[]
+                    ? WriteArray<Number>(array, (n, d, o) => WriteUInt16((ushort)n, d, o), destination, offset)
+                    : WriteArray<ushort>(array, WriteUInt16, destination, offset);
+            case ExifDataType.Long:
+                return array switch
+                {
+                    Number[] => WriteArray<Number>(array, (n, d, o) => WriteUInt32((uint)n, d, o), destination, offset),
+                    ulong[] => WriteArray<ulong>(array, (n, d, o) => WriteUInt32((uint)n, d, o), destination, offset),
+                    _ => WriteArray<uint>(array, WriteUInt32, destination, offset),
+                };
+            case ExifDataType.Long8:
+                return WriteArray<ulong>(array, WriteUInt64, destination, offset);
+            case ExifDataType.SignedLong8:
+                return WriteArray<long>(array, WriteInt64, destination, offset);
+            case ExifDataType.Rational:
+                return WriteArray<Rational>(array, WriteRational, destination, offset);
+            case ExifDataType.SignedByte:
+                return WriteArray<sbyte>(array, WriteSByte, destination, offset);
+            case ExifDataType.SignedLong:
+                return WriteArray<int>(array, WriteInt32, destination, offset);
+            case ExifDataType.SignedShort:
+                return WriteArray<short>(array, WriteInt16, destination, offset);
+            case ExifDataType.SignedRational:
+                return WriteArray<SignedRational>(array, WriteSignedRational, destination, offset);
+            case ExifDataType.SingleFloat:
+                return WriteArray<float>(array, WriteSingle, destination, offset);
+            default:
+                throw new NotImplementedException();
+        }
+    }
+
+    private static int WriteArray<T>(object array, WriteMethod<T> write, Span<byte> destination, int offset)
+    {
+        foreach (T value in (T[])array)
+        {
+            offset = write(value, destination, offset);
         }
 
-        return newOffset;
+        return offset;
     }
 
     private int WriteData(uint startIndex, List<IExifValue> values, Span<byte> destination, int offset)
@@ -392,16 +432,25 @@ internal sealed class ExifWriter
         return newOffset;
     }
 
-    private static void WriteRational(Span<byte> destination, in Rational value)
+    private static int WriteSByte(sbyte value, Span<byte> destination, int offset)
     {
-        BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(0, 4), value.Numerator);
-        BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(4, 4), value.Denominator);
+        destination[offset] = unchecked((byte)value);
+
+        return offset + 1;
     }
 
-    private static void WriteSignedRational(Span<byte> destination, in SignedRational value)
+    private static int WriteRational(Rational value, Span<byte> destination, int offset)
     {
-        BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(0, 4), value.Numerator);
-        BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(4, 4), value.Denominator);
+        offset = WriteUInt32(value.Numerator, destination, offset);
+
+        return WriteUInt32(value.Denominator, destination, offset);
+    }
+
+    private static int WriteSignedRational(SignedRational value, Span<byte> destination, int offset)
+    {
+        offset = WriteInt32(value.Numerator, destination, offset);
+
+        return WriteInt32(value.Denominator, destination, offset);
     }
 
     private static int WriteValue(ExifDataType dataType, object value, Span<byte> destination, int offset)
@@ -442,18 +491,15 @@ internal sealed class ExifWriter
             case ExifDataType.SignedLong8:
                 return WriteInt64((long)value, destination, offset);
             case ExifDataType.Rational:
-                WriteRational(destination.Slice(offset, 8), (Rational)value);
-                return offset + 8;
+                return WriteRational((Rational)value, destination, offset);
             case ExifDataType.SignedByte:
-                destination[offset] = unchecked((byte)((sbyte)value));
-                return offset + 1;
+                return WriteSByte((sbyte)value, destination, offset);
             case ExifDataType.SignedLong:
                 return WriteInt32((int)value, destination, offset);
             case ExifDataType.SignedShort:
                 return WriteInt16((short)value, destination, offset);
             case ExifDataType.SignedRational:
-                WriteSignedRational(destination.Slice(offset, 8), (SignedRational)value);
-                return offset + 8;
+                return WriteSignedRational((SignedRational)value, destination, offset);
             case ExifDataType.SingleFloat:
                 return WriteSingle((float)value, destination, offset);
             default:

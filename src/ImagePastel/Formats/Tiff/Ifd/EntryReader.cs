@@ -80,8 +80,8 @@ internal class EntryReader : BaseExifReader
         }
 
         // An entry without a value holds zeros. Only for the tags of type LONG, such as T4Options, is that the default.
-        Array numbers = value as Array ?? new[] { value };
-        if (isEmpty && exif is not ExifLong && numbers.Cast<object>().All(n => ToInteger(n) == 0))
+        var numbers = EntryNumbers.Create(value);
+        if (isEmpty && exif is not ExifLong && numbers.AreZero(0))
         {
             return false;
         }
@@ -111,13 +111,12 @@ internal class EntryReader : BaseExifReader
         return exif.GetValue() is not null;
     }
 
-    private void KeepMixedCompression(IExifValue exif, Array numbers)
+    private void KeepMixedCompression(IExifValue exif, EntryNumbers numbers)
     {
-        object first = numbers.GetValue(0);
-        if (ToUInt16(first) is ushort compression && exif.TrySetValue(compression))
+        if (ToUInt16(numbers[0]) is ushort compression && exif.TrySetValue(compression))
         {
             // Two such entries contradict each other, so neither counts.
-            int equalValues = this.mixedCompression is null ? numbers.Cast<object>().TakeWhile(n => n.Equals(first)).Count() : 0;
+            int equalValues = this.mixedCompression is null ? numbers.CountEqualToFirst() : 0;
             this.mixedCompression = (exif, equalValues);
         }
     }
@@ -164,7 +163,7 @@ internal class EntryReader : BaseExifReader
     /// <summary>
     /// Converts numbers to the type of the tag, or returns null if the tag cannot hold them exactly.
     /// </summary>
-    private object Convert(IExifValue exif, Array numbers)
+    private object Convert(IExifValue exif, EntryNumbers numbers)
     {
         return exif switch
         {
@@ -175,7 +174,7 @@ internal class EntryReader : BaseExifReader
             IExifValue<Rational> => ToSingle(numbers, ToRational),
 
             // Such a tag holds a block of data, which is not one byte per number if the entry has another type. LONG8 is read like LONG.
-            IExifValue<byte[]> when numbers is long[] => this.ToArray(numbers, ToByte),
+            IExifValue<byte[]> when numbers.Is64Bit => this.ToArray(numbers, ToByte),
             IExifValue<ushort[]> => this.ToArray(numbers, ToUInt16),
             IExifValue<short[]> => this.ToArray(numbers, ToInt16),
             IExifValue<uint[]> or IExifValue<Number[]> or IExifValue<ulong[]> => this.ToArray(numbers, ToUInt32),
@@ -187,23 +186,11 @@ internal class EntryReader : BaseExifReader
     /// <summary>
     /// Converts the value of a tag that has only one. It can be repeated, as for each sample, or have zeros after it.
     /// </summary>
-    private static object ToSingle<T>(Array numbers, Func<object, T?> convert)
+    private static object ToSingle<T>(EntryNumbers numbers, Func<EntryNumber, T?> convert)
         where T : struct
-    {
-        object first = numbers.GetValue(0);
-        bool isRepeated = true;
-        bool isPadded = true;
-        for (int i = 1; i < numbers.Length && (isRepeated || isPadded); i++)
-        {
-            object number = numbers.GetValue(i);
-            isRepeated &= number.Equals(first);
-            isPadded &= ToInteger(number) == 0;
-        }
+        => numbers.CountEqualToFirst() == numbers.Length || numbers.AreZero(1) ? convert(numbers[0]) : null;
 
-        return isRepeated || isPadded ? convert(first) : null;
-    }
-
-    private T[] ToArray<T>(Array numbers, Func<object, T?> convert)
+    private T[] ToArray<T>(EntryNumbers numbers, Func<EntryNumber, T?> convert)
         where T : struct
     {
         // The values can need more memory here than in the file.
@@ -212,7 +199,7 @@ internal class EntryReader : BaseExifReader
         var converted = new T[numbers.Length];
         for (int i = 0; i < converted.Length; i++)
         {
-            if (convert(numbers.GetValue(i)) is not T number)
+            if (convert(numbers[i]) is not T number)
             {
                 return null;
             }
@@ -223,35 +210,28 @@ internal class EntryReader : BaseExifReader
         return converted;
     }
 
-    private static byte? ToByte(object number) => ToInteger(number) is >= 0 and <= byte.MaxValue and long n ? (byte)n : null;
+    private static byte? ToByte(EntryNumber number) => number.Integer is >= 0 and <= byte.MaxValue and long n ? (byte)n : null;
 
-    private static ushort? ToUInt16(object number) => ToInteger(number) is >= 0 and <= ushort.MaxValue and long n ? (ushort)n : null;
+    private static ushort? ToUInt16(EntryNumber number) => number.Integer is >= 0 and <= ushort.MaxValue and long n ? (ushort)n : null;
 
-    private static short? ToInt16(object number) => ToInteger(number) is >= short.MinValue and <= short.MaxValue and long n ? (short)n : null;
+    private static short? ToInt16(EntryNumber number) => number.Integer is >= short.MinValue and <= short.MaxValue and long n ? (short)n : null;
 
-    private static uint? ToUInt32(object number) => ToInteger(number) is >= 0 and <= uint.MaxValue and long n ? (uint)n : null;
+    private static uint? ToUInt32(EntryNumber number) => number.Integer is >= 0 and <= uint.MaxValue and long n ? (uint)n : null;
 
-    private static ulong? ToUInt64(object number) => ToInteger(number) is >= 0 and long n ? (ulong)n : null;
+    private static ulong? ToUInt64(EntryNumber number) => number.Integer is >= 0 and long n ? (ulong)n : null;
 
-    private static Rational? ToRational(object number)
+    private static Rational? ToRational(EntryNumber number)
     {
         if (ToUInt32(number) is uint integer)
         {
             return new Rational(integer, 1, false);
         }
 
-        double value = number switch
-        {
-            float f => f,
-            double d => d,
-            _ => double.NaN,
-        };
-
         // Continued fraction. The denominators grow with each step, so it ends after a few dozen steps. Rational(double) can
         // take billions of steps.
         (ulong numerator, ulong previousNumerator) = (1, 0);
         (ulong denominator, ulong previousDenominator) = (0, 1);
-        double rest = value;
+        double rest = number.Real;
         while (rest is >= 0 and <= uint.MaxValue)
         {
             ulong whole = (ulong)rest;
@@ -263,7 +243,7 @@ internal class EntryReader : BaseExifReader
             }
 
             var rational = new Rational((uint)numerator, (uint)denominator, false);
-            if (number is float single ? rational.ToSingle() == single : rational.ToDouble() == value)
+            if (number.IsSingle ? rational.ToSingle() == (float)number.Real : rational.ToDouble() == number.Real)
             {
                 return rational;
             }
@@ -272,29 +252,6 @@ internal class EntryReader : BaseExifReader
         }
 
         return null;
-    }
-
-    private static long? ToInteger(object number)
-    {
-        return number switch
-        {
-            byte n => n,
-            sbyte n => n,
-            ushort n => n,
-            short n => n,
-            uint n => n,
-            int n => n,
-            long n => n,
-            ulong n when n <= long.MaxValue => (long)n,
-            float n => FromDouble(n),
-            double n => FromDouble(n),
-            Rational n when n.Denominator != 0 => FromDouble(n.ToDouble()),
-            SignedRational n when n.Denominator != 0 => FromDouble(n.ToDouble()),
-            _ => null,
-        };
-
-        // No tag that takes an integer can hold one that a double cannot.
-        static long? FromDouble(double n) => n is >= int.MinValue and <= uint.MaxValue && Math.Floor(n) == n ? (long)n : null;
     }
 }
 
