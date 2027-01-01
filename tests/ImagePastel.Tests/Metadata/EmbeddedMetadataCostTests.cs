@@ -103,6 +103,27 @@ public class EmbeddedMetadataCostTests
         Assert.InRange(reads.Count, 1, 40 * ValuesPerTag);
     }
 
+    // Each removal used to go through the profile from its start.
+    [Fact]
+    public void RemoveValue_ManyRepeatedTags_ReadsEachTagAFixedNumberOfTimes()
+    {
+        const int Tags = 1_000;
+        var reads = new TagReadCounter();
+        ExifTag[] tags = Enumerable.Range(0xE000, Tags).Select(tag => (ExifTag)new UnkownExifTag((ExifTagValue)tag)).ToArray();
+        List<IExifValue> values = tags.Concat(tags).Append(ExifTag.ResolutionUnit)
+            .Select(tag => (IExifValue)new CountedValue(tag, (ushort)1, reads))
+            .ToList();
+        var profile = new ExifProfile(values, []);
+
+        foreach (ExifTag tag in tags.Reverse())
+        {
+            Assert.True(profile.RemoveValue(tag));
+        }
+
+        Assert.Equal(ExifTag.ResolutionUnit, Assert.Single(profile.Values).Tag);
+        Assert.InRange(reads.Count, 1, 10 * Tags);
+    }
+
     // Many tiny chunks merged into a large profile. Indexing the profile for each chunk, as the first fix
     // did, allocated 1.2 MB per chunk: 10,000 chunks allocated 11.7 GB. An unknown tag in a later chunk
     // threw NotSupportedException.
