@@ -19,7 +19,7 @@ It needs Python 3 and nothing else. It caches inputs in `tests/Images/External/C
 
 The script holds the URL and SHA-256 of each file. The sensitivities and training data are not committed because the fit needs only their results.
 
-The script stops if a sensitivity file does not name the Apache-2.0 licence, or names a creator that is not expected. All eight CR3 files name `wetadigital` as creator and `lightsaber` as measurement equipment, the origin that [issue 401](https://github.com/PinataLabs/ImagePastel/issues/401) accepted. Of the CR2 files, those of the EOS 400D and the PowerShot S90 name `scitech`, and the other twelve `wetadigital`. The training reflectances, which every matrix uses, also name `scitech`. Issue 401 asked for a separate review of data with another origin. The maintainer did that on 2027-01-01 and accepted the `scitech` files under the Apache-2.0 licence that rawtoaces-data publishes them with.
+The script stops if a sensitivity file does not name the Apache-2.0 licence, or names a creator that is not expected. All eight CR3 files name `wetadigital` as creator and `lightsaber` as measurement equipment, the origin that [issue 401](https://github.com/PinataLabs/ImagePastel/issues/401) accepted. Of the CR2 files, those of the EOS 400D and the PowerShot S90 name `scitech`, and the other twelve `wetadigital`. The training reflectances, which every matrix uses, also name `scitech`. Issue 401 asked for a separate review of data with another origin. On 2027-01-01 the maintainer decided to rely on the Apache-2.0 licence that rawtoaces-data publishes the `scitech` files with.
 
 ## Method
 
