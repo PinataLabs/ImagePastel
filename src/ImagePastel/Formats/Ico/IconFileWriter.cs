@@ -37,7 +37,7 @@ internal static class IconFileWriter
         CancellationToken cancellationToken)
         where TPixel : unmanaged, IPixel<TPixel>
     {
-        Point hotspot = isCursor ? image.Metadata.GetCurMetadata().Hotspot : default;
+        Point hotspot = (isCursor ? image.Metadata.GetFormatMetadataOrNull(CurFormat.Instance)?.Hotspot : null) ?? default;
         var allSizes = new List<Size> { image.Size() };
         foreach (Size size in sizes ?? Array.Empty<Size>())
         {

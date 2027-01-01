@@ -123,7 +123,7 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
 
         ImageMetadata metadata = image.Metadata;
 
-        PngMetadata pngMetadata = metadata.GetFormatMetadata(PngFormat.Instance);
+        PngMetadata pngMetadata = metadata.GetFormatMetadataOrNull(PngFormat.Instance) ?? new PngMetadata();
         PngEncoderOptionsHelpers.AdjustOptions<TPixel>(this.options, pngMetadata, out this.use16Bit, out this.bytesPerPixel);
         Image<TPixel> clonedImage = null;
         bool clearTransparency = this.options.TransparentColorMode == PngTransparentColorMode.Clear;
@@ -684,7 +684,7 @@ internal sealed class PngEncoderCore : IImageEncoderInternals, IDisposable
             return false;
         }
 
-        IccProfile profile = meta.IccProfile;
+        IccProfile profile = meta.IccProfile?.ForConversion(null);
         if (profile is null || !profile.CheckIsValid())
         {
             return false;

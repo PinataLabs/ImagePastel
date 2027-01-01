@@ -117,7 +117,7 @@ internal sealed class BmpEncoderCore : IImageEncoderInternals
 
         this.configuration = image.GetConfiguration();
         ImageMetadata metadata = image.Metadata;
-        BmpMetadata bmpMetadata = metadata.GetBmpMetadata();
+        BmpMetadata bmpMetadata = metadata.GetFormatMetadataOrNull(BmpFormat.Instance) ?? new BmpMetadata();
         this.bitsPerPixel ??= bmpMetadata.BitsPerPixel;
 
         short bpp = (short)this.bitsPerPixel;
@@ -157,7 +157,8 @@ internal sealed class BmpEncoderCore : IImageEncoderInternals
         }
 
         // A pixel profile needs a V5 header, which can embed it. Without one, the header is V3, or V4 for transparency.
-        byte[] iccProfileData = GetIccProfileData(metadata.IccProfile);
+        IccProfile iccProfile = metadata.IccProfile?.ForConversion(null);
+        byte[] iccProfileData = GetIccProfileData(iccProfile);
         int infoHeaderSize = iccProfileData is not null
             ? BmpInfoHeader.SizeV5
             : this.writeV4Header ? BmpInfoHeader.SizeV4 : BmpInfoHeader.SizeV3;
@@ -202,7 +203,7 @@ internal sealed class BmpEncoderCore : IImageEncoderInternals
             // The profile follows the pixel data. Its offset is relative to the start of the info header.
             iccProfileSize = iccProfileData.Length;
             infoHeader.CsType = BmpColorSpaceType.ProfileEmbedded;
-            infoHeader.Intent = ToBmpRenderingIntent(metadata.IccProfile.Header.RenderingIntent);
+            infoHeader.Intent = ToBmpRenderingIntent(iccProfile.Header.RenderingIntent);
             infoHeader.ProfileData = infoHeaderSize + colorPaletteSize + infoHeader.ImageSize;
             infoHeader.ProfileSize = iccProfileSize;
         }
